@@ -166,5 +166,5 @@ jobs:
           # creation with 403 even when the Actions token has Contents: write.
           gh release create "$TAG" android/dist/WRLD-Android-v2.0.13.apk android/dist/WRLD-Android-v2.0.13.apk.sha256 \
             --target main --title "WRLD Android v2.0.13" \
-            --notes "Android v2.0.13: Scroll upward anywhere in a long page to reveal the compact WRLD header, Settings gear and library tabs. Scroll downward to tuck it away. Selecting a floating tab opens the destination at the top. The navigation floats above the existing virtual list without shifting song rows; the queue drag/drop feedback now uses a soft handle glow and small landing pulse instead of highlighting the whole player. Playback and favorite behavior remain unchanged."
+            --notes "Android v2.0.13: Scroll upward anywhere in a long page to reveal the compact WRLD header, Settings gear and library tabs. Scroll downward to tuck it away, or return to the top to use the original header. Selecting a floating tab opens the destination at the top. The navigation floats above the existing virtual list without shifting song rows; the queue drag/drop feedback now uses a soft handle glow and small landing pulse instead of highlighting the whole player. Playback and favorite behavior remain unchanged."
 
