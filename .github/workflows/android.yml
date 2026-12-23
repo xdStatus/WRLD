@@ -137,12 +137,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p android/dist
-          cp android/app/build/outputs/apk/release/app-release.apk android/dist/WRLD-Android-v2.0.08.apk
+          cp android/app/build/outputs/apk/release/app-release.apk android/dist/WRLD-Android-v2.0.09.apk
           cd android/dist
-          sha256sum WRLD-Android-v2.0.08.apk > WRLD-Android-v2.0.08.apk.sha256
+          sha256sum WRLD-Android-v2.0.09.apk > WRLD-Android-v2.0.09.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: WRLD-Android-v2.0.08
+          name: WRLD-Android-v2.0.09
           path: android/dist/*
           if-no-files-found: error
       - name: Publish permanently signed Android beta
@@ -152,7 +152,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="android-v2.0.08"
+          TAG="android-v2.0.09"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "::error::$TAG already exists. Refusing to overwrite an existing signed release."
             exit 1
@@ -160,6 +160,6 @@ jobs:
           # Target the current default branch rather than an older workflow-changing
           # commit. GitHub's workflow-file protection can reject release/tag
           # creation with 403 even when the Actions token has Contents: write.
-          gh release create "$TAG" android/dist/WRLD-Android-v2.0.08.apk android/dist/WRLD-Android-v2.0.08.apk.sha256 \
-            --target main --title "WRLD Android v2.0.08" \
-            --notes "Android v2.0.08: Long-press a song in All Songs and drag it onto the bottom player to Play Next. Play Next is also available in song options and moves already queued songs forward without interrupting playback. Optional favorite-weighted Shuffle All with an adjustable 1x–10x Luck Modifier and multiplier indicator. Removed startup particle intro for direct library access. Playlist management remains available in the song menu. Local and cloud source isolation is retained."
+          gh release create "$TAG" android/dist/WRLD-Android-v2.0.09.apk android/dist/WRLD-Android-v2.0.09.apk.sha256 \
+            --target main --title "WRLD Android v2.0.09" \
+            --notes "Android v2.0.09: Shuffle All keeps ten upcoming tracks and automatically refills the queue in the playback service, including background playback. Luck now controls the absolute probability of choosing a liked song, from 2.5% at 1x to 25% at 10x while both categories have unplayed songs. The enabled multiplier beside Shuffle All is green. Songs are drawn without replacement for each shuffle pass; Play Next and queue removal continue to work. Existing local-only playback, cloud compatibility and data are retained."
