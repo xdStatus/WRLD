@@ -166,5 +166,5 @@ jobs:
           # creation with 403 even when the Actions token has Contents: write.
           gh release create "$TAG" android/dist/WRLD-Android-v2.0.15.apk android/dist/WRLD-Android-v2.0.15.apk.sha256 \
             --target main --title "WRLD Android v2.0.15" \
-            --notes "Android v2.0.15: Magnetic Lift now reaches from edge to edge across the queue, with a larger 28px peak and a full-width soft glow that follows the tile. Song pickup uses a short fade and direct finger tracking without elastic bounce, stretch, tilt or overshoot. The queue edge settles after drop or cancellation, and the player controls, playback behavior and reduced-motion support remain unchanged."
+            --notes "Android v2.0.15: Magnetic Lift now spans the entire queue from edge to edge, with a larger 28px peak and a full-width soft glow that follows the tile. Song pickup uses a short fade and direct finger tracking without elastic bounce, stretch, tilt or overshoot. The queue edge settles after drop or cancellation, and the player controls, playback behavior and reduced-motion support remain unchanged."
 
