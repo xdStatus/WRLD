@@ -166,5 +166,5 @@ jobs:
           # creation with 403 even when the Actions token has Contents: write.
           gh release create "$TAG" android/dist/WRLD-Android-v2.0.16.apk android/dist/WRLD-Android-v2.0.16.apk.sha256 \
             --target main --title "WRLD Android v2.0.16" \
-            --notes "Android v2.0.16: Replaces the system sort dropdown with a custom floating obsidian menu. Choose Title, Length, Date added or Artist and both sort directions in one compact panel. Smooth, non-elastic opening, reactive selections, accessible labels and viewport-aware positioning. Sort settings remain saved; playlist and history ordering remain unchanged."
+            --notes "Android v2.0.16: Replaces the system sort dropdown with a custom floating obsidian menu. Choose Title, Length, Date added or Artist and both sort directions in one compact panel. Smooth, non-elastic opening, reactive selections, accessible labels and viewport-aware positioning. Tap outside, use Android Back, or scroll away to dismiss. Sort settings remain saved; playlist and history ordering remain unchanged."
 
