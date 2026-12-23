@@ -164,5 +164,5 @@ jobs:
           # creation with 403 even when the Actions token has Contents: write.
           gh release create "$TAG" android/dist/WRLD-Android-v2.0.12.apk android/dist/WRLD-Android-v2.0.12.apk.sha256 \
             --target main --title "WRLD Android v2.0.12" \
-            --notes "Android v2.0.12: A bounded virtual library list and cached constellation images reduce rendering work. On-screen tab animation, cached natural sorting, batched search/scroll work, targeted playback updates, and foreground-only UI ticks preserve the WRLD appearance and existing queue, favorite, offline and cloud playback behavior."
+            --notes "Android v2.0.12: A bounded virtual library list and cached constellation images reduce rendering work (a simulated 1,000-song library mounted at most 29 rows at an 860px viewport). On-screen tab animation, cached natural sorting, batched search/scroll work, targeted playback updates, and foreground-only UI ticks preserve the WRLD appearance and existing queue, favorite, offline and cloud playback behavior."
 
