@@ -33,33 +33,32 @@ assert.match(js,/node.closest\("\.dock"\)/);
 assert.match(js,/data-add=/,"Playlist menu still exists");
 assert.doesNotMatch(js,/Drop on a playlist|playlist-card\[data-open\]/);
 assert.match(js,/wrld-android-luck/);
-assert.match(js,/luck.enabled\?luck.multiplier:1/);
 assert.match(js,/indicator.hidden=!luck.enabled/);
-const from=js.indexOf("function shuffledIds("),to=js.indexOf("function shuffleAll(",from);
+const from=js.indexOf("function shuffleChance("),to=js.indexOf("function luckLabel(",from);
 assert.ok(from>=0&&to>from);
-const shuffle=new Function(js.slice(from,to)+"\nreturn shuffledIds;")();
-const songs=Array.from({length:100},(_,i)=>({id:String(i)}));
-const likes=new Set(songs.slice(0,10).map(s=>s.id));
-let seed=42;
-const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
-function firstRate(multiplier){
- let firstLiked=0;
- for(let i=0;i<5000;i++){
-  const result=shuffle(songs,likes,multiplier,random);
-  assert.equal(result.length,songs.length);
-  assert.equal(new Set(result).size,songs.length);
-  if(likes.has(result[0]))firstLiked++;
- }
- return firstLiked/5000;
-}
-const plain=firstRate(1),weighted=firstRate(3),high=firstRate(10);
-assert.ok(plain>.07&&plain<.13, String(plain));
-assert.ok(weighted>.21&&weighted<.29, String(weighted));
-assert.ok(high>.48&&high<.57, String(high));
-for(const liked of [new Set(),new Set(songs.map(s=>s.id))]){
- const result=shuffle(songs,liked,10,random);
- assert.equal(new Set(result).size,songs.length);
-}
-assert.deepEqual(shuffle([],likes,10,random),[]);
-assert.equal(shuffle([{id:"a"},{id:"a"}],new Set(),1,random).length,1);
-console.log("Android direct startup, queue integration and weighted shuffle passed:", {plain,weighted,high});
+const luck={enabled:true,multiplier:10};
+const chance=new Function("luck",js.slice(from,to)+"\nreturn shuffleChance;")(luck);
+assert.equal(chance(),0.25);
+luck.multiplier=3;assert.equal(chance(),0.075);
+luck.multiplier=1;assert.equal(chance(),0.025);
+luck.enabled=false;assert.equal(chance(),-1);
+assert.match(js,/call\("startShuffle",shuffleChance\(\)\)/);
+assert.match(js,/call\("updateShuffleLuck",shuffleChance\(\)\)/);
+assert.doesNotMatch(js,/function shuffledIds\(/);
+const service=fs.readFileSync(path.resolve(__dirname,"../app/src/main/java/com/wrld/player/PlaybackService.kt"),"utf8");
+const rolling=fs.readFileSync(path.resolve(__dirname,"../app/src/main/java/com/wrld/player/RollingShuffle.kt"),"utf8");
+const pool=fs.readFileSync(path.resolve(__dirname,"../app/src/main/java/com/wrld/player/RollingShufflePool.kt"),"utf8");
+assert.match(activity,/@JavascriptInterface fun startShuffle\(chance: Double\)/);
+assert.match(activity,/songs.filter \{ isAllowedSong\(it\) \}/);
+assert.match(activity,/PlaybackService.rollingShuffle\?\.cancel\(\)/);
+assert.match(activity,/\.put\("rolling", rolling\?\.active == true\)/);
+assert.match(service,/rollingShuffle = RollingShuffle\(player\)/);
+assert.match(service,/EVENT_MEDIA_ITEM_TRANSITION/);
+assert.match(service,/rollingShuffle\?\.reconcile\(\)/);
+assert.match(rolling,/UPCOMING_LIMIT = 10/);
+assert.match(rolling,/bag.take\(UPCOMING_LIMIT \+ 1\)/);
+assert.match(rolling,/player.addMediaItems\(next\)/);
+assert.match(rolling,/bag.postpone\(tail\)/);
+assert.match(pool,/random.nextDouble\(\) < chance.coerceIn\(0.0, 0.25\)/);
+assert.match(pool,/remaining.removeAt\(index\)/);
+console.log("Android direct startup, queue integration and rolling fixed-probability shuffle passed.");

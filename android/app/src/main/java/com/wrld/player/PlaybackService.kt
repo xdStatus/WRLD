@@ -22,6 +22,12 @@ import androidx.media3.session.MediaSessionService
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
+    companion object {
+        // Activity and service share the default app process and main looper.
+        // The pool lives with this service, not with a particular Activity.
+        internal var rollingShuffle: RollingShuffle? = null
+            private set
+    }
     private var mediaSession: MediaSession? = null
     private var activePlayer: ExoPlayer? = null
     private lateinit var audioStore: AudioSettingsStore
@@ -112,12 +118,25 @@ class PlaybackService : MediaSessionService() {
             volume = 1f
         }
         activePlayer = player
+        rollingShuffle = RollingShuffle(player)
         audioStore.prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
         cloudPrefs.registerOnSharedPreferenceChangeListener(cloudListener)
 
         // History continues to be tracked independently of the Activity/UI.
         val history = HistoryStore(applicationContext)
         player.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
+                    events.contains(Player.EVENT_TIMELINE_CHANGED)) {
+                    try {
+                        rollingShuffle?.reconcile()
+                    } catch (error: Exception) {
+                        android.util.Log.e("WRLDRollingShuffle", "Could not refill queue", error)
+                        rollingShuffle?.cancel()
+                    }
+                }
+            }
+
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (player.isPlaying && mediaItem != null) history.record(mediaItem.mediaId)
                 refreshEnvelopeLoop()
@@ -187,6 +206,8 @@ class PlaybackService : MediaSessionService() {
         if (::audioStore.isInitialized)
             audioStore.prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener)
         cloudPrefs.unregisterOnSharedPreferenceChangeListener(cloudListener)
+        rollingShuffle?.cancel()
+        rollingShuffle = null
         activePlayer = null
         mediaSession?.player?.release()
         mediaSession?.release()

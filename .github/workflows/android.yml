@@ -50,6 +50,8 @@ jobs:
         run: node android/scripts/test-intro.js
       - name: Verify Android update feature integration
         run: node android/scripts/test-updates.js
+      - name: Test rolling shuffle probability and refill logic
+        run: gradle -p android :app:testDebugUnitTest --stacktrace --no-daemon
       - name: Build debug-signed Android APK
         run: gradle -p android :app:assembleDebug --stacktrace --no-daemon
       # Emulator startup repeatedly hangs on GitHub-hosted runners.

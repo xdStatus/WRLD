@@ -348,15 +348,19 @@ try{
  var savedLuck=JSON.parse(localStorage.getItem("wrld-android-luck")||"null");
  if(savedLuck){luck.enabled=savedLuck.enabled===true;luck.multiplier=clampLuck(savedLuck.multiplier)}
 }catch(_){}
+// Absolute chance per fresh draw. Disabled uses ordinary uniform shuffle.
+function shuffleChance(){return luck.enabled?luck.multiplier/40:-1}
+function luckLabel(){return luck.multiplier+"× · "+Number((luck.multiplier*2.5).toFixed(2))+"%"}
 function saveLuck(){
  try{localStorage.setItem("wrld-android-luck",JSON.stringify(luck))}catch(_){}
  renderLuckIndicator();
+ call("updateShuffleLuck",shuffleChance());
 }
 function renderLuckIndicator(){
  var indicator=el("luckIndicator");
  indicator.hidden=!luck.enabled;
  indicator.textContent=luck.multiplier+"×";
- indicator.setAttribute("aria-label",luck.multiplier+" times favorite luck");
+ indicator.setAttribute("aria-label",luck.multiplier+" times luck, "+Number((luck.multiplier*2.5).toFixed(2))+" percent favorite chance");
 }
 renderLuckIndicator();
 const heart='<svg viewBox="0 0 24 24"><path d="M20.7 5.1a5.6 5.6 0 0 0-7.9 0L12 6l-.8-.9a5.6 5.6 0 0 0-7.9 7.9L12 22l8.7-9a5.6 5.6 0 0 0 0-7.9Z"/></svg>';
@@ -712,11 +716,11 @@ function renderSettings(){
   '</div>'+
   '<div class="settings-heading">Shuffle</div>'+
   '<div class="settings-panel">'+
-   '<label class="settings-item"><span class="settings-copy"><strong>Luck modifier</strong><small>Give liked songs a better chance of playing earlier when you select Shuffle All.</small></span>'+
+   '<label class="settings-item"><span class="settings-copy"><strong>Luck modifier</strong><small>Choose the chance that each new track queued by Shuffle All is a liked song.</small></span>'+
     '<input type="checkbox" id="luckToggle" aria-label="Luck modifier"'+(luck.enabled?' checked':'')+'><span class="settings-toggle" aria-hidden="true"></span></label>'+
-   '<div class="settings-duration"><div class="settings-duration-head"><strong>Favorite multiplier</strong><output id="luckMultiplierLabel">'+luck.multiplier+'×</output></div>'+
+   '<div class="settings-duration"><div class="settings-duration-head"><strong>Favorite multiplier</strong><output id="luckMultiplierLabel">'+luckLabel()+'</output></div>'+
     '<input id="luckMultiplier" type="range" min="1" max="10" step="0.5" value="'+luck.multiplier+'" aria-label="Favorite luck multiplier"'+(luck.enabled?'':' disabled')+'>'+
-    '<span class="settings-copy"><small>1× is regular shuffle; 10× gives each favorite ten times the weight of an unliked song.</small></span></div>'+
+    '<span class="settings-copy"><small>10× means a 25% chance per new track. The queue keeps ten upcoming songs and refills as you listen. Changes apply to new draws.</small></span></div>'+
   '</div>'+
   '<div class="settings-heading">Music source</div>'+
   '<div class="settings-panel">'+
@@ -748,6 +752,7 @@ function renderSettings(){
 }
 var queueItems=[];
 var queueDisplayed=0;
+var rollingQueue=false,shuffleRemaining=0;
 function isQueueOpen(){return el("queueDrawer").classList.contains("open")}
 function setQueueOpen(value){
  var drawer=el("queueDrawer");
@@ -774,7 +779,7 @@ function openQueue(){
 function toggleQueue(){if(isQueueOpen())closeQueue();else openQueue()}
 function renderQueue(){
  var count=Math.max(0,queueItems.length-1);
- el("queueMeta").textContent=count+" upcoming song"+(count===1?"":"s");
+ el("queueMeta").textContent=count+" upcoming song"+(count===1?"":"s")+(rollingQueue&&shuffleRemaining>0?" · "+shuffleRemaining+" more in shuffle":"");
  el("queueList").innerHTML="";
  queueDisplayed=0;
  if(!queueItems.length){
@@ -818,25 +823,9 @@ function playIndex(i){
  if(!ids.length)return;
  call("playQueue",JSON.stringify(ids),i);
 }
-// Exponential keys produce weighted random sampling without replacement.
-function shuffledIds(songs,liked,multiplier,random=Math.random){
- var ids=Array.from(new Set(songs.map(function(song){return song.id})));
- if(multiplier>1&&ids.some(function(id){return liked.has(id)})&&ids.some(function(id){return !liked.has(id)})){
-  return ids.map(function(id){
-   return {id:id,key:-Math.log1p(-random())/(liked.has(id)?multiplier:1)};
-  }).sort(function(a,b){return a.key-b.key}).map(function(entry){return entry.id});
- }
- for(var i=ids.length-1;i>0;i--){
-  var j=Math.floor(random()*(i+1));
-  var temp=ids[i];ids[i]=ids[j];ids[j]=temp;
- }
- return ids;
-}
 function shuffleAll(){
- var ids=shuffledIds(app.songs,app.liked,luck.enabled?luck.multiplier:1);
- if(!ids.length){notice("No songs to shuffle");return}
- call("playQueue",JSON.stringify(ids),0);
- notice("Shuffling "+ids.length+" songs");
+ if(!app.songs.length){notice("No songs to shuffle");return}
+ call("startShuffle",shuffleChance());
 }
 function playNext(id){
  if(!app.map.has(id)){notice("Song is no longer in this music source");return}
@@ -1104,7 +1093,7 @@ el("sheetBody").addEventListener("click",function(e){
 });
 el("list").addEventListener("input",function(e){
  if(e.target.id==="luckMultiplier"){
-  luck.multiplier=clampLuck(e.target.value);el("luckMultiplierLabel").textContent=luck.multiplier+"×";saveLuck();return;
+  luck.multiplier=clampLuck(e.target.value);el("luckMultiplierLabel").textContent=luckLabel();saveLuck();return;
  }
  if(e.target.id==="fadeDurationSlider"){
   var label=el("fadeDurationLabel");
@@ -1199,6 +1188,8 @@ window.WRLD={
  },
  receiveQueue:function(data){
   queueItems=data&&Array.isArray(data.items)?data.items:[];
+  rollingQueue=!!(data&&data.rolling);
+  shuffleRemaining=Math.max(0,Number(data&&data.remaining)||0);
   if(isQueueOpen())renderQueue();
  },
  receiveAudioSettings:function(data){

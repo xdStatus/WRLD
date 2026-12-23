@@ -52,6 +52,7 @@ class MainActivity : Activity() {
     private var queueOpened = false
     private var cloudCollections = JSONObject().put("liked", JSONArray())
         .put("playlists", JSONArray()).put("history", JSONArray()).put("listeningMs", 0L)
+    private var cloudCollectionsReady = false
     private var cloudSyncBusy = false
     private var lastCloudPlayedId = ""
 
@@ -66,6 +67,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (musicSource == "cloud" && CloudSecrets.read(this) == token) {
                         cloudCollections = CloudCollectionMerge.normalized(snapshot.data)
+                        cloudCollectionsReady = true
                         sendCollections()
                         sendHistory()
                     }
@@ -106,6 +108,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (musicSource == "cloud" && CloudSecrets.read(this) == token) {
                         cloudCollections = CloudCollectionMerge.normalized(result.data)
+                        cloudCollectionsReady = true
                         sendCollections()
                         sendHistory()
                     }
@@ -311,8 +314,19 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun currentCollections(): JSONObject =
+        if (musicSource == "cloud") cloudCollections else collections.read()
+
+    private fun likedIds(data: JSONObject = currentCollections()): Set<String> {
+        val liked = data.optJSONArray("liked") ?: JSONArray()
+        return (0 until liked.length()).map { liked.optString(it) }.filter { it.isNotBlank() }.toSet()
+    }
+
     private fun sendCollections() {
-        sendScript("window.WRLD.receiveCollections(" + (if (musicSource == "cloud") cloudCollections else collections.read()).toString() + ");")
+        val data = currentCollections()
+        if (musicSource != "cloud" || cloudCollectionsReady)
+            PlaybackService.rollingShuffle?.updateLikes(likedIds(data))
+        sendScript("window.WRLD.receiveCollections(" + data.toString() + ");")
     }
 
     private fun sendHistory() {
@@ -332,7 +346,11 @@ class MainActivity : Activity() {
         }
         val payload = JSONArray()
         val start = player.currentMediaItemIndex.coerceAtLeast(0)
-        for (i in start until player.mediaItemCount) {
+        val rolling = PlaybackService.rollingShuffle
+        val end = if (rolling?.active == true)
+            minOf(player.mediaItemCount, start + RollingShuffle.UPCOMING_LIMIT + 1)
+            else player.mediaItemCount
+        for (i in start until end) {
             val item = player.getMediaItemAt(i)
             payload.put(JSONObject()
                 .put("index", i)
@@ -342,7 +360,10 @@ class MainActivity : Activity() {
             )
         }
         sendScript("window.WRLD.receiveQueue(" +
-            JSONObject().put("items", payload).toString() + ");")
+            JSONObject().put("items", payload)
+                .put("rolling", rolling?.active == true)
+                .put("remaining", rolling?.remainingCount ?: 0)
+                .toString() + ");")
     }
 
     private fun sendCloudConfig() {
@@ -467,13 +488,17 @@ class MainActivity : Activity() {
                 if (musicSource == value) return@runOnUiThread
                 // A Media3 queue survives library switches. Clear it so a cloud
                 // stream cannot resume from the local library while offline.
-                controller?.stop()
-                controller?.clearMediaItems()
+                val serviceQueue = PlaybackService.rollingShuffle
+                if (serviceQueue != null) serviceQueue.clearPlayback() else {
+                    controller?.stop()
+                    controller?.clearMediaItems()
+                }
                 ++cloudRequestVersion
                 songs = emptyList()
                 sendSongs(emptyList())
                 sendPlayerState()
                 musicSource = value
+                if (value == "cloud") cloudCollectionsReady = false
                 lastCloudPlayedId = ""
                 getSharedPreferences("wrld-cloud", MODE_PRIVATE).edit()
                     .putString("source", value).apply()
@@ -493,8 +518,11 @@ class MainActivity : Activity() {
                 try {
                     CloudSecrets.save(this@MainActivity, value.trim())
                     if (musicSource != "cloud") {
-                        controller?.stop()
-                        controller?.clearMediaItems()
+                        val serviceQueue = PlaybackService.rollingShuffle
+                        if (serviceQueue != null) serviceQueue.clearPlayback() else {
+                            controller?.stop()
+                            controller?.clearMediaItems()
+                        }
                         songs = emptyList()
                         sendSongs(emptyList())
                         sendPlayerState()
@@ -527,7 +555,8 @@ class MainActivity : Activity() {
         @JavascriptInterface fun removeQueued(index: Int, mediaId: String) {
             runOnUiThread {
                 val player = controller ?: return@runOnUiThread
-                if (index > player.currentMediaItemIndex &&
+                if (PlaybackService.rollingShuffle?.removeQueued(index, mediaId) != true &&
+                    index > player.currentMediaItemIndex &&
                     index >= 0 && index < player.mediaItemCount &&
                     player.getMediaItemAt(index).mediaId == mediaId) {
                     player.removeMediaItem(index)
@@ -601,7 +630,9 @@ class MainActivity : Activity() {
                     return@runOnUiThread
                 }
                 try {
-                    if (player.mediaItemCount == 0) {
+                    if (PlaybackService.rollingShuffle?.playNext(mediaItem(song)) == true) {
+                        // The service has already moved/inserted and refilled.
+                    } else if (player.mediaItemCount == 0) {
                         player.setMediaItem(mediaItem(song))
                         player.prepare()
                         player.play()
@@ -627,6 +658,37 @@ class MainActivity : Activity() {
             }
         }
 
+        private fun favoriteChance(chance: Double): Double? =
+            if (!chance.isFinite() || chance < 0.0) null else chance.coerceIn(0.025, 0.25)
+
+        @JavascriptInterface fun startShuffle(chance: Double) {
+            runOnUiThread {
+                val shuffle = PlaybackService.rollingShuffle
+                if (controller == null || shuffle == null) {
+                    showError("Audio service is still starting. Try again.")
+                    return@runOnUiThread
+                }
+                val library = songs.filter { isAllowedSong(it) }.distinctBy { it.id }
+                if (library.isEmpty()) {
+                    showError("No songs to shuffle")
+                    return@runOnUiThread
+                }
+                try {
+                    shuffle.start(library.map { mediaItem(it) }, likedIds(), favoriteChance(chance))
+                    sendPlayerState()
+                    sendQueue()
+                    sendScript("window.WRLD.showMessage(" +
+                        JSONObject.quote("Shuffling " + library.size + " songs") + ");")
+                } catch (_: Exception) {
+                    showError("Could not start shuffle.")
+                }
+            }
+        }
+
+        @JavascriptInterface fun updateShuffleLuck(chance: Double) {
+            runOnUiThread { PlaybackService.rollingShuffle?.updateLuck(favoriteChance(chance)) }
+        }
+
         @JavascriptInterface fun playQueue(ids: String, index: Int) {
             runOnUiThread {
                 val player = controller ?: return@runOnUiThread
@@ -642,6 +704,7 @@ class MainActivity : Activity() {
                         playlist.add(mediaItem(song))
                     }
                     if (playlist.isEmpty()) return@runOnUiThread
+                    PlaybackService.rollingShuffle?.cancel()
                     player.setMediaItems(playlist, index.coerceIn(0, playlist.lastIndex), 0L)
                     player.prepare()
                     player.play()
