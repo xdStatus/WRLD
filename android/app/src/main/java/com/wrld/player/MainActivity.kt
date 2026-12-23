@@ -52,6 +52,8 @@ class MainActivity : Activity() {
     private var libraryLoading = false
     private var cloudRequestVersion = 0
     private var queueOpened = false
+    private var sortMenuVisible = false
+    private var sortBackCallback: android.window.OnBackInvokedCallback? = null
     private var cloudCollections = JSONObject().put("liked", JSONArray())
         .put("playlists", JSONArray()).put("history", JSONArray()).put("listeningMs", 0L)
     private var cloudCollectionsReady = false
@@ -159,6 +161,37 @@ class MainActivity : Activity() {
         }
     }
 
+    // Only intercept Android Back while the floating sort panel is visible.
+    // Leaving the popup restores the Activity's ordinary system-back behavior.
+    private fun updateSortMenuBack(visible: Boolean) {
+        sortMenuVisible = visible && uiActive && !isFinishing
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (sortMenuVisible && sortBackCallback == null) {
+                val callback = android.window.OnBackInvokedCallback {
+                    updateSortMenuBack(false)
+                    sendScript("window.WRLD.dismissSortMenu();")
+                }
+                onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback
+                )
+                sortBackCallback = callback
+            } else if (!sortMenuVisible) {
+                sortBackCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+                sortBackCallback = null
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (sortMenuVisible) {
+            updateSortMenuBack(false)
+            sendScript("window.WRLD.dismissSortMenu();")
+        } else {
+            super.onBackPressed()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         uiActive = true
@@ -172,6 +205,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         uiActive = false
+        updateSortMenuBack(false)
         handler.removeCallbacks(tick)
         sendScript("window.WRLD.setUiActive(false);")
         web.onPause()
@@ -517,6 +551,10 @@ class MainActivity : Activity() {
     }
 
     inner class NativeBridge {
+        @JavascriptInterface fun setSortMenuVisible(visible: Boolean) {
+            runOnUiThread { if (!isDestroyed) updateSortMenuBack(visible) }
+        }
+
         @JavascriptInterface fun requestListeningTime() {
             runOnUiThread { sendListeningTime() }
         }
@@ -916,6 +954,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        updateSortMenuBack(false)
         webReady = false
         handler.removeCallbacks(tick)
         controllerFuture?.let { MediaController.releaseFuture(it) }
