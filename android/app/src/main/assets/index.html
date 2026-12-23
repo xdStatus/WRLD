@@ -181,7 +181,10 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:1px solid 
 .queue-row-main{display:flex;align-items:center;gap:11px;min-width:0;text-align:left;padding:10px 3px;width:100%}
 .queue-row-main:active{background:rgba(255,255,255,.07)}
 .queue-number{display:grid;place-items:center;width:28px;min-width:28px;font-size:11px;color:#a5a5a5}
-.queue-row-text{display:flex;flex-direction:column;gap:4px;min-width:0}
+.queue-row-text{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+.queue-row-title{display:flex;align-items:center;gap:7px;min-width:0}
+.queue-favorite{color:#4ade80;font-size:12px;line-height:1;flex:none}
+.queue-favorite[hidden]{display:none}
 .queue-row-text strong{font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .queue-row-text small{font-size:10px;color:#aaa;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .queue-remove{font-size:23px;font-weight:250;min-height:40px;border-radius:9px;color:#bbb}
@@ -788,6 +791,16 @@ function renderQueue(){
  }
  appendQueueRows();
 }
+function syncQueueFavorites(){
+ el("queueList").querySelectorAll("[data-queue-song-id]").forEach(function(row){
+  var liked=app.liked.has(row.dataset.queueSongId);
+  var marker=row.querySelector(".queue-favorite");
+  if(marker)marker.hidden=!liked;
+  var button=row.querySelector("[data-queue-jump]");
+  var title=row.querySelector(".queue-row-title strong");
+  if(button&&title)button.setAttribute("aria-label","Play "+title.textContent+(liked?", favorite":""));
+ });
+}
 function appendQueueRows(){
  if(!isQueueOpen())return;
  var end=Math.min(queueDisplayed+60,queueItems.length);
@@ -797,14 +810,16 @@ function appendQueueRows(){
   var item=queueItems[k],isNow=k===0;
   var row=document.createElement("div");
   row.className="queue-row"+(isNow?" is-current":"");
+  row.dataset.queueSongId=String(item.id||"");
+  var liked=app.liked.has(row.dataset.queueSongId);
   var label=isNow?"Now playing":"Queue "+k;
   var content='<span class="queue-number">'+(isNow?"♫":k)+'</span>'+
-   '<span class="queue-row-text"><strong>'+esc(item.title||"Unknown title")+'</strong><small>'+esc(item.artist||"Unknown artist")+
+   '<span class="queue-row-text"><span class="queue-row-title"><strong>'+esc(item.title||"Unknown title")+'</strong><span class="queue-favorite" role="img" aria-label="Favorite" title="Favorite"'+(liked?'':' hidden')+'>♥</span></span><small>'+esc(item.artist||"Unknown artist")+
    (isNow?' · Now playing':'')+'</small></span>';
   if(isNow){
    row.innerHTML='<div class="queue-row-main">'+content+'</div>';
   }else{
-   row.innerHTML='<button class="queue-row-main" data-queue-jump="'+item.index+'" data-queue-id="'+esc(item.id)+'" aria-label="Play '+esc(item.title||"song")+'">'+content+'</button>'+
+   row.innerHTML='<button class="queue-row-main" data-queue-jump="'+item.index+'" data-queue-id="'+esc(item.id)+'" aria-label="Play '+esc(item.title||"song")+(liked?', favorite':'')+'">'+content+'</button>'+
     '<button class="queue-remove" data-queue-remove="'+item.index+'" data-queue-id="'+esc(item.id)+'" aria-label="Remove '+esc(item.title||"song")+' from queue">×</button>';
   }
   frag.appendChild(row);
@@ -1175,7 +1190,7 @@ window.WRLD={
   var label=el("cloudStatus");if(label){label.textContent=app.cloud.status;label.classList.toggle("is-connected",cloudConnected());}
  },
  receiveLibrary:function(data){app.songs=Array.isArray(data.songs)?data.songs:[];app.map=new Map(app.songs.map(function(s){s.id=String(s.id);return [s.id,s]}));app.permission=false;el("folderStatus").textContent=app.songs.length+(app.cloud.source==="cloud"?" songs from WRLD Cloud":" local audio files found");el("shuffleAllBtn").disabled=app.songs.length===0;render();renderNow()},
- receiveCollections:function(data){app.liked=new Set((data.liked||[]).map(String));app.playlists=Array.isArray(data.playlists)?data.playlists.map(function(p){return {id:String(p.id),name:String(p.name),ids:(p.ids||[]).map(String)}}):[];render();renderNow()},
+ receiveCollections:function(data){app.liked=new Set((data.liked||[]).map(String));app.playlists=Array.isArray(data.playlists)?data.playlists.map(function(p){return {id:String(p.id),name:String(p.name),ids:(p.ids||[]).map(String)}}):[];render();renderNow();syncQueueFavorites()},
  receiveHistory:function(data){
   app.history=Array.isArray(data)?data.slice(0,50).map(String):[];
   if(app.view==="history"){
