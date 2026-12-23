@@ -9,8 +9,8 @@ android {
         applicationId = "com.wrld.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 60
-        versionName = "2.0.11"
+        versionCode = 61
+        versionName = "2.0.12"
     }
     // Release APKs are signed only when CI supplies the permanent private
     // keystore through secrets. Local debug builds still work without it.
@@ -54,3 +54,4 @@ dependencies {
     implementation("androidx.core:core:1.16.0")
     testImplementation("junit:junit:4.13.2")
 }
+

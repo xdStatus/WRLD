@@ -43,10 +43,12 @@ class MainActivity : Activity() {
     private var controller: MediaController? = null
     private var songs: List<Song> = emptyList()
     private var localSongs: List<Song> = emptyList()
-    private var cloudSongs: List<Song> = emptyList()
+    private var localSongsPayload: String? = null
     private var musicSource = "device"
     private var cloudAddress = ""
     private var webReady = false
+    private var uiActive = false
+    private var lastPlayerPayload: String? = null
     private var libraryLoading = false
     private var cloudRequestVersion = 0
     private var queueOpened = false
@@ -142,9 +144,38 @@ class MainActivity : Activity() {
 
     private val tick = object : Runnable {
         override fun run() {
-            if (webReady) sendPlayerState()
-            handler.postDelayed(this, 600)
+            if (!uiActive || !webReady || controller?.isPlaying != true) return
+            sendPlayerState()
+            handler.postDelayed(this, 600L)
         }
+    }
+
+    // PlaybackService owns audio. The WebView only needs position ticks when
+    // the Activity is visible and the song is actually advancing.
+    private fun refreshPlayerTick() {
+        handler.removeCallbacks(tick)
+        if (uiActive && webReady && controller?.isPlaying == true) {
+            handler.postDelayed(tick, 600L)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        uiActive = true
+        web.onResume()
+        lastPlayerPayload = null
+        sendScript("window.WRLD.setUiActive(true);")
+        sendPlayerState()
+        if (queueOpened) sendQueue()
+        refreshPlayerTick()
+    }
+
+    override fun onPause() {
+        uiActive = false
+        handler.removeCallbacks(tick)
+        sendScript("window.WRLD.setUiActive(false);")
+        web.onPause()
+        super.onPause()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -182,6 +213,8 @@ class MainActivity : Activity() {
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     webReady = true
+                    lastPlayerPayload = null
+                    sendScript("window.WRLD.setUiActive(" + uiActive + ");")
                     sendCollections()
                     sendHistory()
                     sendAudioSettings()
@@ -190,6 +223,7 @@ class MainActivity : Activity() {
                         JSONObject.quote(appVersion()) + ");")
                     sendCloudConfig()
                     sendPlayerState()
+                    refreshPlayerTick()
                     if (packageName == "com.wrld.player.preview" &&
                         intent.getBooleanExtra("wrld_smoke_startup", false)) {
                         handler.postDelayed({ logStartupProbe() }, 1_000)
@@ -204,7 +238,6 @@ class MainActivity : Activity() {
         setContentView(web)
         enterImmersiveFullscreenSafely()
         connectPlayer()
-        handler.post(tick)
     }
 
     /**
@@ -284,6 +317,7 @@ class MainActivity : Activity() {
                     player.addListener(object : Player.Listener {
                         override fun onEvents(player: Player, events: Player.Events) {
                             sendPlayerState()
+                            refreshPlayerTick()
                             if (musicSource == "cloud" &&
                                 events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                                 val id = player.currentMediaItem?.mediaId ?: ""
@@ -301,6 +335,7 @@ class MainActivity : Activity() {
                     })
                 }
                 sendPlayerState()
+                refreshPlayerTick()
             } catch (error: Exception) {
                 showError("Audio service could not start: " + (error.message ?: "unknown error"))
             }
@@ -338,7 +373,7 @@ class MainActivity : Activity() {
     }
 
     private fun sendQueue() {
-        if (!queueOpened) return
+        if (!queueOpened || !uiActive || !webReady) return
         val player = controller ?: run {
             sendScript("window.WRLD.receiveQueue(" +
                 JSONObject().put("items", JSONArray()).toString() + ");")
@@ -374,12 +409,14 @@ class MainActivity : Activity() {
             .toString() + ");")
     }
 
-    private fun sendSongs(scanned: List<Song>) {
-        songs = scanned
-        val data = JSONObject().put("songs", JSONArray().apply {
+    private fun libraryPayload(scanned: List<Song>): String =
+        JSONObject().put("songs", JSONArray().apply {
             scanned.forEach { put(it.toJson()) }
-        })
-        sendScript("window.WRLD.receiveLibrary(" + data.toString() + ");")
+        }).toString()
+
+    private fun sendSongs(scanned: List<Song>, payload: String = libraryPayload(scanned)) {
+        songs = scanned
+        sendScript("window.WRLD.receiveLibrary(" + payload + ");")
     }
 
     private fun loadCloudLibrary() {
@@ -397,12 +434,12 @@ class MainActivity : Activity() {
         executor.execute {
             try {
                 val scanned = CloudLibrary.fetch(token)
+                val payload = libraryPayload(scanned)
                 runOnUiThread {
                     // Ignore responses from stale connections and source switches.
                     if (musicSource != "cloud" || cloudAddress != requestedAddress ||
                         version != cloudRequestVersion) return@runOnUiThread
-                    cloudSongs = scanned
-                    sendSongs(scanned)
+                    sendSongs(scanned, payload)
                     refreshCloudCollections()
                     sendScript("window.WRLD.receiveCloudStatus(" +
                         JSONObject.quote("Connected · ${scanned.size} songs") + ");")
@@ -430,10 +467,12 @@ class MainActivity : Activity() {
         executor.execute {
             try {
                 val scanned = LibraryRepository.scan(applicationContext)
+                val payload = libraryPayload(scanned)
                 runOnUiThread {
                     localSongs = scanned
+                    localSongsPayload = payload
                     libraryLoading = false
-                    if (musicSource == "device") sendSongs(scanned)
+                    if (musicSource == "device") sendSongs(scanned, payload)
                 }
             } catch (error: Exception) {
                 runOnUiThread {
@@ -445,6 +484,7 @@ class MainActivity : Activity() {
     }
 
     private fun sendPlayerState() {
+        if (!uiActive || !webReady || isFinishing) return
         val player = controller
         val duration = player?.duration ?: 0L
         val result = JSONObject()
@@ -457,7 +497,10 @@ class MainActivity : Activity() {
                 Player.REPEAT_MODE_ONE -> "one"
                 else -> "off"
             })
-        sendScript("window.WRLD.receivePlayer(" + result.toString() + ");")
+        val payload = result.toString()
+        if (payload == lastPlayerPayload) return
+        lastPlayerPayload = payload
+        sendScript("window.WRLD.receivePlayer(" + payload + ");")
     }
 
     private fun showError(message: String) {
@@ -507,7 +550,7 @@ class MainActivity : Activity() {
                 sendHistory()
                 if (value == "cloud") loadCloudLibrary()
                 else if (hasAudioPermission()) {
-                    if (localSongs.isNotEmpty()) sendSongs(localSongs)
+                    if (localSongs.isNotEmpty()) sendSongs(localSongs, localSongsPayload ?: libraryPayload(localSongs))
                     else loadLibrary()
                 } else requestAudioPermission()
             }
@@ -882,3 +925,4 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 }
+

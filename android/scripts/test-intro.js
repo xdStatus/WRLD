@@ -122,8 +122,8 @@ function simulateBubble(reduced){
  assert.equal(drag.bubble.children[1].className,"song-bubble-liked");
  assert.equal(drag.bubble.children[1].textContent,"♥");
  api.moveSongDrag(180,700,{cancelable:true,preventDefault(){}});
- assert.equal(drag.target,dock);
  if(!reduced){const work=[...frames.entries()][0];frames.delete(work[0]);work[1](16.7)}
+ assert.equal(drag.target,dock);
  assert.equal(api.endSongDrag(180,700,false),true);
  assert.deepEqual(calls,["a"]);
  if(reduced)assert.equal(drag.ghost.isConnected,false);
@@ -137,3 +137,4 @@ function simulateBubble(reduced){
 simulateBubble(false);
 simulateBubble(true);
 console.log("Android direct startup, rolling shuffle, favorite markers and bubble drag passed.");
+
