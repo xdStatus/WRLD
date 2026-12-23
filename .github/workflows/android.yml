@@ -137,12 +137,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p android/dist
-          cp android/app/build/outputs/apk/release/app-release.apk android/dist/WRLD-Android-v2.0.09.apk
+          cp android/app/build/outputs/apk/release/app-release.apk android/dist/WRLD-Android-v2.0.10.apk
           cd android/dist
-          sha256sum WRLD-Android-v2.0.09.apk > WRLD-Android-v2.0.09.apk.sha256
+          sha256sum WRLD-Android-v2.0.10.apk > WRLD-Android-v2.0.10.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: WRLD-Android-v2.0.09
+          name: WRLD-Android-v2.0.10
           path: android/dist/*
           if-no-files-found: error
       - name: Publish permanently signed Android beta
@@ -152,7 +152,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="android-v2.0.09"
+          TAG="android-v2.0.10"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "::error::$TAG already exists. Refusing to overwrite an existing signed release."
             exit 1
@@ -160,6 +160,6 @@ jobs:
           # Target the current default branch rather than an older workflow-changing
           # commit. GitHub's workflow-file protection can reject release/tag
           # creation with 403 even when the Actions token has Contents: write.
-          gh release create "$TAG" android/dist/WRLD-Android-v2.0.09.apk android/dist/WRLD-Android-v2.0.09.apk.sha256 \
-            --target main --title "WRLD Android v2.0.09" \
-            --notes "Android v2.0.09: Shuffle All keeps ten upcoming tracks and automatically refills the queue in the playback service, including background playback. Luck now controls the absolute probability of choosing a liked song, from 2.5% at 1x to 25% at 10x while both categories have unplayed songs. The enabled multiplier beside Shuffle All is green. Songs are drawn without replacement for each shuffle pass; Play Next and queue removal continue to work. Existing local-only playback, cloud compatibility and data are retained."
+          gh release create "$TAG" android/dist/WRLD-Android-v2.0.10.apk android/dist/WRLD-Android-v2.0.10.apk.sha256 \
+            --target main --title "WRLD Android v2.0.10" \
+            --notes "Android v2.0.10: Green hearts identify liked songs in Up Next and on the floating song bubble. Long-press a song in All Songs to lift a rounded, glass-like bubble with elastic finger-following motion, then drop onto the player to Play Next. A subtle landing animation and haptic confirmation accompany valid drops; cancelled drops return toward the source row. Reduced-motion preferences are respected. The ten-song rolling shuffle queue, absolute favorite odds and existing playback data are preserved."
