@@ -31,7 +31,11 @@ assert.match(js,/call\("playNext",id\)/);
 assert.match(js,/var accepted=!!\(!cancel&&app.cloud.source===drag.source&&songDragTarget\(x,y\)\)/);
 assert.match(js,/settleSongBubble\(drag,accepted\)/);
 assert.match(js,/if\(accepted\)\{\s*playNext\(drag.id\)/);
-assert.match(head,/\.song-drag-bubble\{[^}]*border-radius:999px/);
+assert.match(head,/\.song-drag-bubble\{[^}]*border-radius:2px/);
+assert.match(head,/\.song-drag-bubble::before\{top:0;left:0;border-top-width:1\.5px;border-left-width:1\.5px\}/);
+assert.match(head,/\.song-drag-bubble::after\{bottom:0;right:0;border-bottom-width:1\.5px;border-right-width:1\.5px\}/);
+assert.match(head,/\.song-bubble-text\{[^}]*text-align:center/);
+assert.doesNotMatch(html,/song-bubble-art\b(?!ist)/);
 assert.match(js,/requestAnimationFrame\(function\(next\)\{animateSongBubble\(drag,next\)\}/);
 assert.match(js,/cancelAnimationFrame\(drag.bubbleFrame\)/);
 assert.match(js,/if\(reduceMotion\)\{placeSongBubble\(drag\);return\}/);
@@ -111,7 +115,12 @@ function simulateBubble(reduced){
  const drag=api.getDrag();
  assert.equal(drag.ghost.className,"song-drag-ghost");
  assert.equal(drag.bubble.className,"song-drag-bubble");
- assert.equal(drag.bubble.children[2].textContent,"♥");
+ assert.equal(drag.bubble.children.length,2);
+ assert.equal(drag.bubble.children[0].className,"song-bubble-text");
+ assert.equal(drag.bubble.children[0].children[0].className,"song-bubble-title");
+ assert.equal(drag.bubble.children[0].children[1].className,"song-bubble-artist");
+ assert.equal(drag.bubble.children[1].className,"song-bubble-liked");
+ assert.equal(drag.bubble.children[1].textContent,"♥");
  api.moveSongDrag(180,700,{cancelable:true,preventDefault(){}});
  assert.equal(drag.target,dock);
  if(!reduced){const work=[...frames.entries()][0];frames.delete(work[0]);work[1](16.7)}
