@@ -143,11 +143,22 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:1px solid 
 
 /* Long-press a library song and drop onto the bottom playback surface. */
 .track{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-.dock.queue-drop-ready{box-shadow:inset 0 0 0 1px rgba(255,255,255,.45);transition:box-shadow .18s}
-.dock.drag-target{box-shadow:inset 0 0 0 2px #eee;background:linear-gradient(180deg,#343434,#141414)}
-.track.song-dragging{background:rgba(255,255,255,.16)}
-.song-drag-ghost{position:fixed;z-index:1000;pointer-events:none;left:0;top:0;max-width:230px;min-width:135px;padding:12px 15px;border-radius:14px;background:rgba(40,40,40,.96);border:1px solid rgba(255,255,255,.65);box-shadow:0 14px 40px #000a;color:white;font-size:13px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:translate(-50%,-125%);opacity:.98}
-.song-drag-hint{position:fixed;z-index:999;pointer-events:none;left:50%;top:18%;transform:translateX(-50%);padding:9px 14px;border-radius:18px;background:#252525;color:white;border:1px solid #777;font-size:12px;white-space:nowrap}
+.dock.queue-drop-ready{box-shadow:inset 0 0 0 1px rgba(255,255,255,.28);transition:box-shadow .22s,background .22s}
+.dock.drag-target{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.82),inset 0 9px 22px -15px rgba(255,255,255,.65);background:linear-gradient(180deg,#282828,#101010)}
+.dock.queue-bubble-landed{animation:queueBubbleLand .48s cubic-bezier(.22,.85,.35,1) both}
+@keyframes queueBubbleLand{0%{box-shadow:inset 0 0 0 2px #eee,inset 0 0 36px rgba(255,255,255,.22)}100%{box-shadow:inset 0 0 0 1px transparent}}
+.track.song-dragging{background:rgba(255,255,255,.12);opacity:.55;transform:scale(.985);transition:opacity .18s,transform .18s,background .18s}
+.song-drag-ghost{position:fixed;z-index:1000;pointer-events:none;left:0;top:0;width:min(232px,calc(100vw - 32px));will-change:transform;transform-origin:center;opacity:1}
+.song-drag-bubble{position:relative;display:flex;align-items:center;gap:10px;min-height:58px;padding:9px 14px 9px 10px;border-radius:999px;background:radial-gradient(ellipse at 24% 0%,rgba(255,255,255,.23),transparent 70%),linear-gradient(154deg,#393939,#202020 54%,#101010);border:1px solid rgba(255,255,255,.58);box-shadow:0 10px 26px #000b,inset 0 1px 1px rgba(255,255,255,.26),inset 0 -2px 6px rgba(255,255,255,.04);color:#fff;transform-origin:center;will-change:transform}
+.song-drag-bubble.is-over-queue{border-color:#eee;box-shadow:0 8px 24px #000b,0 0 16px rgba(255,255,255,.22),inset 0 1px 2px rgba(255,255,255,.44)}
+.song-bubble-art{width:37px;height:37px;border-radius:50%;flex:none;display:grid;place-items:center;background:radial-gradient(circle at 35% 24%,#6a6a6a,#292929 48%,#111);border:1px solid rgba(255,255,255,.22);font-size:20px;color:#fff;text-shadow:0 0 6px #fff8}
+.song-bubble-text{min-width:0;flex:1;display:flex;flex-direction:column;gap:3px}
+.song-bubble-title,.song-bubble-artist{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.song-bubble-title{font-size:13px;font-weight:650}
+.song-bubble-artist{font-size:10px;color:#c2c2c2}
+.song-bubble-liked{color:#4ade80;font-size:13px;flex:none}
+.song-drag-hint{position:fixed;z-index:999;pointer-events:none;left:50%;top:18%;transform:translateX(-50%);padding:8px 13px;border-radius:999px;background:#202020;color:#ddd;border:1px solid #666;font-size:11px;white-space:nowrap}
+@media(prefers-reduced-motion:reduce){.dock.queue-bubble-landed{animation:none}.track.song-dragging{transform:none;transition:none}}
 .playlist-create{border:1px dashed rgba(255,255,255,.25);background:rgba(255,255,255,.022)}
 .tiny-action{font-size:11px;color:#ddd;border:1px solid rgba(255,255,255,.19);padding:7px 10px;border-radius:9px}
 .dock{position:fixed;z-index:4;bottom:0;left:0;right:0;padding:13px 19px calc(15px + env(safe-area-inset-bottom));background:linear-gradient(180deg,rgba(13,13,13,.89),rgba(5,5,5,.98));border-top:1px solid rgba(255,255,255,.18);backdrop-filter:blur(12px)}
@@ -922,26 +933,101 @@ el("openQueueButton").setAttribute("aria-expanded","false");
 el("openQueueButton").setAttribute("aria-controls","queueDrawer");
 
 // Hold a song in All Songs; normal scrolling remains available before the hold.
-var songDrag=null,songDragTimer=0,suppressDragClickUntil=0;
+var songDrag=null,songDragTimer=0,suppressDragClickUntil=0,bubbleLandTimer=0;
 var library=el("list"),dock=document.querySelector(".dock"),queueSwipeSource=el("openQueueButton");
 function songDragTarget(x,y){
  var node=document.elementFromPoint(x,y);
  return node&&node.closest?node.closest(".dock"):null;
 }
+function bubbleTransform(x,y){
+ return "translate3d("+x.toFixed(2)+"px,"+y.toFixed(2)+"px,0) translate(-50%,-50%)";
+}
+function bubbleGoal(drag){
+ // Keep the floating song above the finger and inside the screen edges.
+ var half=Math.min(232,window.innerWidth-32)/2;
+ return {x:Math.max(half+8,Math.min(window.innerWidth-half-8,drag.x)),
+  y:Math.max(38,Math.min(window.innerHeight-38,drag.y-50))};
+}
+function placeSongBubble(drag){
+ var goal=bubbleGoal(drag);
+ drag.bubbleX=goal.x;drag.bubbleY=goal.y;
+ drag.ghost.style.transform=bubbleTransform(goal.x,goal.y);
+}
+function animateSongBubble(drag,now){
+ if(songDrag!==drag||!drag.started||!drag.ghost)return;
+ var t=Math.min(2,Math.max(.5,(now-(drag.bubbleTime||now-16.7))/16.7));
+ drag.bubbleTime=now;
+ var goal=bubbleGoal(drag),damping=Math.pow(.66,t);
+ drag.vx=(drag.vx+(goal.x-drag.bubbleX)*.23*t)*damping;
+ drag.vy=(drag.vy+(goal.y-drag.bubbleY)*.23*t)*damping;
+ drag.bubbleX+=drag.vx*t;drag.bubbleY+=drag.vy*t;
+ drag.ghost.style.transform=bubbleTransform(drag.bubbleX,drag.bubbleY);
+ var stretch=Math.min(.09,Math.hypot(drag.vx,drag.vy)/300);
+ var angle=Math.max(-6,Math.min(6,drag.vx*.2));
+ var hover=drag.target?1.04:1;
+ drag.bubble.style.transform="rotate("+angle+"deg) scale("+(hover*(1+stretch)) +","+(hover*(1-stretch*.65))+")";
+ if(Math.hypot(goal.x-drag.bubbleX,goal.y-drag.bubbleY)<.35&&Math.hypot(drag.vx,drag.vy)<.25){
+  drag.vx=drag.vy=0;drag.bubbleFrame=0;placeSongBubble(drag);
+  drag.bubble.style.transform="scale("+hover+")";
+  return;
+ }
+ drag.bubbleFrame=requestAnimationFrame(function(next){animateSongBubble(drag,next)});
+}
+function createSongBubble(drag){
+ var ghost=document.createElement("div");ghost.className="song-drag-ghost";ghost.setAttribute("aria-hidden","true");
+ var bubble=document.createElement("div");bubble.className="song-drag-bubble";
+ var art=document.createElement("span");art.className="song-bubble-art";art.textContent="✦";
+ var words=document.createElement("span");words.className="song-bubble-text";
+ var title=document.createElement("strong");title.className="song-bubble-title";title.textContent=drag.title;
+ var artist=document.createElement("span");artist.className="song-bubble-artist";artist.textContent=drag.artist||"Play next";
+ words.append(title,artist);bubble.append(art,words);
+ if(app.liked.has(drag.id)){
+  var liked=document.createElement("span");liked.className="song-bubble-liked";liked.textContent="♥";bubble.append(liked);
+ }
+ ghost.appendChild(bubble);document.body.appendChild(ghost);
+ drag.ghost=ghost;drag.bubble=bubble;
+ drag.vx=0;drag.vy=0;drag.bubbleX=drag.x;drag.bubbleY=drag.y;
+ drag.ghost.style.transform=bubbleTransform(drag.bubbleX,drag.bubbleY);
+ if(reduceMotion){placeSongBubble(drag);return}
+ if(bubble.animate)bubble.animate([{opacity:.55,scale:.75},{opacity:1,scale:1.07,offset:.7},{opacity:1,scale:1}],
+  {duration:260,easing:"cubic-bezier(.22,.85,.36,1)"});
+ drag.bubbleFrame=requestAnimationFrame(function(now){animateSongBubble(drag,now)});
+}
+function bubbleLandingPoint(drag,accepted){
+ var node=accepted?(isQueueOpen()?el("queueList").querySelector(".queue-row:not(.is-current)")||el("queueGrip"):queueSwipeSource):drag.row;
+ if(!node||!node.isConnected)return {x:drag.bubbleX,y:drag.bubbleY};
+ var rect=node.getBoundingClientRect();
+ var x=Math.max(16,Math.min(window.innerWidth-16,rect.left+rect.width/2));
+ var y=Math.max(16,Math.min(window.innerHeight-16,rect.top+rect.height/2));
+ return {x:x,y:y};
+}
+function settleSongBubble(drag,accepted){
+ if(drag.bubbleFrame)cancelAnimationFrame(drag.bubbleFrame);
+ var ghost=drag.ghost;
+ if(!ghost)return;
+ if(reduceMotion||!ghost.animate||document.hidden){ghost.remove();return}
+ var end=bubbleLandingPoint(drag,accepted);
+ // Only the visual bubble is animated; the underlying queue changes immediately.
+ var anim=ghost.animate([
+  {transform:bubbleTransform(drag.bubbleX,drag.bubbleY),opacity:1},
+  {transform:bubbleTransform(end.x,end.y)+" scale("+(accepted ? .28 : .62)+")",opacity:0}
+ ],{duration:accepted?260:200,easing:"cubic-bezier(.21,.8,.3,1)",fill:"forwards"});
+ anim.onfinish=function(){ghost.remove()};
+ anim.oncancel=function(){ghost.remove()};
+ setTimeout(function(){ghost.remove()},400);
+}
 function beginSongDrag(target,x,y,id,kind){
  if(app.view!=="all"||songDrag||target.closest("button"))return;
  var row=target.closest(".track[data-song]"),song=row&&app.map.get(row.dataset.song);
  if(!song)return;
- var drag={id:song.id,title:song.title,row:row,x:x,y:y,x0:x,y0:y,started:false,target:null,kind:kind,pointerId:id,source:app.cloud.source};
+ var drag={id:song.id,title:song.title,artist:song.artist,row:row,x:x,y:y,x0:x,y0:y,started:false,target:null,kind:kind,pointerId:id,source:app.cloud.source};
  songDrag=drag;
  songDragTimer=setTimeout(function(){
   if(songDrag!==drag||!row.isConnected||app.view!=="all"||app.cloud.source!==drag.source){endSongDrag(x,y,true);return}
   drag.started=true;row.classList.add("song-dragging");dock.classList.add("queue-drop-ready");
-  var ghost=document.createElement("div");ghost.className="song-drag-ghost";ghost.textContent="♫ "+drag.title;
-  document.body.appendChild(ghost);drag.ghost=ghost;
+  createSongBubble(drag);
   var hint=document.createElement("div");hint.className="song-drag-hint";hint.textContent="Drop on the player to play next";
   document.body.appendChild(hint);drag.hint=hint;
-  ghost.style.left=drag.x+"px";ghost.style.top=drag.y+"px";
   if(navigator.vibrate)navigator.vibrate(30);
  },380);
 }
@@ -950,11 +1036,13 @@ function moveSongDrag(x,y,event){
  drag.x=x;drag.y=y;
  if(!drag.started){if(Math.hypot(x-drag.x0,y-drag.y0)>12)endSongDrag(x,y,true);return}
  if(event.cancelable)event.preventDefault();
- drag.ghost.style.left=x+"px";drag.ghost.style.top=y+"px";
+ if(reduceMotion)placeSongBubble(drag);
+ else if(!drag.bubbleFrame)drag.bubbleFrame=requestAnimationFrame(function(now){animateSongBubble(drag,now)});
  var target=songDragTarget(x,y);
  if(target!==drag.target){
   if(drag.target)drag.target.classList.remove("drag-target");
   drag.target=target;if(target)target.classList.add("drag-target");
+  drag.bubble.classList.toggle("is-over-queue",!!target);
  }
 }
 function endSongDrag(x,y,cancel){
@@ -962,9 +1050,22 @@ function endSongDrag(x,y,cancel){
  var drag=songDrag;songDrag=null;
  if(!drag||!drag.started)return false;
  suppressDragClickUntil=Date.now()+450;
+ var accepted=!!(!cancel&&app.cloud.source===drag.source&&songDragTarget(x,y));
  drag.row.classList.remove("song-dragging");dock.classList.remove("queue-drop-ready","drag-target");
- drag.ghost?.remove();drag.hint?.remove();
- if(!cancel&&app.cloud.source===drag.source&&songDragTarget(x,y))playNext(drag.id);
+ drag.hint?.remove();
+ settleSongBubble(drag,accepted);
+ if(accepted){
+  playNext(drag.id);
+  if(navigator.vibrate)navigator.vibrate(15);
+  if(!reduceMotion){
+   clearTimeout(bubbleLandTimer);dock.classList.remove("queue-bubble-landed");
+   // Restart the small landing pulse without forcing layout.
+   requestAnimationFrame(function(){
+    dock.classList.add("queue-bubble-landed");
+    bubbleLandTimer=setTimeout(function(){dock.classList.remove("queue-bubble-landed")},500);
+   });
+  }
+ }
  return true;
 }
 function findTouch(list,id){return Array.from(list).find(function(t){return t.identifier===id})}
