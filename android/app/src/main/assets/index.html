@@ -32,27 +32,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:1px solid 
 .brand-text{position:relative;display:flex;flex-direction:column;gap:3px;overflow:visible}
 .brand-text strong{font-size:16px;letter-spacing:.31em;font-weight:670}
 .brand-text small{color:#a3a3a3;letter-spacing:.15em;font-size:9px;text-transform:uppercase}
-/* 350-magicule desktop Singularity port, responsive and click-through on Android. */
-.wrld-intro{position:fixed;inset:0;z-index:100;isolation:isolate;overflow:hidden;pointer-events:none!important;color:#fff;animation:magiculeOverlaySafetyHide 4.5s steps(1,end) forwards}
-.wrld-intro,.wrld-intro *{pointer-events:none!important}
-@keyframes magiculeOverlaySafetyHide{0%,99%{visibility:visible}100%{visibility:hidden}}
-.intro-veil{position:absolute;inset:0;opacity:1;background:#050505;will-change:opacity}
-.intro-veil:after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 42% 36% at 50% 50%,rgba(255,255,255,.045),transparent 85%)}
-.intro-particles{position:absolute;inset:0;z-index:2;display:block;width:100%;height:100%}
-.intro-logo{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);white-space:nowrap;pointer-events:none}
-.intro-lettering{display:flex;gap:.16em;font:550 clamp(46px,13vw,79px)/1.18 "Roboto","Segoe UI",system-ui,sans-serif;color:#fff;opacity:0}
-.intro-letter{display:inline-block}
-.brand-magicule{width:8px;height:8px;flex:none;border-radius:50%;background:#fff;box-shadow:0 0 6px #ccc,0 0 13px #777}
-.brand-text strong{display:flex;gap:.13em;letter-spacing:0;font-weight:670}
+.brand-text strong{display:flex;gap:.13em;letter-spacing:0;font-weight:670;text-shadow:0 0 3px rgba(255,255,255,.12)}
 .brand-text .header-letter{display:inline-block}
-.brand-text strong{opacity:0;filter:blur(3px);transition:opacity .62s ease-out,filter .72s ease-out;text-shadow:0 0 0 transparent}
-.brand-text strong.intro-final-reveal{opacity:1;filter:blur(0);animation:headerMagiculeShimmer 1.35s ease-out 1 both}
-@keyframes headerMagiculeShimmer{0%{text-shadow:0 0 20px rgba(255,255,255,.90),0 0 8px rgba(255,255,255,.65)}45%{text-shadow:0 0 13px rgba(255,255,255,.62)}100%{text-shadow:0 0 3px rgba(255,255,255,.12)}}
-.header-magicule-canvas{display:none}
-body.wrld-intro-running{overscroll-behavior:none}
-body.wrld-intro-running .shell{touch-action:none}
-body.wrld-intro-running .brand-text strong:not(.intro-final-reveal){opacity:0}
-@media(max-width:350px){.intro-lettering{font-size:44px;gap:.13em}}
 
 .outline{border:1px solid rgba(255,255,255,.2);border-radius:12px;padding:10px 12px;background:rgba(255,255,255,.025);font-size:11px;letter-spacing:.02em;white-space:nowrap}
 .outline:active{background:rgba(255,255,255,.16)}
@@ -81,6 +62,8 @@ body.wrld-intro-running .brand-text strong:not(.intro-final-reveal){opacity:0}
 .shuffle-all svg{width:18px;height:18px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .shuffle-all:active:not(:disabled){transform:scale(.96);background:rgba(255,255,255,.18)}
 .shuffle-all:disabled{opacity:.35;cursor:default}
+.luck-indicator{font-size:11px;font-weight:650;font-variant-numeric:tabular-nums;border:1px solid rgba(255,255,255,.25);border-radius:8px;color:#ddd;padding:5px 7px;white-space:nowrap}
+.luck-indicator[hidden]{display:none}
 .shuffle-hint{font-size:11px;color:#999;line-height:1.4;min-width:0}
 /* Mobile WRLD settings, visually consistent with playlists and controls. */
 .settings-page{display:flex;flex-direction:column;gap:10px;padding:12px 0 23px}
@@ -158,9 +141,11 @@ body.wrld-intro-running .brand-text strong:not(.intro-final-reveal){opacity:0}
 .playlist-name{font-size:14px;font-weight:600;display:block}
 .playlist-count{font-size:11px;color:#aaa;display:block;margin-top:5px}
 
-/* Long-press the now-playing song and drop it onto a playlist. */
-.now-queue-trigger{touch-action:none}
-.playlist-card.drag-target{border-color:rgba(255,255,255,.9);background:rgba(255,255,255,.19);box-shadow:0 0 0 2px rgba(255,255,255,.12)}
+/* Long-press a library song and drop onto the bottom playback surface. */
+.track{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.dock.queue-drop-ready{box-shadow:inset 0 0 0 1px rgba(255,255,255,.45);transition:box-shadow .18s}
+.dock.drag-target{box-shadow:inset 0 0 0 2px #eee;background:linear-gradient(180deg,#343434,#141414)}
+.track.song-dragging{background:rgba(255,255,255,.16)}
 .song-drag-ghost{position:fixed;z-index:1000;pointer-events:none;left:0;top:0;max-width:230px;min-width:135px;padding:12px 15px;border-radius:14px;background:rgba(40,40,40,.96);border:1px solid rgba(255,255,255,.65);box-shadow:0 14px 40px #000a;color:white;font-size:13px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:translate(-50%,-125%);opacity:.98}
 .song-drag-hint{position:fixed;z-index:999;pointer-events:none;left:50%;top:18%;transform:translateX(-50%);padding:9px 14px;border-radius:18px;background:#252525;color:white;border:1px solid #777;font-size:12px;white-space:nowrap}
 .playlist-create{border:1px dashed rgba(255,255,255,.25);background:rgba(255,255,255,.022)}
@@ -268,19 +253,12 @@ input[type=range]{accent-color:#eee;cursor:pointer}
 </style>
 </head>
 <body>
-<div id="wrldIntro" class="wrld-intro" role="status" aria-label="WRLD Magicule launch">
- <div id="introVeil" class="intro-veil" aria-hidden="true"></div>
- <canvas id="introParticleCanvas" class="intro-particles" aria-hidden="true"></canvas>
- <div id="introLogo" class="intro-logo" aria-hidden="true">
-  <div id="introLettering" class="intro-lettering"><span class="intro-letter">W</span><span class="intro-letter">R</span><span class="intro-letter">L</span><span class="intro-letter">D</span></div>
- </div>
-</div>
 <canvas id="stars" aria-hidden="true"></canvas><div class="haze" aria-hidden="true"></div>
 <main class="shell">
  <header class="header">
   <div class="brand">
    
-   <span class="brand-text"><strong aria-label="WRLD"><span class="header-letter">W</span><span class="header-letter">R</span><span class="header-letter">L</span><span class="header-letter">D</span></strong><canvas id="headerMagicules" class="header-magicule-canvas" aria-hidden="true"></canvas><small>Android Edition</small></span>
+   <span class="brand-text"><strong aria-label="WRLD"><span class="header-letter">W</span><span class="header-letter">R</span><span class="header-letter">L</span><span class="header-letter">D</span></strong><small>Android Edition</small></span>
   </div>
   <button id="settingsGear" class="header-settings" type="button" aria-label="Open Settings" title="Settings" aria-pressed="false">
    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.00 2.00 L13.52 4.35 L14.98 4.79 L17.56 3.69 L19.07 4.93 L18.49 7.67 L19.21 9.02 L21.81 10.05 L22.00 12.00 L19.65 13.52 L19.21 14.98 L20.31 17.56 L19.07 19.07 L16.33 18.49 L14.98 19.21 L13.95 21.81 L12.00 22.00 L10.48 19.65 L9.02 19.21 L6.44 20.31 L4.93 19.07 L5.51 16.33 L4.79 14.98 L2.19 13.95 L2.00 12.00 L4.35 10.48 L4.79 9.02 L3.69 6.44 L4.93 4.93 L7.67 5.51 L9.02 4.79 L10.05 2.19 Z"/><circle cx="12" cy="12" r="3.2"/></svg>
@@ -296,7 +274,8 @@ input[type=range]{accent-color:#eee;cursor:pointer}
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h3c6 0 6 12 12 12h3m-4-4 4 4-4 4M3 18h3c3 0 4.5-3 6-6s3-6 6-6h3m-4-4 4 4-4 4"/></svg>
     <span>Shuffle All</span>
    </button>
-   <span class="shuffle-hint">Play your entire library in random order</span>
+   <span id="luckIndicator" class="luck-indicator" aria-label="Favorite luck multiplier" hidden></span>
+    <span class="shuffle-hint">Play your entire library in random order</span>
  </div>
  <nav class="tabs" aria-label="Library views">
   <button class="tab active" data-view="all">All songs</button>
@@ -360,6 +339,26 @@ input[type=range]{accent-color:#eee;cursor:pointer}
 const el=function(id){return document.getElementById(id)};
 const call=function(method){try{if(!window.WRLDNative)return;var args=Array.prototype.slice.call(arguments,1);return window.WRLDNative[method].apply(window.WRLDNative,args)}catch(error){notice("Android connection unavailable");}};
 const app={songs:[],map:new Map(),liked:new Set(),playlists:[],history:[],cloud:{source:"device",url:"https://wrld-cloud.zaavangonzaless.workers.dev",configured:false,status:"Enter your access key to connect."},settings:{fadeIn:false,fadeOut:false,gapless:true,fadeDurationMs:2000},view:"all",playlistId:"",query:"",sort:"title",sortReversed:false,visible:[],displayed:0,player:{id:"",playing:false,position:0,duration:0,volume:0.1,repeat:"off"},menuSong:"",permission:false,version:"2.0.06",listeningMs:0,updates:{state:"idle",latest:"",message:"Not checked yet."}};
+const luck={enabled:false,multiplier:3};
+function clampLuck(value){
+ var n=Number(value);
+ return Number.isFinite(n)?Math.max(1,Math.min(10,Math.round(n*2)/2)):3;
+}
+try{
+ var savedLuck=JSON.parse(localStorage.getItem("wrld-android-luck")||"null");
+ if(savedLuck){luck.enabled=savedLuck.enabled===true;luck.multiplier=clampLuck(savedLuck.multiplier)}
+}catch(_){}
+function saveLuck(){
+ try{localStorage.setItem("wrld-android-luck",JSON.stringify(luck))}catch(_){}
+ renderLuckIndicator();
+}
+function renderLuckIndicator(){
+ var indicator=el("luckIndicator");
+ indicator.hidden=!luck.enabled;
+ indicator.textContent=luck.multiplier+"×";
+ indicator.setAttribute("aria-label",luck.multiplier+" times favorite luck");
+}
+renderLuckIndicator();
 const heart='<svg viewBox="0 0 24 24"><path d="M20.7 5.1a5.6 5.6 0 0 0-7.9 0L12 6l-.8-.9a5.6 5.6 0 0 0-7.9 7.9L12 22l8.7-9a5.6 5.6 0 0 0 0-7.9Z"/></svg>';
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function fmtListening(ms){
@@ -680,7 +679,7 @@ function appendTracks(){
   var s=app.visible[i],row=document.createElement("div");
   row.className="track"+(app.player.id===s.id?" is-current":"");
   row.dataset.song=s.id;
-  row.innerHTML='<div class="track-art">'+constellationArtwork(s.id)+'</div><div class="track-main"><span class="track-title">'+esc(s.title)+'</span><span class="track-sub">'+esc(s.artist)+'</span></div><span class="track-length">'+(s.duration>0?fmt(s.duration):"—")+'</span><button class="icon-btn'+(app.liked.has(s.id)?" liked":"")+'" data-like="'+esc(s.id)+'" aria-label="Like song">'+heart+'</button><button class="icon-btn plus" data-menu="'+esc(s.id)+'" aria-label="Add song to playlist">+</button>';
+  row.innerHTML='<div class="track-art">'+constellationArtwork(s.id)+'</div><div class="track-main"><span class="track-title">'+esc(s.title)+'</span><span class="track-sub">'+esc(s.artist)+'</span></div><span class="track-length">'+(s.duration>0?fmt(s.duration):"—")+'</span><button class="icon-btn'+(app.liked.has(s.id)?" liked":"")+'" data-like="'+esc(s.id)+'" aria-label="Like song">'+heart+'</button><button class="icon-btn plus" data-menu="'+esc(s.id)+'" aria-label="Song options">+</button>';
   fragment.appendChild(row);
  }
  el("list").appendChild(fragment); app.displayed=end;
@@ -711,6 +710,14 @@ function renderSettings(){
     '<span class="settings-copy"><small>Applies to both fades, when enabled.</small></span></div>'+
    toggle('gapless','Gapless playback','Play tracks without an added pause when the format supports it. Off adds a brief gap.')+
   '</div>'+
+  '<div class="settings-heading">Shuffle</div>'+
+  '<div class="settings-panel">'+
+   '<label class="settings-item"><span class="settings-copy"><strong>Luck modifier</strong><small>Give liked songs a better chance of playing earlier when you select Shuffle All.</small></span>'+
+    '<input type="checkbox" id="luckToggle" aria-label="Luck modifier"'+(luck.enabled?' checked':'')+'><span class="settings-toggle" aria-hidden="true"></span></label>'+
+   '<div class="settings-duration"><div class="settings-duration-head"><strong>Favorite multiplier</strong><output id="luckMultiplierLabel">'+luck.multiplier+'×</output></div>'+
+    '<input id="luckMultiplier" type="range" min="1" max="10" step="0.5" value="'+luck.multiplier+'" aria-label="Favorite luck multiplier"'+(luck.enabled?'':' disabled')+'>'+
+    '<span class="settings-copy"><small>1× is regular shuffle; 10× gives each favorite ten times the weight of an unliked song.</small></span></div>'+
+  '</div>'+
   '<div class="settings-heading">Music source</div>'+
   '<div class="settings-panel">'+
    '<div class="cloud-source-row">'+
@@ -730,10 +737,6 @@ function renderSettings(){
    '<button class="settings-action" id="checkAndroidUpdates" type="button" data-check-updates="1"><span>Check for Android updates<small>'+esc(app.updates.message)+'</small></span><span aria-hidden="true">↻</span></button>'+
    (app.updates.state==="available"?'<button class="settings-action" type="button" data-download-update="1" style="border-top:1px solid rgba(255,255,255,.09)"><span>Download Android v'+esc(app.updates.latest)+'<small>Opens the verified Android APK in your browser. Android confirms installation.</small></span><span aria-hidden="true">↗</span></button>':'')+
    '<div class="cloud-help">With the permanent signing certificate, future updates install over WRLD without clearing its data. An older temporary-key beta may require one initial migration.</div>'+
-  '</div>'+
-  '<div class="settings-heading">Launch animation</div>'+
-  '<div class="settings-panel">'+
-   '<button class="settings-action" data-replay-intro="1" type="button"><span>Preview Magicule Singularity<small>300 white magicules form WRLD, hover, and rebuild the header.</small></span><span aria-hidden="true">✦</span></button>'+
   '</div>'+
   '<div class="settings-heading">About</div>'+
   '<div class="settings-panel"><div class="settings-about"><div class="settings-about-title">WRLD</div>'+
@@ -815,18 +818,29 @@ function playIndex(i){
  if(!ids.length)return;
  call("playQueue",JSON.stringify(ids),i);
 }
-function shuffleAll(){
- // Always include the entire indexed music library, independent of the
- // current playlist, tab, text search, or sort order.
- var ids=app.songs.map(function(song){return song.id});
- if(!ids.length){notice("No songs to shuffle");return}
- // Fisher–Yates: create a fresh, unbiased random playback order.
+// Exponential keys produce weighted random sampling without replacement.
+function shuffledIds(songs,liked,multiplier,random=Math.random){
+ var ids=Array.from(new Set(songs.map(function(song){return song.id})));
+ if(multiplier>1&&ids.some(function(id){return liked.has(id)})&&ids.some(function(id){return !liked.has(id)})){
+  return ids.map(function(id){
+   return {id:id,key:-Math.log1p(-random())/(liked.has(id)?multiplier:1)};
+  }).sort(function(a,b){return a.key-b.key}).map(function(entry){return entry.id});
+ }
  for(var i=ids.length-1;i>0;i--){
-  var j=Math.floor(Math.random()*(i+1));
+  var j=Math.floor(random()*(i+1));
   var temp=ids[i];ids[i]=ids[j];ids[j]=temp;
  }
+ return ids;
+}
+function shuffleAll(){
+ var ids=shuffledIds(app.songs,app.liked,luck.enabled?luck.multiplier:1);
+ if(!ids.length){notice("No songs to shuffle");return}
  call("playQueue",JSON.stringify(ids),0);
  notice("Shuffling "+ids.length+" songs");
+}
+function playNext(id){
+ if(!app.map.has(id)){notice("Song is no longer in this music source");return}
+ call("playNext",id);
 }
 var seekDragging=false;
 function paintSeek(value){
@@ -864,7 +878,7 @@ function showSheet(title,html){el("sheetTitle").textContent=title;el("sheetBody"
 function hideSheet(){el("overlay").classList.remove("open")}
 function openTrackMenu(id){
  app.menuSong=id;var song=app.map.get(id);if(!song)return;
- var out='<p>Choose a playlist for this track. Tap again to remove it.</p>';
+ var out='<button class="sheet-choice" data-play-next="1"><span>Play next</span><span>↳</span></button><p>Choose a playlist for this track. Tap again to remove it.</p>';
  if(!app.playlists.length)out+='<div class="empty">Create a playlist first.</div>';
  app.playlists.forEach(function(p){
   var active=(p.ids||[]).includes(id);
@@ -875,7 +889,7 @@ function openTrackMenu(id){
 }
 function createDialog(){showSheet("New playlist",'<p>Name your collection.</p><input id="newPlaylistName" maxlength="70" placeholder="Playlist name" autocomplete="off"><button class="sheet-primary" id="confirmPlaylist">Create playlist</button>');setTimeout(function(){el("newPlaylistName")&&el("newPlaylistName").focus()},100)}
 el("list").addEventListener("click",function(event){
- var b=event.target.closest("[data-like],[data-menu],[data-create],[data-open],[data-delete],[data-back],[data-song],[data-rescan-library],[data-check-updates],[data-download-update],[data-replay-intro],[data-music-source],[data-save-cloud]");
+ var b=event.target.closest("[data-like],[data-menu],[data-create],[data-open],[data-delete],[data-back],[data-song],[data-rescan-library],[data-check-updates],[data-download-update],[data-music-source],[data-save-cloud]");
  if(!b)return;
  if(b.dataset.musicSource){call("setMusicSource",b.dataset.musicSource);return}
  if(b.dataset.saveCloud!==undefined){
@@ -889,7 +903,6 @@ el("list").addEventListener("click",function(event){
   return;
  }
  if(b.dataset.rescanLibrary){call("requestLibrary");notice("Refreshing library…");return}
- if(b.dataset.replayIntro){replayWrldIntro();return}
  if(b.dataset.checkUpdates){call("checkForUpdates");return}
  if(b.dataset.downloadUpdate){call("downloadUpdate");return}
  if(b.dataset.like){call("setLike",b.dataset.like,!app.liked.has(b.dataset.like));return}
@@ -904,85 +917,88 @@ el("overlay").addEventListener("click",function(e){if(e.target===el("overlay"))h
 el("openQueueButton").setAttribute("aria-expanded","false");
 el("openQueueButton").setAttribute("aria-controls","queueDrawer");
 
-// Long press the now-playing song, then drag it over a playlist card.
-// A tap still opens Up Next; only an intentional hold starts dragging.
-var songDrag=null;
-var songDragTimer=0;
-var songDragSuppressClick=false;
+// Hold a song in All Songs; normal scrolling remains available before the hold.
+var songDrag=null,songDragTimer=0,suppressDragClickUntil=0;
+var library=el("list"),dock=document.querySelector(".dock"),queueSwipeSource=el("openQueueButton");
 function songDragTarget(x,y){
  var node=document.elementFromPoint(x,y);
- return node&&node.closest?node.closest(".playlist-card[data-open]"):null;
+ return node&&node.closest?node.closest(".dock"):null;
 }
-function endSongDrag(event,cancel){
- clearTimeout(songDragTimer);songDragTimer=0;
- if(!songDrag)return;
- var drag=songDrag;
- songDrag=null;
- if(drag.started){
-  songDragSuppressClick=true;
-  var target=!cancel?songDragTarget(event.clientX,event.clientY):null;
-  if(drag.target)drag.target.classList.remove("drag-target");
-  if(drag.ghost)drag.ghost.remove();
-  if(drag.hint)drag.hint.remove();
-  if(target&&drag.id){
-   var p=app.playlists.find(function(item){return item.id===target.dataset.open});
-   if(p){
-    if((p.ids||[]).includes(drag.id))notice("Already in "+p.name);
-    else{call("togglePlaylist",p.id,drag.id);notice("Adding to "+p.name+"…")}
-   }
-  }
- }
-}
-var dragSource=el("openQueueButton");
-dragSource.addEventListener("pointerdown",function(event){
- if(event.button!==0||!app.player.id||!app.map.has(app.player.id))return;
- var song=app.map.get(app.player.id);
- songDrag={id:app.player.id,title:song.title||"Current song",x:event.clientX,y:event.clientY,x0:event.clientX,y0:event.clientY,started:false,target:null,ghost:null,hint:null,pointerId:event.pointerId};
- clearTimeout(songDragTimer);
+function beginSongDrag(target,x,y,id,kind){
+ if(app.view!=="all"||songDrag||target.closest("button"))return;
+ var row=target.closest(".track[data-song]"),song=row&&app.map.get(row.dataset.song);
+ if(!song)return;
+ var drag={id:song.id,title:song.title,row:row,x:x,y:y,x0:x,y0:y,started:false,target:null,kind:kind,pointerId:id,source:app.cloud.source};
+ songDrag=drag;
  songDragTimer=setTimeout(function(){
-  if(!songDrag||songDrag.pointerId!==event.pointerId)return;
-  songDrag.started=true;
-  songDragSuppressClick=true;
-  if(app.view!=="playlists")setView("playlists");
-  var ghost=document.createElement("div");
-  ghost.className="song-drag-ghost";
-  ghost.textContent="♫ "+songDrag.title;
-  document.body.appendChild(ghost);
-  songDrag.ghost=ghost;
-  var hint=document.createElement("div");
-  hint.className="song-drag-hint";
-  hint.textContent="Drop on a playlist to add";
-  document.body.appendChild(hint);
-  songDrag.hint=hint;
-  ghost.style.left=songDrag.x+"px";ghost.style.top=songDrag.y+"px";
+  if(songDrag!==drag||!row.isConnected||app.view!=="all"||app.cloud.source!==drag.source){endSongDrag(x,y,true);return}
+  drag.started=true;row.classList.add("song-dragging");dock.classList.add("queue-drop-ready");
+  var ghost=document.createElement("div");ghost.className="song-drag-ghost";ghost.textContent="♫ "+drag.title;
+  document.body.appendChild(ghost);drag.ghost=ghost;
+  var hint=document.createElement("div");hint.className="song-drag-hint";hint.textContent="Drop on the player to play next";
+  document.body.appendChild(hint);drag.hint=hint;
+  ghost.style.left=drag.x+"px";ghost.style.top=drag.y+"px";
   if(navigator.vibrate)navigator.vibrate(30);
  },380);
-});
-document.addEventListener("pointermove",function(event){
- if(!songDrag||event.pointerId!==songDrag.pointerId)return;
- songDrag.x=event.clientX;songDrag.y=event.clientY;
- if(!songDrag.started){
-  if(Math.hypot(event.clientX-songDrag.x0,event.clientY-songDrag.y0)>14)clearTimeout(songDragTimer);
-  return;
+}
+function moveSongDrag(x,y,event){
+ var drag=songDrag;if(!drag)return;
+ drag.x=x;drag.y=y;
+ if(!drag.started){if(Math.hypot(x-drag.x0,y-drag.y0)>12)endSongDrag(x,y,true);return}
+ if(event.cancelable)event.preventDefault();
+ drag.ghost.style.left=x+"px";drag.ghost.style.top=y+"px";
+ var target=songDragTarget(x,y);
+ if(target!==drag.target){
+  if(drag.target)drag.target.classList.remove("drag-target");
+  drag.target=target;if(target)target.classList.add("drag-target");
  }
- event.preventDefault();
- if(songDrag.ghost){songDrag.ghost.style.left=event.clientX+"px";songDrag.ghost.style.top=event.clientY+"px"}
- var target=songDragTarget(event.clientX,event.clientY);
- if(target!==songDrag.target){
-  if(songDrag.target)songDrag.target.classList.remove("drag-target");
-  songDrag.target=target;
-  if(target)target.classList.add("drag-target");
- }
+}
+function endSongDrag(x,y,cancel){
+ clearTimeout(songDragTimer);songDragTimer=0;
+ var drag=songDrag;songDrag=null;
+ if(!drag||!drag.started)return false;
+ suppressDragClickUntil=Date.now()+450;
+ drag.row.classList.remove("song-dragging");dock.classList.remove("queue-drop-ready","drag-target");
+ drag.ghost?.remove();drag.hint?.remove();
+ if(!cancel&&app.cloud.source===drag.source&&songDragTarget(x,y))playNext(drag.id);
+ return true;
+}
+function findTouch(list,id){return Array.from(list).find(function(t){return t.identifier===id})}
+library.addEventListener("touchstart",function(e){
+ if(e.touches.length!==1){if(songDrag)endSongDrag(0,0,true);return}
+ suppressDragClickUntil=0;
+ var t=e.changedTouches[0];beginSongDrag(e.target,t.clientX,t.clientY,t.identifier,"touch");
+},{passive:true});
+document.addEventListener("touchmove",function(e){
+ if(!songDrag||songDrag.kind!=="touch")return;
+ var t=findTouch(e.changedTouches,songDrag.pointerId);if(t)moveSongDrag(t.clientX,t.clientY,e);
 },{passive:false});
-document.addEventListener("pointerup",function(event){
- if(songDrag&&event.pointerId===songDrag.pointerId)endSongDrag(event,false);
+document.addEventListener("touchend",function(e){
+ if(!songDrag||songDrag.kind!=="touch")return;
+ var t=findTouch(e.changedTouches,songDrag.pointerId);
+ if(t&&endSongDrag(t.clientX,t.clientY,false)&&e.cancelable)e.preventDefault();
+},{passive:false});
+document.addEventListener("touchcancel",function(){if(songDrag&&songDrag.kind==="touch")endSongDrag(0,0,true)});
+library.addEventListener("pointerdown",function(e){
+ if(e.pointerType==="touch"||e.button!==0)return;
+ suppressDragClickUntil=0;beginSongDrag(e.target,e.clientX,e.clientY,e.pointerId,"pointer");
 });
-document.addEventListener("pointercancel",function(event){
- if(songDrag&&event.pointerId===songDrag.pointerId)endSongDrag(event,true);
+document.addEventListener("pointermove",function(e){
+ if(songDrag&&songDrag.kind==="pointer"&&e.pointerId===songDrag.pointerId)moveSongDrag(e.clientX,e.clientY,e);
+},{passive:false});
+document.addEventListener("pointerup",function(e){
+ if(songDrag&&songDrag.kind==="pointer"&&e.pointerId===songDrag.pointerId)endSongDrag(e.clientX,e.clientY,false);
 });
-dragSource.addEventListener("click",function(event){
- if(songDragSuppressClick){event.stopImmediatePropagation();event.preventDefault();songDragSuppressClick=false}
+document.addEventListener("pointercancel",function(e){
+ if(songDrag&&songDrag.kind==="pointer"&&e.pointerId===songDrag.pointerId)endSongDrag(0,0,true);
+});
+library.addEventListener("contextmenu",function(e){if(app.view==="all"&&e.target.closest(".track[data-song]"))e.preventDefault()});
+// A new deliberate tap should never be swallowed by a completed drag.
+document.addEventListener("pointerdown",function(){if(!songDrag)suppressDragClickUntil=0},true);
+document.addEventListener("click",function(e){
+ if(Date.now()<suppressDragClickUntil){e.preventDefault();e.stopImmediatePropagation();suppressDragClickUntil=0}
 },true);
+document.addEventListener("visibilitychange",function(){if(document.hidden&&songDrag)endSongDrag(0,0,true)});
 
 // Queue opens via the draggable grip, not by tapping the now-playing song.
 el("closeQueue").addEventListener("click",closeQueue);
@@ -1023,10 +1039,10 @@ el("queueGrip").addEventListener("keydown",function(e){
  if(e.key==="ArrowDown"){e.preventDefault();closeQueue()}
 });
 // The entire now-playing song tile is also a swipe surface.
-// Keep taps inert and preserve the existing long-press playlist gesture.
+// Keep taps inert; library dragging is independent of queue swiping.
 var songQueueSwipe=null;
-dragSource.style.touchAction="pan-x";
-dragSource.addEventListener("pointerdown",function(e){
+queueSwipeSource.style.touchAction="pan-x";
+queueSwipeSource.addEventListener("pointerdown",function(e){
  if(e.button!==0||!app.player.id)return;
  songQueueSwipe={id:e.pointerId,y:e.clientY,x:e.clientX,active:false};
 });
@@ -1037,14 +1053,12 @@ document.addEventListener("pointermove",function(e){
  if(!swipe.active){
   if(Math.abs(dy)<12||Math.abs(dy)<Math.abs(dx)*1.25)return;
   if((dy<0&&isQueueOpen())||(dy>0&&!isQueueOpen()))return;
-  if(songDrag&&songDrag.started)return;
-  clearTimeout(songDragTimer);
-  songDrag=null;
+
   swipe.active=true;
   var drawer=el("queueDrawer");
   drawer.classList.add("is-dragging");
   drawer.style.visibility="visible";
-  songDragSuppressClick=true;
+
  }
  var height=Math.max(0,Math.min(queueMaxHeight(),(isQueueOpen()?queueMaxHeight():0)-dy));
  swipe.height=height;
@@ -1082,12 +1096,16 @@ document.addEventListener("keydown",function(e){
 el("closeSheet").addEventListener("click",hideSheet);
 el("sheetBody").addEventListener("click",function(e){
  var b=e.target.closest("button");if(!b)return;
+ if(b.dataset.playNext){playNext(app.menuSong);hideSheet();return}
  if(b.dataset.add){call("togglePlaylist",b.dataset.add,app.menuSong);hideSheet();notice("Playlist updated");return}
  if(b.dataset.create){createDialog();return}
  if(b.dataset.confirmDelete){call("deletePlaylist",b.dataset.confirmDelete);hideSheet();setView("playlists");return}
  if(b.id==="confirmPlaylist"){var name=(el("newPlaylistName").value||"").trim();if(name){call("createPlaylist",name);hideSheet();notice("Playlist created")}else notice("Enter a playlist name")}
 });
 el("list").addEventListener("input",function(e){
+ if(e.target.id==="luckMultiplier"){
+  luck.multiplier=clampLuck(e.target.value);el("luckMultiplierLabel").textContent=luck.multiplier+"×";saveLuck();return;
+ }
  if(e.target.id==="fadeDurationSlider"){
   var label=el("fadeDurationLabel");
   if(label)label.textContent=(Number(e.target.value)/1000).toFixed(1)+" s";
@@ -1095,6 +1113,9 @@ el("list").addEventListener("input",function(e){
 });
 el("list").addEventListener("change",function(e){
  var target=e.target;
+ if(target.id==="luckToggle"){
+  luck.enabled=target.checked;el("luckMultiplier").disabled=!luck.enabled;saveLuck();return;
+ }
  if(target.dataset.audioSetting){
   call("setAudioSetting",target.dataset.audioSetting,String(target.checked));
   return;
@@ -1268,333 +1289,6 @@ function startSky(){
  resize();active=true;requestAnimationFrame(frame);
 }
 startSky();
-/* Centered WRLD Magicules: living particle silhouette, top-left dock, final luminous wordmark. */
-const wrldIntroMarkup=el('wrldIntro')?.outerHTML||'';
-window.__wrldIntroFrameCount=0;
-window.__wrldIntroError='';
-window.__wrldIntroFinishReason='';
-window.__wrldIntroStartedAt=0;
-const MAGICULE_COUNT=300;
-const MAGICULE_PER_LETTER=[75,75,75,75];
-// The last incoming magicules finish settling before the 700ms particle-only hold.
-const SINGULARITY={
- travel:920,hover:1900,transfer:2700,reveal:3550,end:4000
-};
-function recoverWrldIntro(overlay){
- if(overlay?.isConnected)overlay.remove();
- document.body.classList.remove('wrld-intro-running');
- document.querySelector('.brand-text strong')?.classList.add('intro-final-reveal');
-}
-window.__wrldIntroStatus=()=>({
- active:!!el('wrldIntro'),
- blocking:!!el('wrldIntro')&&getComputedStyle(el('wrldIntro')).pointerEvents!=='none',
- mode:'centered-particle-to-left-reveal',particles:MAGICULE_COUNT,seed:window.__wrldIntroLastSeed,
- frames:window.__wrldIntroFrameCount||0,error:window.__wrldIntroError||'',
- reducedMotion:!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
- hidden:document.hidden,finishReason:window.__wrldIntroFinishReason||'',
- elapsed:window.__wrldIntroStartedAt?Math.round(performance.now()-window.__wrldIntroStartedAt):0
-});
-let stopCurrentWrldIntro=null;
-function startWrldIntro(explicitPreview){
- const headerWord=document.querySelector('.brand-text strong');
- headerWord?.classList.remove('intro-final-reveal');
- window.__wrldIntroFrameCount=0;
- window.__wrldIntroError='';
- window.__wrldIntroFinishReason='';
- const intro=el('wrldIntro'),veil=el('introVeil'),canvas=el('introParticleCanvas');
- const lettering=el('introLettering');
- const letters=Array.from(document.querySelectorAll('#introLettering .intro-letter'));
- const headerLetters=Array.from(document.querySelectorAll('.brand-text strong .header-letter'));
- if(!intro||!veil||!canvas||!lettering||letters.length!==4||headerLetters.length!==4){
-  window.__wrldIntroError='Missing WRLD letter targets; center='+letters.length+' header='+headerLetters.length;
-  console.warn('WRLD Singularity targets unavailable',window.__wrldIntroError);
-  recoverWrldIntro(intro);return;
- }
- // Automatic splash respects accessibility; an explicit Settings preview
- // should play because the user specifically requested the animation.
- const reduced=!explicitPreview&&!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
- const ctx=canvas.getContext('2d',{alpha:true});
- if(!ctx){window.__wrldIntroError='Canvas unavailable';recoverWrldIntro(intro);return}
- const clamp=v=>Math.max(0,Math.min(1,v));
- const smooth=v=>{const t=clamp(v);return t*t*(3-2*t)};
- const lerp=(a,b,t)=>a+(b-a)*t;
- const cubic=(a,b,c,d,t)=>{const s=1-t;return s*s*s*a+3*s*s*t*b+3*s*t*t*c+t*t*t*d};
- let seed;
- try{
-  const entropy=new Uint32Array(1);crypto.getRandomValues(entropy);
-  seed=entropy[0]||((Math.random()*4294967296)>>>0);
- }catch{seed=(Math.random()*4294967296)>>>0}
- window.__wrldIntroLastSeed=seed;
- const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
- const shades=['#fff','#ededed','#cfcfcf','#b8b8b8','#f7f7f7','#dadada'];
- const magicules=Array.from({length:MAGICULE_COUNT},(_,i)=>({
-  i,letter:Math.floor(i/(MAGICULE_COUNT/4)),
-  size:i%19===0?1.65+random()*.28:i%7===0?1.05+random()*.23:.60+random()*.43,
-  alpha:.62+random()*.36,phase:random()*Math.PI*2,spin:(random()-.5)*2.4,
-  delay:random()*650,extraTravel:(random()-.5)*110,
-  wiggle:.20+random()*.25,rate:.0022+random()*.0017,
-  color:shades[Math.floor(random()*shades.length)],
-  edge:Math.floor(random()*4),edgeAt:random(),edgeDistance:60+random()*140,
-  
- }));
- let width=1,height=1,dpr=1,center=null,dock=null,origins=[],controls=[];
- let stopped=false,frame=0,resizeTimer=0,fallback=0,lastPaint=0;
- const started=performance.now();
- window.__wrldIntroStartedAt=started;
- // Outer overlay is ALWAYS click-through; timeout is only a safety fallback.
- stopCurrentWrldIntro=()=>finish('replay-restarted');
- const watchdog=setTimeout(()=>finish('watchdog'),4500);
- function makeSurface(elements,spacing){
-  const rects=elements.map(el=>el.getBoundingClientRect());
-  const left=Math.min(...rects.map(r=>r.left))-spacing;
-  const top=Math.min(...rects.map(r=>r.top))-spacing;
-  const right=Math.max(...rects.map(r=>r.right))+spacing;
-  const bottom=Math.max(...rects.map(r=>r.bottom))+spacing;
-  const w=right-left,h=bottom-top;
-  const scale=Math.min(1.5,Math.max(1,devicePixelRatio||1));
-  const create=()=>{
-   const c=document.createElement('canvas');
-   c.width=Math.ceil(w*scale);c.height=Math.ceil(h*scale);
-   return c;
-  };
-  const glyph=create();
-  const g=glyph.getContext('2d',{willReadFrequently:true});
-  if(!g)throw Error('Magicule glyph canvas unavailable');
-  g.setTransform(scale,0,0,scale,0,0);
-  const letterPixels=[];
-  elements.forEach((el,i)=>{
-   const r=rects[i],style=getComputedStyle(el);
-   g.font=style.fontWeight+' '+style.fontSize+' '+style.fontFamily;
-   g.textAlign='center';g.textBaseline='middle';g.fillStyle='#fff';
-   g.fillText(el.textContent.trim(),r.left-left+r.width/2,r.top-top+r.height*.53);
-   letterPixels.push({x0:Math.max(0,Math.floor((r.left-left)*scale)),
-                      y0:Math.max(0,Math.floor((r.top-top)*scale)),
-                      x1:Math.min(glyph.width,Math.ceil((r.right-left)*scale)),
-                      y1:Math.min(glyph.height,Math.ceil((r.bottom-top)*scale))});
-  });
-  const image=g.getImageData(0,0,glyph.width,glyph.height).data;
-  const points=[];
-  letterPixels.forEach((bounds,i)=>{
-   const candidates=[];
-   const step=spacing>10?2:1;
-   for(let y=bounds.y0;y<bounds.y1;y+=step){
-    for(let x=bounds.x0;x<bounds.x1;x+=step){
-     if(image[(y*glyph.width+x)*4+3]>125)candidates.push({x,y});
-    }
-   }
-   const n=MAGICULE_PER_LETTER[i];
-   if(!candidates.length){
-    const r=rects[i];for(let j=0;j<n;j++)points.push({x:r.left+r.width/2,y:r.top+r.height/2});
-    return;
-   }
-   // Exactly 75 targets per letter, selected by max-min distance across each glyph.\n   // Keep the settled drift subpixel so the evenly spaced targets stay separated.
-   // Farthest-point sampling avoids clusters and makes the word emerge everywhere.
-   // Start near the glyph centroid, then distribute targets by maximum separation.
-   // This avoids the random first-point bias that made some letters look clumped.
-   let cx=0,cy=0;
-   for(const q of candidates){cx+=q.x;cy+=q.y}
-   cx/=candidates.length;cy/=candidates.length;
-   let index=0,nearest=Infinity;
-   for(let k=0;k<candidates.length;k++){
-    const q=candidates[k],d=(q.x-cx)**2+(q.y-cy)**2;
-    if(d<nearest){nearest=d;index=k}
-   }
-   const distances=new Float32Array(candidates.length);distances.fill(Infinity);
-   for(let j=0;j<n;j++){
-    const sample=candidates[index];
-    points.push({x:left+(sample.x+.5)/scale,y:top+(sample.y+.5)/scale});
-    let next=0,best=-1;
-    for(let k=0;k<candidates.length;k++){
-     const q=candidates[k],dx=q.x-sample.x,dy=q.y-sample.y;
-     const d=dx*dx+dy*dy;if(d<distances[k])distances[k]=d;
-     const score=distances[k];
-     if(score>best){best=score;next=k}
-    }
-    index=next;
-   }
-  });
-  return {left,top,w,h,points};
- }
- function geometry(){
-  width=Math.max(1,innerWidth);height=Math.max(1,innerHeight);
-  dpr=Math.min(1.25,Math.max(1,devicePixelRatio||1));
-  canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
-  ctx.setTransform(dpr,0,0,dpr,0,0);
-  center=makeSurface(letters,16);
-  dock=makeSurface(headerLetters,7);
-  // Anchor the actual particle cloud to the physical viewport center.
-  // The hidden letters only determine its shape, not its screen position.
-  const bounds={
-   minX:Math.min(...center.points.map(p=>p.x)),
-   maxX:Math.max(...center.points.map(p=>p.x)),
-   minY:Math.min(...center.points.map(p=>p.y)),
-   maxY:Math.max(...center.points.map(p=>p.y))
-  };
-  const offsetX=width/2-(bounds.minX+bounds.maxX)/2;
-  const offsetY=height/2-(bounds.minY+bounds.maxY)/2;
-  center.points=center.points.map(p=>({x:p.x+offsetX,y:p.y+offsetY}));
-  origins=magicules.map(p=>{
-   const margin=p.edgeDistance,v=p.edgeAt;
-   if(p.edge===0)return {x:-margin,y:(v*1.3-.15)*height};
-   if(p.edge===1)return {x:width+margin,y:(v*1.3-.15)*height};
-   if(p.edge===2)return {x:(v*1.3-.15)*width,y:-margin};
-   return {x:(v*1.3-.15)*width,y:height+margin};
-  });
-  controls=magicules.map(p=>{
-   const from=origins[p.i],to=center.points[p.i];
-   const dx=to.x-from.x,dy=to.y-from.y;
-   const distance=Math.hypot(dx,dy);
-   const bend=p.spin*(Math.min(145,distance*.21));
-   const normalX=-dy/Math.max(1,distance),normalY=dx/Math.max(1,distance);
-   return {c1:{x:from.x+dx*.24+normalX*bend,y:from.y+dy*.24+normalY*bend},
-           c2:{x:to.x+normalX*bend*.52-dx*.12,y:to.y+normalY*bend*.52-dy*.12}};
-  });
-
- }
- function living(p,time){
-  return {x:(Math.sin(time*p.rate+p.phase)+.22*Math.sin(time*.004+p.phase*1.8))*p.wiggle,
-          y:(Math.cos(time*p.rate*.91+p.phase*1.3)+.22*Math.sin(time*.0034+p.phase))*p.wiggle*.7};
- }
- function arrivalProgress(p,time){
-  return clamp((time-85-p.delay)/(SINGULARITY.travel+p.extraTravel));
- }
- function flight(p,time){
-  const u=arrivalProgress(p,time);
-  const q=Math.pow(u,1.75);
-  const from=origins[p.i],to=center.points[p.i],c=controls[p.i];
-  // Independent movement throughout gathering, settling to a small shimmer
-  // once the particles reach their positions in the WRLD silhouette.
-  const drift=living(p,time);
-  const gatherFreedom=(1-smooth((u-.25)/.75));
-  const settle=.035+.965*gatherFreedom;
-  const arrival=smooth((u-.35)/.65);
-  return {x:cubic(from.x,c.c1.x,c.c2.x,to.x,q)+drift.x*(2.0*settle)*arrival,
-          y:cubic(from.y,c.c1.y,c.c2.y,to.y,q)+drift.y*(2.0*settle)*arrival,
-          progress:u};
- }
- function transfer(p,time){
-  const start=SINGULARITY.transfer+p.delay*.19;
-  const u=clamp((time-start)/660),q=smooth(u);
-  // Leave from the particle's actual final living position, preventing
-  // a visible snap when the formation begins moving to the top-left.
-  const from=flight(p,SINGULARITY.transfer),to=dock.points[p.i];
-  const drift={x:0,y:0};
-  const dx=to.x-from.x,dy=to.y-from.y,dist=Math.hypot(dx,dy);
-  const bend=Math.sin(p.phase)*Math.min(110,dist*.17);
-  const nx=-dy/Math.max(1,dist),ny=dx/Math.max(1,dist);
-  return {x:cubic(from.x+drift.x,from.x+dx*.24+nx*bend,to.x-dx*.1+nx*bend*.7,to.x,q),
-          y:cubic(from.y+drift.y,from.y+dy*.24+ny*bend,to.y-dy*.1+ny*bend*.7,to.y,q),
-          progress:u};
- }
- function drawMagicule(p,point,previous,time,opacity){
-   // Gradually increase radius by 10% during flight, retaining it after formation.
-   const growth=smooth(arrivalProgress(p,time));
-   const grownSize=p.size*(1+.10*growth);
-  if(opacity<=.008||point.x< -15||point.x>width+15||point.y< -15||point.y>height+15)return;
-  const distance=Math.hypot(point.x-previous.x,point.y-previous.y);
-  if(distance>2.2&&p.i%2===0){
-   ctx.globalAlpha=opacity*.24;ctx.strokeStyle=p.color;
-   ctx.lineCap='round';ctx.lineWidth=.64;
-   const scale=Math.min(1,12/distance);
-   ctx.beginPath();ctx.moveTo(point.x,point.y);
-   ctx.lineTo(point.x-(point.x-previous.x)*scale,point.y-(point.y-previous.y)*scale);
-   ctx.stroke();
-  }
-  if(p.i%11===0){
-   ctx.globalAlpha=opacity*.065;ctx.fillStyle='#fff';
-   ctx.beginPath();ctx.arc(point.x,point.y,grownSize*2.4,0,Math.PI*2);ctx.fill();
-  }
-  // Brighter only while all particles hold their living, letter-shaped silhouette.
-  const hoverBoost=time>=SINGULARITY.hover&&time<SINGULARITY.transfer?1.18:1;
-  const pulse=(.81+.19*Math.sin(time*p.rate*2.2+p.phase+Math.sin(time*.002+p.i*.12)))*hoverBoost;
-  ctx.globalAlpha=Math.min(1,opacity*pulse);ctx.fillStyle=p.color;
-  ctx.beginPath();ctx.arc(point.x,point.y,grownSize,0,Math.PI*2);ctx.fill();
-  ctx.globalAlpha=1;
- }
- function render(now){
-  const time=now-started;ctx.clearRect(0,0,width,height);
-  const moving=time>=SINGULARITY.transfer;
-  for(const p of magicules){
-   const at=moving?transfer(p,time):flight(p,time);
-   const prev=moving?transfer(p,time-32):flight(p,time-27);
-   const opacity=moving?p.alpha*(1-smooth((time-(SINGULARITY.end-140))/130)):p.alpha*(.85+.15*smooth(time/800));
-   drawMagicule(p,at,prev,time,opacity);
-  }
-  // The center stays entirely particle-only. Actual letters appear ONLY
-  // when the cloud has condensed into the small top-left header.
-  if(time>=SINGULARITY.reveal&&!headerWord.classList.contains('intro-final-reveal')){
-   headerWord.classList.add('intro-final-reveal');
-  }
-  if(time>2900)veil.style.opacity=String(1-smooth((time-2900)/800));
-  window.__wrldIntroFrameCount++;
-  if(time>=SINGULARITY.end){finish('completed');return}
- }
- function finish(reason){
-  if(stopped)return;
-  stopCurrentWrldIntro=null;
-  window.__wrldIntroFinishReason=reason||'watchdog';
-  stopped=true;cancelAnimationFrame(frame);
-  clearTimeout(fallback);clearTimeout(watchdog);clearTimeout(resizeTimer);
-  removeEventListener('resize',onResize);
-  document.removeEventListener('visibilitychange',onVisibility);
-  recoverWrldIntro(intro);
- }
- function onVisibility(){if(document.hidden)finish('page-hidden')}
- function onResize(){
-  if(stopped)return;
-  // Ignore small mobile viewport resizes (browser bars / touch scrolling).
-  // This prevents the floating silhouette from jumping to another corner.
-  if(Math.abs(innerWidth-width)<12&&Math.abs(innerHeight-height)<90)return;
-  clearTimeout(resizeTimer);
-  resizeTimer=setTimeout(()=>{
-   if(stopped)return;
-   try{geometry()}catch(error){window.__wrldIntroError=String(error);console.warn('WRLD singularity resize recovered',error);finish('resize-error')}
-  },120);
- }
- if(reduced){
-  document.body.classList.add('wrld-intro-running');
-  veil.style.transition='opacity .2s ease';
-  requestAnimationFrame(()=>{if(!stopped)veil.style.opacity='0'});
-  fallback=setTimeout(()=>finish('reduced-motion'),280);
-  return;
- }
- try{geometry()}
- catch(error){window.__wrldIntroError=String(error);console.warn('WRLD singularity geometry recovered',error);finish('geometry-error');return}
- document.body.classList.add('wrld-intro-running');
- addEventListener('resize',onResize,{passive:true});
- document.addEventListener('visibilitychange',onVisibility);
- // A frame request is wrapped so any drawing error can never trap the player.
- function animationFrame(now){
-  if(stopped)return;
-  try{
-   // Mobile: cap the foreground splash near 30fps to reduce WebView GPU load.
-   if(now-lastPaint>=29||now-started>=SINGULARITY.end){lastPaint=now;render(now)}
-   if(!stopped)frame=requestAnimationFrame(animationFrame);
-  }catch(error){
-   window.__wrldIntroError=String(error);
-   console.warn('WRLD singularity animation recovered',error);
-   finish('render-error');
-  }
- }
- frame=requestAnimationFrame(animationFrame);
-}
-function replayWrldIntro(){
- if(!wrldIntroMarkup)return;
- // On slower Android phones, startup sampling can stretch past the replay
- // tap. Replace the active intro instead of silently ignoring the request.
- if(el('wrldIntro'))stopCurrentWrldIntro?.();
- if(el('wrldIntro'))recoverWrldIntro(el('wrldIntro'));
- document.body.insertAdjacentHTML('afterbegin',wrldIntroMarkup);
- const overlay=el('wrldIntro');
- if(overlay)overlay.style.pointerEvents='none';
- try{startWrldIntro(true)}
- catch(error){window.__wrldIntroError=String(error);console.warn('WRLD singularity replay recovered',error);recoverWrldIntro(overlay)}
-}
-requestAnimationFrame(function(){
- try{startWrldIntro(false)}
- catch(error){window.__wrldIntroError=String(error);console.warn('WRLD singularity launch recovered',error);recoverWrldIntro(el('wrldIntro'))}
-});
-
 })();
 </script>
 </body>

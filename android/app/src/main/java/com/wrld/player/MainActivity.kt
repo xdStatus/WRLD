@@ -118,22 +118,18 @@ class MainActivity : Activity() {
         }
     }
 
-    // Preview-only emulator verification: check real WebView animation frames,
-    // not just that the process remains alive. Inactive for normal app launches.
-    private fun logIntroFrameProbe(stage: String) {
+    // Isolated preview smoke verification of the direct-to-library startup.
+    private fun logStartupProbe() {
         if (!webReady || isFinishing) return
-        val script = """
+        web.evaluateJavascript("""
             (function() {
-                var status = window.__wrldIntroStatus && window.__wrldIntroStatus();
-                var canvas = document.getElementById('introParticleCanvas');
-                return status && status.active && status.frames >= 3 &&
-                    !status.blocking && !status.error && canvas &&
-                    canvas.width > 0 && canvas.height > 0
-                    ? 'running' : 'failed:' + JSON.stringify(status);
+                var brand = document.querySelector('.brand-text strong');
+                return window.WRLD && document.getElementById('list') &&
+                    brand && getComputedStyle(brand).opacity === '1' &&
+                    !document.getElementById('wrldIntro') ? 'ready' : 'failed';
             })();
-        """.trimIndent()
-        web.evaluateJavascript(script) { value ->
-            android.util.Log.i("WRLDIntroCheck", "$stage: $value")
+        """.trimIndent()) { value ->
+            android.util.Log.i("WRLDStartupCheck", "launch: $value")
         }
     }
     @Volatile private var verifiedUpdateUrl: String? = null
@@ -192,30 +188,8 @@ class MainActivity : Activity() {
                     sendCloudConfig()
                     sendPlayerState()
                     if (packageName == "com.wrld.player.preview" &&
-                        intent.getBooleanExtra("wrld_smoke_intro", false)) {
-                        handler.postDelayed({ logIntroFrameProbe("launch") }, 2_100)
-                        // Wait for Settings to finish rendering before requesting
-                        // replay. On slow emulator WebViews, two rapid native
-                        // clicks can execute before the replay button exists.
-                        handler.postDelayed({
-                            if (webReady && !isFinishing) {
-                                web.evaluateJavascript(
-                                    """(function(){
-                                        document.querySelector('[data-view="settings"]')?.click();
-                                        var tries=0;
-                                        var poll=setInterval(function(){
-                                            var button=document.querySelector('[data-replay-intro="1"]');
-                                            if(button){clearInterval(poll);button.click();}
-                                            else if(++tries>=50)clearInterval(poll);
-                                        },180);
-                                    })();""".trimIndent(),
-                                    null
-                                )
-                            }
-                        }, 9_500)
-                        handler.postDelayed({ logIntroFrameProbe("replay-early") }, 12_100)
-                        handler.postDelayed({ logIntroFrameProbe("replay-middle") }, 13_250)
-                        handler.postDelayed({ logIntroFrameProbe("replay") }, 14_100)
+                        intent.getBooleanExtra("wrld_smoke_startup", false)) {
+                        handler.postDelayed({ logStartupProbe() }, 1_000)
                     }
                     if (musicSource == "cloud") loadCloudLibrary()
                     else if (hasAudioPermission()) loadLibrary() else requestAudioPermission()
@@ -600,6 +574,59 @@ class MainActivity : Activity() {
             }
         }
 
+        // Reuse the same source filter as playQueue: no cloud URIs in device mode.
+        private fun isAllowedSong(song: Song): Boolean =
+            if (musicSource == "device") song.uri.scheme == "content"
+            else song.id.startsWith("r2_") && song.uri.scheme == "https" &&
+                song.uri.host == android.net.Uri.parse(CloudLibrary.BASE_URL).host
+
+        private fun mediaItem(song: Song): MediaItem = MediaItem.Builder()
+            .setMediaId(song.id)
+            .setUri(song.uri)
+            .setMediaMetadata(MediaMetadata.Builder()
+                .setTitle(song.title)
+                .setArtist(song.artist)
+                .setAlbumTitle(song.album).build())
+            .build()
+
+        @JavascriptInterface fun playNext(id: String) {
+            runOnUiThread {
+                val player = controller ?: run {
+                    showError("Audio service is still starting. Try again.")
+                    return@runOnUiThread
+                }
+                val song = songs.firstOrNull { it.id == id && isAllowedSong(it) }
+                if (song == null) {
+                    showError("Song is not available in the selected music source.")
+                    return@runOnUiThread
+                }
+                try {
+                    if (player.mediaItemCount == 0) {
+                        player.setMediaItem(mediaItem(song))
+                        player.prepare()
+                        player.play()
+                    } else {
+                        val next = (player.currentMediaItemIndex + 1)
+                            .coerceIn(0, player.mediaItemCount)
+                        val existing = (next until player.mediaItemCount)
+                            .firstOrNull { player.getMediaItemAt(it).mediaId == song.id }
+                        if (existing == null) player.addMediaItem(next, mediaItem(song))
+                        else if (existing != next) player.moveMediaItem(existing, next)
+                        // Repeat-one would otherwise prevent the requested next song.
+                        if (player.repeatMode == Player.REPEAT_MODE_ONE) {
+                            player.repeatMode = Player.REPEAT_MODE_OFF
+                        }
+                    }
+                    sendPlayerState()
+                    sendQueue()
+                    sendScript("window.WRLD.showMessage(" +
+                        JSONObject.quote("Play next: " + song.title) + ");")
+                } catch (_: Exception) {
+                    showError("Could not queue selected song.")
+                }
+            }
+        }
+
         @JavascriptInterface fun playQueue(ids: String, index: Int) {
             runOnUiThread {
                 val player = controller ?: return@runOnUiThread
@@ -607,24 +634,12 @@ class MainActivity : Activity() {
                     val source = JSONArray(ids)
                     // Only queue songs from the currently selected source.
                     // Never let stale UI IDs route device playback through Cloud.
-                    val allowedSongs = if (musicSource == "device") {
-                        songs.filter { it.uri.scheme == "content" }
-                    } else {
-                        songs.filter { it.id.startsWith("r2_") && it.uri.scheme == "https" && it.uri.host == android.net.Uri.parse(CloudLibrary.BASE_URL).host }
-                    }
+                    val allowedSongs = songs.filter { isAllowedSong(it) }
                     val mapped = allowedSongs.associateBy { it.id }
                     val playlist = mutableListOf<MediaItem>()
                     for (i in 0 until minOf(source.length(), 20000)) {
                         val song = mapped[source.optString(i)] ?: continue
-                        playlist.add(MediaItem.Builder()
-                            .setMediaId(song.id)
-                            .setUri(song.uri)
-                            .setMediaMetadata(
-                                MediaMetadata.Builder()
-                                    .setTitle(song.title)
-                                    .setArtist(song.artist)
-                                    .setAlbumTitle(song.album).build()
-                            ).build())
+                        playlist.add(mediaItem(song))
                     }
                     if (playlist.isEmpty()) return@runOnUiThread
                     player.setMediaItems(playlist, index.coerceIn(0, playlist.lastIndex), 0L)

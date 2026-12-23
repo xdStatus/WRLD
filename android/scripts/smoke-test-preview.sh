@@ -13,25 +13,14 @@ echo "Checking the preview is a separate package that cannot replace normal WRLD
 echo "Installing isolated preview APK"
 adb install -r "$APK"
 adb shell pm grant "$PACKAGE" android.permission.READ_MEDIA_AUDIO || true
-# The splash is a motion-driven feature. Test it with Android animation scales enabled.
-adb shell settings put global window_animation_scale 1
-adb shell settings put global transition_animation_scale 1
-adb shell settings put global animator_duration_scale 1
 adb logcat -c
-adb shell am start -W -n "$ACTIVITY" --ez wrld_smoke_intro true
-# The emulator-only test clicks Settings and replays the intro at 9.85s.
-sleep 19
-adb logcat -d -s WRLDIntroCheck:I > "$RUNNER_TEMP/intro-runtime-check.txt"
-cat "$RUNNER_TEMP/intro-runtime-check.txt"
-if ! grep -Fq 'launch: "running"' "$RUNNER_TEMP/intro-runtime-check.txt"; then
-  echo "ERROR: Intro did not render at launch (or the overlay was not visible)."
-  exit 1
-fi
-if ! grep -Fq 'replay: "running"' "$RUNNER_TEMP/intro-runtime-check.txt"; then
-  echo "ERROR: Settings replay did not render animation frames."
-  exit 1
-fi
-echo "Verified both launch and Settings replay render active particle animation."
+adb shell am start -W -n "$ACTIVITY" --ez wrld_smoke_startup true
+# Check WebView library and static wordmark, not an animated splash.
+sleep 6
+adb logcat -d -s WRLDStartupCheck:I > "$RUNNER_TEMP/startup-runtime-check.txt"
+cat "$RUNNER_TEMP/startup-runtime-check.txt"
+grep -Fq 'launch: "ready"' "$RUNNER_TEMP/startup-runtime-check.txt"
+echo "Verified direct library startup without an intro overlay."
 
 check_alive() {
   if ! adb shell pidof "$PACKAGE" | tr -d '\r' | grep -Eq '[0-9]'; then
@@ -43,7 +32,7 @@ check_alive() {
 }
 check_alive
 
-echo "Verifying intro completes and preview survives leaving and returning"
+echo "Verifying the preview survives leaving and returning"
 adb shell input keyevent KEYCODE_HOME
 sleep 2
 adb shell am start -W -n "$ACTIVITY"
