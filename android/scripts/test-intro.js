@@ -97,20 +97,20 @@ function simulateBubble(reduced){
   nodes.push(n);return n;
  }
  const row=node(),dock=node(),body=node(),grip=node(),list=node(),player=node();
- const magnet=node(),surface=node(),curve=node(),glow=node();
+ const magnet=node(),surface=node(),curve=node(),glow=node(),peakStop=node(),gradient=node();
  dock.getBoundingClientRect=()=>({left:0,top:650,width:412,height:210});
  row.closest=selector=>selector==="button"?null:row;
  row.dataset={song:"a"};
  dock.closest=selector=>selector===".dock"?dock:null;
  const document={body,hidden:false,createElement:node,querySelector:()=>dock,elementFromPoint:(x,y)=>y>=650?dock:null};
  const app={view:"all",map:new Map([["a",{id:"a",title:"A song",artist:"Artist"}]]),cloud:{source:"device"},liked:new Set(["a"])};
- const el=id=>({"list":list,"openQueueButton":player,"queueGrip":grip,"queueMagnet":magnet,"queueMagnetSurface":surface,"queueMagnetCurve":curve,"queueMagnetGlow":glow}[id]);
+ const el=id=>({"list":list,"openQueueButton":player,"queueGrip":grip,"queueMagnet":magnet,"queueMagnetSurface":surface,"queueMagnetCurve":curve,"queueMagnetGlow":glow,"queueMagnetPeak":peakStop,"queueMagnetStroke":gradient}[id]);
  const raf=fn=>{frames.set(++sequence,fn);return sequence};
  const cancel=id=>frames.delete(id);
  const later=fn=>{timers.set(++sequence,fn);return sequence};
  const clear=id=>timers.delete(id);
  const api=new Function("app","document","window","navigator","el","reduceMotion","requestAnimationFrame","cancelAnimationFrame","setTimeout","clearTimeout","playNext","isQueueOpen",
-  js.slice(dragFrom,dragTo)+"\nreturn {beginSongDrag,moveSongDrag,endSongDrag,getDrag:()=>songDrag,getMagnet:()=>magnetPose,magneticStrength,magneticShape,magneticLeft};")(
+  js.slice(dragFrom,dragTo)+"\nreturn {beginSongDrag,moveSongDrag,endSongDrag,getDrag:()=>songDrag,getMagnet:()=>magnetPose,magneticStrength,magneticShape,magneticPeak};")(
   app,document,{innerWidth:412,innerHeight:860},{vibrate(){}},el,reduced,raf,cancel,later,clear,id=>calls.push(id),()=>false);
  api.beginSongDrag(row,130,190,1,"touch");
  const hold=[...timers.values()][0];hold();
@@ -135,11 +135,31 @@ function simulateBubble(reduced){
  assert.equal(api.magneticStrength(150,500,bounds,false),0);
  assert.ok(api.magneticStrength(150,630,bounds,false)>api.magneticStrength(150,590,bounds,false));
  assert.equal(api.magneticStrength(150,700,bounds,true),1);
- assert.equal(api.magneticShape(1,false).lift,14);
- assert.equal(api.magneticShape(1,true).lift,0);
- assert.equal(api.magneticLeft(0,bounds),0);
- assert.equal(api.magneticLeft(412,bounds),232);
+ assert.equal(api.magneticShape(1,false,412,140).lift,28);
+ assert.equal(api.magneticShape(1,true,412,140).lift,0);
+ assert.equal(api.magneticPeak(0,bounds),18);
+ assert.equal(api.magneticPeak(412,bounds),394);
+ for(const w of [320,412,820]){
+  for(const p of [w*.25,w*.5,w*.75]){
+   const shape=api.magneticShape(1,false,w,p);
+   assert.ok(shape.edge.startsWith("M0 44C"),"left end anchored");
+   assert.ok(shape.edge.endsWith(w+" 44"),"right end anchored");
+   assert.ok(shape.edge.includes(" "+p+" 16C"),"peak follows the tile");
+   assert.equal(shape.width,w);
+   assert.equal(shape.lift,28);
+  }
+ }
+ assert.equal(drag.bubbleX,130);
+ assert.equal(drag.bubbleY,140,"pickup immediately positions the tile above the finger");
+ if(!reduced){
+  assert.deepEqual(drag.bubble.animation.keyframes,[{opacity:.55},{opacity:1}],"pickup uses fade only");
+  assert.equal(drag.bubble.animation.options.duration,120);
+ }
  api.moveSongDrag(180,610,event);
+ if(!reduced)step();
+ assert.equal(drag.bubbleX,180,"tile tracks the finger in one animation frame");
+ assert.equal(drag.bubbleY,560);
+ assert.equal(drag.bubble.style.transform,undefined,"no elastic stretch, rotation, or overshoot");
  if(!reduced)for(let i=0;i<24&&frames.size;i++)step();
  assert.equal(drag.target,null,"Approaching the edge is not yet a valid drop");
  assert.ok(magnet.classList.contains("is-active"));
@@ -153,8 +173,14 @@ function simulateBubble(reduced){
  if(!reduced)for(let i=0;i<36&&frames.size;i++)step();
  assert.equal(drag.target,dock);
  assert.equal(api.getMagnet().strength,1);
- assert.ok(api.getMagnet().left>100,"Glow follows the tile horizontally");
- assert.match(curve.getAttribute("d"),reduced?/90 28/:/90 14/);
+ assert.equal(api.getMagnet().peak,260,"Glow peak follows the tile horizontally");
+ assert.equal(api.getMagnet().width,412);
+ assert.equal(magnet.getAttribute("viewBox"),"0 0 412 48");
+ assert.equal(gradient.getAttribute("x2"),"412");
+ assert.equal(Number(peakStop.getAttribute("offset")),260/412);
+ assert.match(curve.getAttribute("d"),reduced?/260 44C/:/260 16C/);
+ assert.ok(curve.getAttribute("d").endsWith("412 44"),"curve spans the entire dock");
+ assert.equal(curve.getAttribute("d"),glow.getAttribute("d"),"glow spans the same full-width curve");
  assert.equal(api.endSongDrag(180,700,false),true);
  assert.deepEqual(calls,["a"]);
  if(reduced)assert.equal(drag.ghost.isConnected,false);
@@ -186,5 +212,5 @@ function simulateBubble(reduced){
 }
 simulateBubble(false);
 simulateBubble(true);
-console.log("Android direct startup, rolling shuffle, favorite markers, bubble drag, magnetic approach, retreat, drop and cancellation passed.");
+console.log("Android direct startup, rolling shuffle, favorite markers, bubble drag, full-width wave, direct pickup, magnetic approach, retreat, drop and cancellation passed.");
 

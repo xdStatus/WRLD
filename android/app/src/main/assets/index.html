@@ -155,13 +155,13 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:1px solid 
 
 /* Long-press a library song and drop onto the bottom playback surface. */
 .track{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-/* The grip and a local magnetic edge respond to drag gestures without
+/* The grip and full-width magnetic wave respond to drag gestures without
    changing the player surface, layout or drop-target hit area. */
 .dock.queue-drop-ready .queue-grip-bar{background:rgba(255,255,255,.45)}
 .dock.drag-target .queue-grip-bar{background:rgba(255,255,255,.86);transform:scaleX(1.18);box-shadow:0 0 5px rgba(255,255,255,.28)}
 .dock.queue-bubble-landed .queue-grip-bar{animation:queueGripLand .48s cubic-bezier(.22,.85,.35,1) both}
 @keyframes queueGripLand{0%{background:rgba(255,255,255,.88);transform:scaleX(1.18);box-shadow:0 0 6px rgba(255,255,255,.32)}100%{background:rgba(255,255,255,.30);transform:scaleX(1);box-shadow:none}}
-.track.song-dragging{background:rgba(255,255,255,.12);opacity:.55;transform:scale(.985);transition:opacity .18s,transform .18s,background .18s}
+.track.song-dragging{background:rgba(255,255,255,.12);opacity:.55;transition:opacity .16s,background .16s}
 .song-drag-ghost{position:fixed;z-index:1000;pointer-events:none;left:0;top:0;width:min(230px,calc(100vw - 32px));will-change:transform;transform-origin:center;opacity:1}
 .song-drag-bubble{position:relative;display:flex;align-items:center;justify-content:center;min-height:60px;padding:10px 36px;border-radius:2px;background:linear-gradient(132deg,#383838 0,#242424 32%,#171717 77%,#101010 100%);border:1px solid #ffffff35;box-shadow:inset 0 1px 0 #ffffff1e,inset 0 -2px 10px #0008,0 0 13px #ffffff10,0 8px 24px #0009;color:#fff;transform-origin:center;will-change:transform}
 .song-drag-bubble::before,.song-drag-bubble::after{content:"";position:absolute;width:13px;height:13px;pointer-events:none;border-color:#f4f4f4;border-style:solid;border-width:0;filter:drop-shadow(0 0 3px #ffffff70)}
@@ -180,8 +180,9 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:1px solid 
 .tiny-action{font-size:11px;color:#ddd;border:1px solid rgba(255,255,255,.19);padding:7px 10px;border-radius:9px}
 .dock{position:fixed;z-index:4;bottom:0;left:0;right:0;padding:13px 19px calc(15px + env(safe-area-inset-bottom));background:linear-gradient(180deg,rgba(13,13,13,.89),rgba(5,5,5,.98));border-top:1px solid rgba(255,255,255,.18);backdrop-filter:blur(5px)}
 .dock.queue-expanded{backdrop-filter:none;background:linear-gradient(180deg,rgba(13,13,13,.97),#050505)}
-.queue-magnetic-edge{position:absolute;top:-29px;left:0;width:min(180px,100%);height:32px;overflow:hidden;pointer-events:none;opacity:0;visibility:hidden;z-index:1}
-.queue-magnetic-edge.is-active{visibility:visible;will-change:transform,opacity}
+.queue-magnetic-edge{position:absolute;top:-45px;left:0;width:100%;height:48px;overflow:hidden;pointer-events:none;opacity:0;visibility:hidden;z-index:1}
+.queue-magnetic-edge.is-active{visibility:visible;will-change:opacity}
+.queue-wave-glow{filter:blur(2px)}
 .dock-inner{max-width:820px;margin:auto}
 .current-info{display:flex;gap:13px;align-items:center;min-height:39px}
 .now-queue-trigger{width:100%;padding:0;text-align:left;border-radius:10px}
@@ -338,15 +339,14 @@ input[type=range]{accent-color:#eee;cursor:pointer}
 </main>
 <div id="scrollNavigation" class="scroll-navigation" aria-hidden="true" inert></div>
 <footer class="dock">
- <svg id="queueMagnet" class="queue-magnetic-edge" viewBox="0 0 180 32" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+ <svg id="queueMagnet" class="queue-magnetic-edge" viewBox="0 0 360 48" preserveAspectRatio="none" aria-hidden="true" focusable="false">
   <defs>
    <linearGradient id="queueMagnetFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#19191b"/><stop offset="100%" stop-color="#0d0d0d"/></linearGradient>
-   <linearGradient id="queueMagnetStroke"><stop offset="0%" stop-color="#fff" stop-opacity=".16"/><stop offset="50%" stop-color="#fff" stop-opacity=".62"/><stop offset="100%" stop-color="#fff" stop-opacity=".16"/></linearGradient>
-   <radialGradient id="queueMagnetLight"><stop offset="0%" stop-color="#fff" stop-opacity=".30"/><stop offset="100%" stop-color="#fff" stop-opacity="0"/></radialGradient>
+   <linearGradient id="queueMagnetStroke" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="360" y2="0"><stop offset="0%" stop-color="#fff" stop-opacity=".30"/><stop id="queueMagnetPeak" offset="50%" stop-color="#fff" stop-opacity=".88"/><stop offset="100%" stop-color="#fff" stop-opacity=".30"/></linearGradient>
   </defs>
   <path id="queueMagnetSurface" d="" fill="url(#queueMagnetFill)"/>
-  <ellipse id="queueMagnetGlow" cx="90" cy="28" rx="63" ry="10" fill="url(#queueMagnetLight)"/>
-  <path id="queueMagnetCurve" d="" fill="none" stroke="url(#queueMagnetStroke)" stroke-width="1.1"/>
+  <path id="queueMagnetGlow" class="queue-wave-glow" d="" fill="none" stroke="url(#queueMagnetStroke)" stroke-width="6"/>
+  <path id="queueMagnetCurve" d="" fill="none" stroke="url(#queueMagnetStroke)" stroke-width="1.4"/>
  </svg>
  <div class="dock-inner">
  <button type="button" class="current-info now-queue-trigger" id="openQueueButton" aria-label="Open Up Next playback queue"><div class="current-art">✦</div><div class="current-titles"><strong id="currentTitle">Select a song</strong><span id="currentArtist">Your music stays on your phone</span></div><span class="queue-open-hint">Queue <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12M3 11h12M3 16h8m4-1 3 3 3-3m-3 3V9"/></svg></span></button>
@@ -384,7 +384,7 @@ input[type=range]{accent-color:#eee;cursor:pointer}
 "use strict";
 const el=function(id){return document.getElementById(id)};
 const call=function(method){try{if(!window.WRLDNative)return;var args=Array.prototype.slice.call(arguments,1);return window.WRLDNative[method].apply(window.WRLDNative,args)}catch(error){notice("Android connection unavailable");}};
-const app={songs:[],map:new Map(),liked:new Set(),playlists:[],history:[],cloud:{source:"device",url:"https://wrld-cloud.zaavangonzaless.workers.dev",configured:false,status:"Enter your access key to connect."},settings:{fadeIn:false,fadeOut:false,gapless:true,fadeDurationMs:2000},view:"all",playlistId:"",query:"",sort:"title",sortReversed:false,visible:[],displayed:0,player:{id:"",playing:false,position:0,duration:0,volume:0.1,repeat:"off"},menuSong:"",permission:false,version:"2.0.14",listeningMs:0,updates:{state:"idle",latest:"",message:"Not checked yet."}};
+const app={songs:[],map:new Map(),liked:new Set(),playlists:[],history:[],cloud:{source:"device",url:"https://wrld-cloud.zaavangonzaless.workers.dev",configured:false,status:"Enter your access key to connect."},settings:{fadeIn:false,fadeOut:false,gapless:true,fadeDurationMs:2000},view:"all",playlistId:"",query:"",sort:"title",sortReversed:false,visible:[],displayed:0,player:{id:"",playing:false,position:0,duration:0,volume:0.1,repeat:"off"},menuSong:"",permission:false,version:"2.0.15",listeningMs:0,updates:{state:"idle",latest:"",message:"Not checked yet."}};
 const luck={enabled:false,multiplier:3};
 function clampLuck(value){
  var n=Number(value);
@@ -1175,9 +1175,9 @@ el("openQueueButton").setAttribute("aria-controls","queueDrawer");
 // Hold a song in All Songs; normal scrolling remains available before the hold.
 var songDrag=null,songDragTimer=0,suppressDragClickUntil=0,bubbleLandTimer=0;
 var library=el("list"),dock=document.querySelector(".dock"),queueSwipeSource=el("openQueueButton");
-var queueMagnet=el("queueMagnet"),magnetSurface=el("queueMagnetSurface"),magnetCurve=el("queueMagnetCurve"),magnetGlow=el("queueMagnetGlow");
-var magnetReturnFrame=0,magnetPose={left:0,strength:0},magnetPaintKey="";
-const MAGNET_REACH=96,MAGNET_LIFT=14,MAGNET_WIDTH=180;
+var queueMagnet=el("queueMagnet"),magnetSurface=el("queueMagnetSurface"),magnetCurve=el("queueMagnetCurve"),magnetGlow=el("queueMagnetGlow"),magnetPeakStop=el("queueMagnetPeak"),magnetStrokeGradient=el("queueMagnetStroke");
+var magnetReturnFrame=0,magnetPose={peak:180,width:360,strength:0},magnetPaintKey="",magnetViewWidth=360;
+const MAGNET_REACH=128,MAGNET_LIFT=28,MAGNET_BASE=44;
 function magneticStrength(x,y,bounds,over){
  if(!bounds||x<bounds.left||x>bounds.left+bounds.width||y>bounds.top+bounds.height)return 0;
  if(over)return 1;
@@ -1186,55 +1186,64 @@ function magneticStrength(x,y,bounds,over){
  // a real drop target; proximity alone must never add a song to the queue.
  return .72*t*t*(3-2*t);
 }
-function magneticShape(strength,reduced){
+function magneticPeak(x,bounds){
+ var margin=Math.min(18,bounds.width*.08);
+ return Math.max(margin,Math.min(bounds.width-margin,x-bounds.left));
+}
+function magneticShape(strength,reduced,width,peak){
+ width=Math.max(1,Number(width)||360);
+ peak=Math.max(0,Math.min(width,Number.isFinite(peak)?peak:width/2));
  var lift=reduced?0:Math.round(Math.max(0,Math.min(1,strength))*MAGNET_LIFT*10)/10;
- var crest=28-lift;
- var edge="M0 28H18C49 28 53 "+crest+" 90 "+crest+"S131 28 162 28H180";
- return {edge:edge,surface:edge+"V32H0Z",crest:crest,lift:lift};
+ var crest=MAGNET_BASE-lift,right=width-peak;
+ // Both ends stay anchored at the original dock edge. Each half spans
+ // all the way to the peak, with a horizontal tangent at the peak and endpoints.
+ var edge="M0 "+MAGNET_BASE+"C"+(peak*.40)+" "+MAGNET_BASE+" "+(peak*.60)+" "+crest+" "+peak+" "+crest+
+  "C"+(peak+right*.40)+" "+crest+" "+(peak+right*.60)+" "+MAGNET_BASE+" "+width+" "+MAGNET_BASE;
+ return {edge:edge,surface:edge+"V48H0Z",crest:crest,lift:lift,peak:peak,width:width};
 }
-function magneticLeft(x,bounds){
- var width=Math.min(MAGNET_WIDTH,bounds.width);
- return Math.max(0,Math.min(bounds.width-width,x-bounds.left-width/2));
-}
-function paintQueueMagnet(left,strength){
+function paintQueueMagnet(peak,width,strength){
  strength=Math.max(0,Math.min(1,strength));
  if(!queueMagnet)return;
  if(strength<.006){
-  magnetPose={left:left,strength:0};
+  magnetPose={peak:peak,width:width,strength:0};
   if(magnetPaintKey!==""){queueMagnet.classList.remove("is-active");queueMagnet.style.opacity="0";magnetPaintKey=""}
   return;
  }
- magnetPose={left:left,strength:strength};
- var x=Math.round(left*2)/2,level=Math.round(strength*100)/100;
- var key=x+":"+level+":"+reduceMotion;
+ magnetPose={peak:peak,width:width,strength:strength};
+ var w=Math.max(1,Math.round(width*2)/2),x=Math.max(0,Math.min(w,Math.round(peak*2)/2)),level=Math.round(strength*100)/100;
+ var key=w+":"+x+":"+level+":"+reduceMotion;
  if(key===magnetPaintKey)return;
  magnetPaintKey=key;
- var shape=magneticShape(level,reduceMotion);
+ var shape=magneticShape(level,reduceMotion,w,x);
+ if(magnetViewWidth!==w){
+  magnetViewWidth=w;queueMagnet.setAttribute("viewBox","0 0 "+w+" 48");
+  magnetStrokeGradient.setAttribute("x2",String(w));
+ }
  queueMagnet.classList.add("is-active");
- queueMagnet.style.transform="translate3d("+x+"px,0,0)";
  queueMagnet.style.opacity=String(Math.min(1,level*3));
  magnetSurface.setAttribute("d",shape.surface);
  magnetCurve.setAttribute("d",shape.edge);
  magnetCurve.setAttribute("opacity",String(level));
- magnetGlow.setAttribute("cy",String(shape.crest));
- magnetGlow.setAttribute("opacity",String(level));
+ magnetGlow.setAttribute("d",shape.edge);
+ magnetGlow.setAttribute("opacity",String(level*.28));
+ magnetPeakStop.setAttribute("offset",String(x/w));
 }
 function resetQueueMagnet(){
  if(magnetReturnFrame)cancelAnimationFrame(magnetReturnFrame);
  magnetReturnFrame=0;
- paintQueueMagnet(magnetPose.left,0);
+ paintQueueMagnet(magnetPose.peak,magnetPose.width,0);
 }
 function settleQueueMagnet(){
  if(magnetReturnFrame)cancelAnimationFrame(magnetReturnFrame);
  magnetReturnFrame=0;
  if(reduceMotion||document.hidden||magnetPose.strength===0){resetQueueMagnet();return}
- var from=magnetPose.strength,left=magnetPose.left,start=null;
+ var from=magnetPose.strength,peak=magnetPose.peak,width=magnetPose.width,start=null;
  function settle(now){
   magnetReturnFrame=0;
   if(document.hidden||songDrag){resetQueueMagnet();return}
   if(start===null)start=now;
   var remain=Math.max(0,1-(now-start)/190);
-  paintQueueMagnet(left,from*remain*remain);
+  paintQueueMagnet(peak,width,from*remain*remain);
   if(remain>0&&magnetPose.strength>0)magnetReturnFrame=requestAnimationFrame(settle);
   else resetQueueMagnet();
  }
@@ -1248,7 +1257,7 @@ function updateQueueMagnet(drag,t){
  else drag.magnetStrength+=(goal-drag.magnetStrength)*(1-Math.pow(.66,t));
  var finished=Math.abs(goal-drag.magnetStrength)<.012;
  if(finished)drag.magnetStrength=goal;
- paintQueueMagnet(magneticLeft(drag.bubbleX,bounds),drag.magnetStrength);
+ paintQueueMagnet(magneticPeak(drag.bubbleX,bounds),bounds.width,drag.magnetStrength);
  return finished;
 }
 function songDragTarget(x,y){
@@ -1274,22 +1283,10 @@ function animateSongBubble(drag,now){
  if(drag.targetDirty){drag.targetDirty=false;updateSongDragTarget(drag)}
  var t=Math.min(2,Math.max(.5,(now-(drag.bubbleTime||now-16.7))/16.7));
  drag.bubbleTime=now;
- var goal=bubbleGoal(drag),damping=Math.pow(.66,t);
- drag.vx=(drag.vx+(goal.x-drag.bubbleX)*.23*t)*damping;
- drag.vy=(drag.vy+(goal.y-drag.bubbleY)*.23*t)*damping;
- drag.bubbleX+=drag.vx*t;drag.bubbleY+=drag.vy*t;
- drag.ghost.style.transform=bubbleTransform(drag.bubbleX,drag.bubbleY);
- var magnetFinished=updateQueueMagnet(drag,t);
- var stretch=Math.min(.09,Math.hypot(drag.vx,drag.vy)/300);
- var angle=Math.max(-6,Math.min(6,drag.vx*.2));
- var hover=drag.target?1.04:1;
- drag.bubble.style.transform="rotate("+angle+"deg) scale("+(hover*(1+stretch)) +","+(hover*(1-stretch*.65))+")";
- if(magnetFinished&&Math.hypot(goal.x-drag.bubbleX,goal.y-drag.bubbleY)<.35&&Math.hypot(drag.vx,drag.vy)<.25){
-  drag.vx=drag.vy=0;drag.bubbleFrame=0;placeSongBubble(drag);
-  updateQueueMagnet(drag,t);
-  drag.bubble.style.transform="scale("+hover+")";
-  return;
- }
+ // Finger tracking is direct: no spring, overshoot, squash, scale or tilt.
+ // Only the queue's magnetic wave eases toward its target strength.
+ placeSongBubble(drag);
+ if(updateQueueMagnet(drag,t)){drag.bubbleFrame=0;return}
  drag.bubbleFrame=requestAnimationFrame(function(next){animateSongBubble(drag,next)});
 }
 function createSongBubble(drag){
@@ -1306,11 +1303,10 @@ function createSongBubble(drag){
  }
  ghost.appendChild(bubble);document.body.appendChild(ghost);
  drag.ghost=ghost;drag.bubble=bubble;
- drag.vx=0;drag.vy=0;drag.bubbleX=drag.x;drag.bubbleY=drag.y;
- drag.ghost.style.transform=bubbleTransform(drag.bubbleX,drag.bubbleY);
+ placeSongBubble(drag);
  if(reduceMotion){placeSongBubble(drag);updateSongDragTarget(drag);updateQueueMagnet(drag,1);return}
- if(bubble.animate)bubble.animate([{opacity:.55,scale:.75},{opacity:1,scale:1.07,offset:.7},{opacity:1,scale:1}],
-  {duration:260,easing:"cubic-bezier(.22,.85,.36,1)"});
+ if(bubble.animate)bubble.animate([{opacity:.55},{opacity:1}],
+  {duration:120,easing:"ease-out"});
  drag.bubbleFrame=requestAnimationFrame(function(now){animateSongBubble(drag,now)});
 }
 function bubbleLandingPoint(drag,accepted){
