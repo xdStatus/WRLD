@@ -38,7 +38,7 @@ assert.match(head,/\.song-bubble-text\{[^}]*text-align:center/);
 assert.doesNotMatch(html,/song-bubble-art\b(?!ist)/);
 assert.match(js,/requestAnimationFrame\(function\(next\)\{animateSongBubble\(drag,next\)\}/);
 assert.match(js,/cancelAnimationFrame\(drag.bubbleFrame\)/);
-assert.match(js,/if\(reduceMotion\)\{placeSongBubble\(drag\);return\}/);
+assert.match(js,/if\(reduceMotion\)\{placeSongBubble\(drag\);updateSongDragTarget\(drag\);updateQueueMagnet\(drag,1\);return\}/);
 assert.match(js,/if\(reduceMotion\|\|!ghost.animate\|\|document.hidden\)\{ghost.remove\(\);return\}/);
 assert.match(js,/node.closest\("\.dock"\)/);
 assert.match(js,/data-add=/,"Playlist menu still exists");
@@ -86,29 +86,31 @@ function simulateBubble(reduced){
  const nodes=[],calls=[],frames=new Map(),timers=new Map();
  let sequence=0;
  function node(){
-  const classes=new Set();
+  const classes=new Set(),attrs=new Map();
   const n={style:{},children:[],isConnected:true,className:"",
-   classList:{add(...names){names.forEach(name=>classes.add(name))},remove(...names){names.forEach(name=>classes.delete(name))},toggle(name,value){value?classes.add(name):classes.delete(name)}},
+   classList:{add(...names){names.forEach(name=>classes.add(name))},remove(...names){names.forEach(name=>classes.delete(name))},toggle(name,value){value?classes.add(name):classes.delete(name)},contains:name=>classes.has(name)},
    append(...items){this.children.push(...items)},appendChild(item){this.children.push(item);return item},
-   setAttribute(){},remove(){this.isConnected=false},
+   setAttribute(k,v){attrs.set(k,String(v))},getAttribute:k=>attrs.get(k),remove(){this.isConnected=false},
    getBoundingClientRect(){return {left:12,top:100,width:380,height:60}},
    animate(keyframes,options){this.animation={keyframes,options};return {}}
   };
   nodes.push(n);return n;
  }
  const row=node(),dock=node(),body=node(),grip=node(),list=node(),player=node();
+ const magnet=node(),surface=node(),curve=node(),glow=node();
+ dock.getBoundingClientRect=()=>({left:0,top:650,width:412,height:210});
  row.closest=selector=>selector==="button"?null:row;
  row.dataset={song:"a"};
  dock.closest=selector=>selector===".dock"?dock:null;
  const document={body,hidden:false,createElement:node,querySelector:()=>dock,elementFromPoint:(x,y)=>y>=650?dock:null};
  const app={view:"all",map:new Map([["a",{id:"a",title:"A song",artist:"Artist"}]]),cloud:{source:"device"},liked:new Set(["a"])};
- const el=id=>({"list":list,"openQueueButton":player,"queueGrip":grip}[id]);
+ const el=id=>({"list":list,"openQueueButton":player,"queueGrip":grip,"queueMagnet":magnet,"queueMagnetSurface":surface,"queueMagnetCurve":curve,"queueMagnetGlow":glow}[id]);
  const raf=fn=>{frames.set(++sequence,fn);return sequence};
  const cancel=id=>frames.delete(id);
  const later=fn=>{timers.set(++sequence,fn);return sequence};
  const clear=id=>timers.delete(id);
  const api=new Function("app","document","window","navigator","el","reduceMotion","requestAnimationFrame","cancelAnimationFrame","setTimeout","clearTimeout","playNext","isQueueOpen",
-  js.slice(dragFrom,dragTo)+"\nreturn {beginSongDrag,moveSongDrag,endSongDrag,getDrag:()=>songDrag};")(
+  js.slice(dragFrom,dragTo)+"\nreturn {beginSongDrag,moveSongDrag,endSongDrag,getDrag:()=>songDrag,getMagnet:()=>magnetPose,magneticStrength,magneticShape,magneticLeft};")(
   app,document,{innerWidth:412,innerHeight:860},{vibrate(){}},el,reduced,raf,cancel,later,clear,id=>calls.push(id),()=>false);
  api.beginSongDrag(row,130,190,1,"touch");
  const hold=[...timers.values()][0];hold();
@@ -121,20 +123,68 @@ function simulateBubble(reduced){
  assert.equal(drag.bubble.children[0].children[1].className,"song-bubble-artist");
  assert.equal(drag.bubble.children[1].className,"song-bubble-liked");
  assert.equal(drag.bubble.children[1].textContent,"♥");
- api.moveSongDrag(180,700,{cancelable:true,preventDefault(){}});
- if(!reduced){const work=[...frames.entries()][0];frames.delete(work[0]);work[1](16.7)}
+ let time=0;
+ const step=()=>{
+  time+=16.7;
+  const current=[...frames.entries()];
+  current.forEach(([id])=>frames.delete(id));
+  current.forEach(([,fn])=>fn(time));
+ };
+ const event={cancelable:true,preventDefault(){}};
+ const bounds=dock.getBoundingClientRect();
+ assert.equal(api.magneticStrength(150,500,bounds,false),0);
+ assert.ok(api.magneticStrength(150,630,bounds,false)>api.magneticStrength(150,590,bounds,false));
+ assert.equal(api.magneticStrength(150,700,bounds,true),1);
+ assert.equal(api.magneticShape(1,false).lift,14);
+ assert.equal(api.magneticShape(1,true).lift,0);
+ assert.equal(api.magneticLeft(0,bounds),0);
+ assert.equal(api.magneticLeft(412,bounds),232);
+ api.moveSongDrag(180,610,event);
+ if(!reduced)for(let i=0;i<24&&frames.size;i++)step();
+ assert.equal(drag.target,null,"Approaching the edge is not yet a valid drop");
+ assert.ok(magnet.classList.contains("is-active"));
+ const approach=api.getMagnet().strength;
+ assert.ok(approach>0&&approach<1);
+ api.moveSongDrag(120,470,event);
+ if(!reduced)for(let i=0;i<36&&frames.size;i++)step();
+ assert.equal(api.getMagnet().strength,0,"Retreating removes the attraction before release");
+ assert.equal(magnet.classList.contains("is-active"),false);
+ api.moveSongDrag(260,700,event);
+ if(!reduced)for(let i=0;i<36&&frames.size;i++)step();
  assert.equal(drag.target,dock);
+ assert.equal(api.getMagnet().strength,1);
+ assert.ok(api.getMagnet().left>100,"Glow follows the tile horizontally");
+ assert.match(curve.getAttribute("d"),reduced?/90 28/:/90 14/);
  assert.equal(api.endSongDrag(180,700,false),true);
  assert.deepEqual(calls,["a"]);
  if(reduced)assert.equal(drag.ghost.isConnected,false);
  else assert.equal(drag.ghost.animation.options.duration,260);
+ if(!reduced)for(let i=0;i<30&&frames.size;i++)step();
+ assert.equal(api.getMagnet().strength,0);
+ assert.equal(magnet.classList.contains("is-active"),false);
  // Dropping outside the player does not add another song.
  api.beginSongDrag(row,130,190,2,"touch");
  const second=[...timers.values()].at(-1);second();
+ api.moveSongDrag(180,620,event);
+ if(!reduced)for(let i=0;i<24&&frames.size;i++)step();
+ assert.ok(api.getMagnet().strength>0);
  api.endSongDrag(100,250,false);
+ if(!reduced)for(let i=0;i<30&&frames.size;i++)step();
+ assert.equal(api.getMagnet().strength,0);
+ assert.deepEqual(calls,["a"]);
+ // Cancelling even over the valid target cannot enqueue or leave visuals behind.
+ api.beginSongDrag(row,130,190,3,"touch");
+ const third=[...timers.values()].at(-1);third();
+ api.moveSongDrag(180,700,event);
+ if(!reduced)for(let i=0;i<36&&frames.size;i++)step();
+ assert.equal(api.getMagnet().strength,1);
+ api.endSongDrag(180,700,true);
+ if(!reduced)for(let i=0;i<30&&frames.size;i++)step();
+ assert.equal(api.getMagnet().strength,0);
+ assert.equal(frames.size,0);
  assert.deepEqual(calls,["a"]);
 }
 simulateBubble(false);
 simulateBubble(true);
-console.log("Android direct startup, rolling shuffle, favorite markers and bubble drag passed.");
+console.log("Android direct startup, rolling shuffle, favorite markers, bubble drag, magnetic approach, retreat, drop and cancellation passed.");
 

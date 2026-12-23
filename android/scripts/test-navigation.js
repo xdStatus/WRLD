@@ -78,11 +78,15 @@ assert.equal(likes.textContent," 2");assert.ok(tabButtons[1].classList.contains(
 assert.equal(tabButtons[0].classList.contains("active"),false);
 ui.scrollNavigationToTop();assert.equal(fakeWindow.scrollY,0);assert.ok(floating.inert);assert.equal(scheduled,1);
 // The entire dock must not receive a box, outline, pulse, or different
-// background when dragging. All animated feedback belongs to the small grip.
+// background when dragging. Feedback belongs to the grip and local magnetic edge.
 assert.doesNotMatch(head,/\.dock\.(?:queue-drop-ready|drag-target|queue-bubble-landed)\s*\{/);
 assert.doesNotMatch(head,/\.dock\.queue-expanded:not\(\.drag-target\)/);
 assert.match(head,/\.dock\.drag-target \.queue-grip-bar\{[^}]*box-shadow:0 0 5px/);
 assert.match(head,/\.dock\.queue-bubble-landed \.queue-grip-bar\{animation:queueGripLand/);
 assert.doesNotMatch(head,/@keyframes queueBubbleLand/);
+assert.match(head,/\.queue-magnetic-edge\{position:absolute;[^}]*pointer-events:none/);
+assert.match(head,/id="queueMagnet" class="queue-magnetic-edge"/);
+assert.match(js,/MAGNET_REACH=96,MAGNET_LIFT=14/);
+assert.match(js,/settleSongBubble\(drag,accepted\);\s*settleQueueMagnet\(\)/);
 assert.match(js,/dock.classList.remove\("queue-drop-ready","drag-target"\)/);
 console.log("Android navigation checks passed: upward/downward reveal, near-top handoff, quick tab/settings actions, virtual list scheduling and subtle queue-grip feedback.");
