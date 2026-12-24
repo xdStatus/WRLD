@@ -105,6 +105,88 @@ async function invites(request,env,path,identity){
   return error("Method not allowed",405);
  }catch{return error("Invitation service unavailable",503)}
 }
+// One-tap device connection: a device creates its own high-entropy credential.
+// The credential has NO library access until the existing owner approves it.
+const accessSchema=new WeakSet();
+async function ensureAccess(db){
+ if(accessSchema.has(db))return;
+ await ensure(db);
+ await db.batch([
+  db.prepare("CREATE TABLE IF NOT EXISTS wrld_access_requests (token_hash TEXT PRIMARY KEY, profile_id TEXT NOT NULL UNIQUE, label TEXT NOT NULL, origin_hash TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, status TEXT NOT NULL)"),
+  db.prepare("CREATE INDEX IF NOT EXISTS wrld_access_origin_idx ON wrld_access_requests(origin_hash,created_at)"),
+  db.prepare("CREATE INDEX IF NOT EXISTS wrld_access_pending_idx ON wrld_access_requests(status,expires_at)")
+ ]);
+ accessSchema.add(db);
+}
+const connectionCode=id=>id.slice(0,8).toUpperCase();
+async function connectDevice(request,env){
+ if(request.method!=="GET"&&request.method!=="POST")return error("Method not allowed",405);
+ if(!env.SYNC_DB)return error("Connection service unavailable",503);
+ const token=(request.headers.get("Authorization")||"").replace(/^Bearer /,"");
+ if(!GUEST.test(token))return error("Invalid device credential",400);
+ try{
+  const db=env.SYNC_DB,now=Date.now(),key=await hash(token);
+  await ensureAccess(db);
+  const guest=await db.prepare("SELECT profile_id,revoked_at FROM wrld_guests WHERE token_hash=?").bind(key).first();
+  if(guest)return guest.revoked_at!=null?json({status:"revoked"}):json({status:"approved",role:"guest",profile:guest.profile_id});
+  const lookup=()=>db.prepare("SELECT profile_id,label,created_at,expires_at,status FROM wrld_access_requests WHERE token_hash=?").bind(key).first();
+  let row=await lookup();
+  if(!row&&request.method==="POST"){
+   let incoming;try{incoming=await body(request,1024)}catch{return error("Invalid device request",400)}
+   const label=typeof incoming?.label==="string"?incoming.label.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,"").trim().slice(0,80):"";
+   if(!label)return error("Device label required",400);
+   // The edge supplies this IP. Persist only a server-secret salted hash, never the raw address.
+   const origin=await hash(env.WRLD_ACCESS_TOKEN+"|"+(request.headers.get("CF-Connecting-IP")||"unknown"));
+   // Bounds for unauthenticated requests. Do not delete active or approved profiles.
+   await db.batch([
+    db.prepare("DELETE FROM wrld_access_requests WHERE status IN ('pending','declined') AND expires_at < ?").bind(now-7*86400000),
+    db.prepare("INSERT OR IGNORE INTO wrld_access_requests(token_hash,profile_id,label,origin_hash,created_at,expires_at,status) SELECT ?,?,?,?,?,?,'pending' WHERE (SELECT COUNT(*) FROM wrld_access_requests WHERE status='pending' AND expires_at>?)<100 AND (SELECT COUNT(*) FROM wrld_access_requests WHERE origin_hash=? AND created_at>?)<6").bind(key,random(16),label,origin,now,now+INVITE_TTL,now,origin,now-15*60*1000)
+   ]);
+   row=await lookup();
+   if(!row)return error("Too many connection requests; try again later",429);
+  }
+  if(!row)return json({status:"not_requested"});
+  if(row.status==="declined")return json({status:"declined"});
+  if(row.expires_at<=now)return json({status:"expired"});
+  // Never claim approval merely from a request record; only wrld_guests authorizes playback.
+  if(row.status!=="pending")return json({status:"revoked"});
+  return json({status:"pending",deviceCode:connectionCode(row.profile_id),expiresAt:row.expires_at});
+ }catch{return error("Connection service unavailable",503)}
+}
+async function manageConnections(request,env,path,identity){
+ if(!identity.owner)return error("Owner access required",403);
+ if(!env.SYNC_DB)return error("Connection service unavailable",503);
+ try{
+  const db=env.SYNC_DB,now=Date.now();await ensureAccess(db);
+  if(path==="/api/connect/requests"&&request.method==="GET"){
+   const pending=await db.prepare("SELECT profile_id,label,created_at,expires_at FROM wrld_access_requests WHERE status='pending' AND expires_at>? ORDER BY created_at DESC LIMIT 100").bind(now).all();
+   const guests=await db.prepare("SELECT g.profile_id,g.created_at,g.revoked_at,r.label FROM wrld_guests g LEFT JOIN wrld_access_requests r ON r.profile_id=g.profile_id ORDER BY g.created_at DESC LIMIT 200").all();
+   return json({
+    pending:pending.results.map(r=>({id:r.profile_id,label:r.label,deviceCode:connectionCode(r.profile_id),createdAt:r.created_at,expiresAt:r.expires_at})),
+    guests:guests.results.map(g=>({id:g.profile_id,label:g.label||"Existing guest",deviceCode:g.label?connectionCode(g.profile_id):"",createdAt:g.created_at,revokedAt:g.revoked_at||0}))
+   });
+  }
+  if(path==="/api/connect/decision"&&request.method==="POST"){
+   let incoming;try{incoming=await body(request,1024)}catch{return error("Invalid decision",400)}
+   if(!PROFILE.test(incoming?.profile||"")||typeof incoming.approve!=="boolean")return error("Invalid decision",400);
+   const id=incoming.profile;
+   if(!incoming.approve){
+    const changed=await db.prepare("UPDATE wrld_access_requests SET status='declined' WHERE profile_id=? AND status='pending' AND expires_at>?").bind(id,now).run();
+    return changed.meta.changes===1?json({status:"declined"}):error("Request is no longer pending",409);
+   }
+   // Atomically grant exactly the requesting device a separate guest profile.
+   const [changed]=await db.batch([
+    db.prepare("UPDATE wrld_access_requests SET status='approved' WHERE profile_id=? AND status='pending' AND expires_at>?").bind(id,now),
+    db.prepare("INSERT OR IGNORE INTO wrld_guests(token_hash,profile_id,created_at) SELECT token_hash,profile_id,? FROM wrld_access_requests WHERE profile_id=? AND status='approved' AND expires_at>?").bind(now,id,now)
+   ]);
+   const guest=await db.prepare("SELECT profile_id FROM wrld_guests WHERE profile_id=? AND revoked_at IS NULL").bind(id).first();
+   if(guest)return json({status:"approved"});
+   return error(changed.meta.changes?"Could not grant device access":"Request is no longer pending",409);
+  }
+  return error("Method not allowed",405);
+ }catch{return error("Connection service unavailable",503)}
+}
+
 async function sync(request,env,identity){
  if(!env.SYNC_DB)return error("Sync database is not configured",503);
  if(request.method!=="GET"&&request.method!=="PUT")return error("Method not allowed",405);
@@ -184,7 +266,7 @@ async function catalog(env,identity){
   }
   cursor=page.truncated?page.cursor:undefined;
  }while(cursor&&songs.length<10000);
- return json({count:songs.length,tracks:songs,durationStore,automaticMetadata:true,accessRole:identity.owner?"owner":"guest",inviteSupport:durationStore&&identity.owner});
+ return json({count:songs.length,tracks:songs,durationStore,automaticMetadata:true,connectionRequests:durationStore&&identity.owner,accessRole:identity.owner?"owner":"guest",inviteSupport:durationStore&&identity.owner});
 }
 
 // Background ingestion: bounded container/header reads only, always from the private R2 binding.
@@ -444,8 +526,10 @@ export default {
    return new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Join WRLD</title><style>body{background:#101012;color:#eee;font:16px system-ui;padding:36px;line-height:1.5}a{display:inline-block;background:#eee;color:#111;padding:12px 22px;border-radius:9px;text-decoration:none;font-weight:600}</style><h1>Join WRLD</h1><p>Install WRLD, then open your private invitation. The invitation is one-time and expires after 48 hours.</p><a href="wrld://join/'+code+'">Open WRLD</a>',{headers:{...publicHeaders,"Content-Type":"text/html; charset=utf-8"}});
   }
   if(url.pathname==="/api/invite/redeem")return redeem(request,env);
+  if(url.pathname==="/api/connect")return connectDevice(request,env);
   const identity=await auth(request,env);if(!identity)return error("Unauthorized",401);
   if(url.pathname==="/api/sync")return sync(request,env,identity);
+  if(url.pathname==="/api/connect/requests"||url.pathname==="/api/connect/decision")return manageConnections(request,env,url.pathname,identity);
   if(url.pathname==="/api/invites"||url.pathname==="/api/invites/revoke")return invites(request,env,url.pathname,identity);
   if(url.pathname==="/api/durations")return writeDurations(request,env);
   if(method!=="GET"&&method!=="HEAD")return error("Method not allowed",405);

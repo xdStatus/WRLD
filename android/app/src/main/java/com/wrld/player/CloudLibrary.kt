@@ -11,7 +11,7 @@ import javax.net.ssl.HttpsURLConnection
 object CloudLibrary {
     const val BASE_URL = "https://wrld-cloud.zaavangonzaless.workers.dev"
 
-    data class Catalog(val songs: List<Song>, val durationStore: Boolean, val role: String, val invites: Boolean)
+    data class Catalog(val songs: List<Song>, val durationStore: Boolean, val role: String, val connectionRequests: Boolean)
 
     fun fetch(accessToken: String): Catalog {
         require(accessToken.isNotBlank()) { "Enter your private WRLD Cloud access key in Settings." }
@@ -77,7 +77,7 @@ object CloudLibrary {
             }
             return Catalog(results, data.optBoolean("durationStore", false),
                 data.optString("accessRole", if (accessToken.startsWith("guest_")) "guest" else "owner"),
-                data.optBoolean("inviteSupport", false))
+                data.optBoolean("connectionRequests", false))
         } finally {
             connection.disconnect()
         }

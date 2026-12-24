@@ -5,21 +5,13 @@ Keep the bucket private and retain the Worker bindings `MUSIC_BUCKET` (R2),
 `SYNC_DB` (D1), and secret `WRLD_ACCESS_TOKEN`. Never place the owner secret
 in the APK, GitHub, or an invitation.
 
-## Android v2.0.20
-- Existing owner connection stays encrypted on the device. A new owner device
-  can still use the optional private owner setup in Settings.
-- After the updated Worker is deployed, the owner can create a one-time
-  invitation in Settings and send it to a person authorized to access the library.
-  Install WRLD first, then tap the invitation link. No token entry is required.
-- Invitations expire after 48 hours and can be redeemed only by one device.
-  Each invited profile has its own likes, playlists, listening time and history.
-  The owner can revoke a guest in Settings without changing the owner key.
-- Known lengths are cached in D1 once per R2 object version. Existing local
-  metadata and cached lengths fill missing cloud entries; remaining durations
-  are resolved with bounded indexing. Newly connected devices receive shared
-  lengths on catalog load. Replacing an audio object invalidates its old length.
-- Local music remains local and available offline. The library is discovered
-  automatically; the manual rescan button is no longer shown.
+## Android v2.0.22
+- Existing owner and guest credentials stay encrypted on the device. A fresh owner device can use advanced owner setup if necessary.
+- A new guest taps **Connect to WRLD Cloud**. Android generates an encrypted random credential; no token or link is entered.
+- The owner opens Settings → Connection requests, verifies the requesting device/model and matching device code, then taps Approve. The guest automatically checks status while the cloud source is open; no separate step is required.
+- Requests expire after 48 hours. Pending and declined devices cannot authenticate to the library. Guest profiles have separate likes, playlists, history, and listening time. The owner can revoke any guest without changing the owner key.
+- Existing invited guests remain supported, while v2.0.22 no longer creates or opens invitation links.
+- Local playback remains offline, and catalog durations are indexed by the cloud.
 
 ## Deploy the Worker
 In Cloudflare, open the existing `wrld-cloud` Worker, replace its source with
@@ -27,7 +19,7 @@ In Cloudflare, open the existing `wrld-cloud` Worker, replace its source with
 The Worker creates supplemental tables automatically when first used; it does
 not replace or delete the existing owner `sync_state` table. Verify an
 unauthenticated request to `/api/tracks` still returns 401. An authenticated
-owner catalog should report `durationStore: true` and `inviteSupport: true`.
+owner catalog should report `durationStore: true` and `connectionRequests: true`.
 Run `node cloud/test-worker.mjs` with Node 24+ to exercise the API locally.
 
 The initial shared metadata index needs to populate before every duration is
@@ -36,4 +28,4 @@ Windows continues to use its owner connection; the catalog also exposes
 durations in milliseconds when available.
 
 ## Automatic backend metadata (v2.0.21)
-Upload the audio object normally to the private R2 bucket; there is no second upload, metadata form, or phone indexing. Cloudflare R2 object-created notifications can feed the `wrld-media-index` Queue with `wrld-cloud` as its consumer (batch size 1). A one-minute Cron Trigger (`* * * * *`) also backfills older objects and resumes bounded frame counting. The backend retains valid shared lengths and processes new or replaced versions. The Android app reads the catalog and silently refreshes metadata while visible; it never probes cloud audio for metadata or uploads a second duration record. Unrecognized or damaged files remain unknown rather than displaying a guessed length. Existing owner and guest profile tables are unaffected.
+Upload the audio object normally to the private R2 bucket; there is no second upload, metadata form, or phone indexing. On Workers Paid, optional Cloudflare R2 object-created notifications can feed the `wrld-media-index` Queue with `wrld-cloud` as its consumer (batch size 1). A one-minute Cron Trigger (`* * * * *`) also backfills older objects and resumes bounded frame counting. The backend retains valid shared lengths and processes new or replaced versions. The Android app reads the catalog and silently refreshes metadata while visible; it never probes cloud audio for metadata or uploads a second duration record. Unrecognized or damaged files remain unknown rather than displaying a guessed length. Existing owner and guest profile tables are unaffected.

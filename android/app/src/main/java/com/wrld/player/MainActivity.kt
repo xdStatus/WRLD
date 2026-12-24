@@ -42,8 +42,9 @@ class MainActivity : Activity() {
     private var durationCycle = 0L
     private val metadataExecutor = Executors.newSingleThreadExecutor()
     private var cloudDurationStore = false
-    private var cloudInviteSupport = false
-    private var inviteInFlight = false
+    private var cloudConnectionSupport = false
+    private var connectionInFlight = false
+    private val connectionTick = Runnable { pollCloudConnection(create = false) }
     private val executor = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
     private val cloudMetadataTick = Runnable { refreshCloudMetadata() }
@@ -213,6 +214,7 @@ class MainActivity : Activity() {
         if (queueOpened) sendQueue()
         refreshPlayerTick()
         scheduleCloudMetadataRefresh(immediate = true)
+        if (webReady && musicSource == "cloud" && CloudSecrets.read(this).isBlank()) pollCloudConnection(create = false)
     }
 
     override fun onPause() {
@@ -220,6 +222,7 @@ class MainActivity : Activity() {
         stopCloudDurations()
         updateSortMenuBack(false)
         handler.removeCallbacks(tick)
+        handler.removeCallbacks(connectionTick)
         sendScript("window.WRLD.setUiActive(false);")
         web.onPause()
         super.onPause()
@@ -276,7 +279,7 @@ class MainActivity : Activity() {
                         intent.getBooleanExtra("wrld_smoke_startup", false)) {
                         handler.postDelayed({ logStartupProbe() }, 1_000)
                     }
-                    if (!handleInviteIntent(intent)) loadInitialLibrary()
+                    loadInitialLibrary()
                 }
             }
             addJavascriptInterface(NativeBridge(), "WRLDNative")
@@ -455,7 +458,7 @@ class MainActivity : Activity() {
             .put("url", CloudLibrary.BASE_URL)
             .put("configured", key.isNotBlank())
             .put("role", if (key.startsWith("guest_")) "guest" else if (key.isNotBlank()) "owner" else "")
-            .put("inviteSupport", cloudInviteSupport)
+            .put("connectionSupport", cloudConnectionSupport)
             .toString() + ");")
     }
 
@@ -474,7 +477,7 @@ class MainActivity : Activity() {
 
     private fun resetCloudMetadata() {
         cloudDurationStore = false
-        cloudInviteSupport = false
+        cloudConnectionSupport = false
     }
 
     private fun stopCloudDurations() {
@@ -518,9 +521,9 @@ class MainActivity : Activity() {
                     if (cycle != durationCycle || !uiActive || musicSource != "cloud" || CloudSecrets.read(this) != token)
                         return@runOnUiThread
                     durationIndexRunning = false
-                    if (cloudDurationStore != catalog.durationStore || cloudInviteSupport != catalog.invites) {
+                    if (cloudDurationStore != catalog.durationStore || cloudConnectionSupport != catalog.connectionRequests) {
                         cloudDurationStore = catalog.durationStore
-                        cloudInviteSupport = catalog.invites
+                        cloudConnectionSupport = catalog.connectionRequests
                         sendCloudConfig()
                     }
                     val previous = songs.associateBy { it.id }
@@ -574,9 +577,8 @@ class MainActivity : Activity() {
         val version = ++cloudRequestVersion
         val token = CloudSecrets.read(this)
         if (token.isBlank()) {
-            sendScript("window.WRLD.receiveCloudStatus(" +
-                JSONObject.quote("Open a WRLD invitation link, or use owner setup in Settings.") + ");")
             sendSongs(emptyList())
+            pollCloudConnection(create = false)
             return
         }
         sendScript("window.WRLD.receiveCloudStatus(" +
@@ -594,7 +596,7 @@ class MainActivity : Activity() {
                     if (musicSource != "cloud" || cloudAddress != requestedAddress ||
                         version != cloudRequestVersion) return@runOnUiThread
                     cloudDurationStore = catalog.durationStore
-                    cloudInviteSupport = catalog.invites
+                    cloudConnectionSupport = catalog.connectionRequests
                     sendSongs(scanned, payload)
                     sendCloudConfig()
                     sendSharedDurationProgress()
@@ -685,62 +687,66 @@ class MainActivity : Activity() {
         else if (hasAudioPermission()) loadLibrary() else requestAudioPermission()
     }
 
-    private fun inviteCode(data: android.net.Uri?): String? {
-        if (data == null || !data.isHierarchical || data.userInfo != null || data.query != null || data.fragment != null) return null
-        val segments = data.pathSegments
-        val code = when {
-            data.scheme == "https" && data.host == android.net.Uri.parse(CloudLibrary.BASE_URL).host &&
-                (data.port == -1 || data.port == 443) && segments.size == 2 && segments[0] == "join" -> segments[1]
-            data.scheme == "wrld" && data.host == "join" && data.port == -1 && segments.size == 1 -> segments[0]
-            else -> return null
+    private fun connectionStatus(message: String, state: String = "idle", code: String = "") {
+        sendScript("window.WRLD.receiveConnectionRequest(" + JSONObject()
+            .put("state", state).put("message", message).put("deviceCode", code).toString() + ");")
+    }
+
+    // Poll only while this source is visible. The encrypted request survives an app restart.
+    // POST is called only when a user taps Connect; GET can never create a request.
+    private fun pollCloudConnection(create: Boolean) {
+        handler.removeCallbacks(connectionTick)
+        if (isDestroyed || !webReady || musicSource != "cloud" || CloudSecrets.read(this).isNotBlank() || connectionInFlight) return
+        val pending = try {
+            if (create) CloudSecrets.pendingConnection(this) else CloudSecrets.readPendingConnection(this)
+        } catch (_: Exception) {
+            connectionStatus("Could not securely prepare a connection. Tap Connect to retry.", "error")
+            return
         }
-        return code.takeIf { it.matches(Regex("[a-f0-9]{64}")) }
-    }
-
-    private fun handleInviteIntent(incoming: Intent?): Boolean {
-        val code = inviteCode(incoming?.data) ?: return false
-        incoming?.data = null
-        if (inviteInFlight) return true
-        if (CloudSecrets.read(this).isNotBlank()) {
-            android.app.AlertDialog.Builder(this)
-                .setTitle("Join a new WRLD profile?")
-                .setMessage("This replaces the saved cloud connection on this phone. Your previous cloud profile stays intact, but you will need its original access to reconnect.")
-                .setNegativeButton("Cancel") { _, _ -> if (songs.isEmpty()) loadInitialLibrary() }
-                .setPositiveButton("Join") { _, _ -> redeemGuestInvitation(code) }
-                .show()
-        } else redeemGuestInvitation(code)
-        return true
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        if (webReady) handleInviteIntent(intent)
-    }
-
-    private fun redeemGuestInvitation(code: String) {
-        if (inviteInFlight) return
-        inviteInFlight = true
-        sendScript("window.WRLD.receiveCloudStatus(" + JSONObject.quote("Joining WRLD Cloud…") + ");")
+        if (pending.isBlank()) {
+            connectionStatus("Tap Connect to WRLD Cloud to request access.")
+            return
+        }
+        connectionInFlight = true
+        if (create) connectionStatus("Requesting access…", "requesting")
+        val label = (Build.MANUFACTURER + " " + Build.MODEL).trim().take(80).ifBlank { "Android device" }
         metadataExecutor.execute {
             try {
-                val guest = CloudSecrets.pendingGuest(this, code)
-                CloudGateway.redeemInvite(code, guest)
+                val result = CloudGateway.connect(pending, label, create)
                 runOnUiThread {
-                    inviteInFlight = false
-                    if (isFinishing || isDestroyed) return@runOnUiThread
-                    try {
-                        connectCloudCredential(guest)
-                        CloudSecrets.clearPendingGuest(this)
-                    } catch (_: Exception) { showError("Could not securely save the new cloud profile.") }
+                    connectionInFlight = false
+                    if (isDestroyed || isFinishing || musicSource != "cloud" ||
+                        CloudSecrets.read(this).isNotBlank() || CloudSecrets.readPendingConnection(this) != pending) return@runOnUiThread
+                    when (result.status) {
+                        "approved" -> try {
+                            connectCloudCredential(pending)
+                            CloudSecrets.clearPendingConnection(this)
+                        } catch (_: Exception) {
+                            connectionStatus("Could not securely save access. Tap Connect to retry.", "error")
+                        }
+                        "pending" -> {
+                            connectionStatus("Waiting for owner approval", "pending", result.deviceCode)
+                            if (uiActive) handler.postDelayed(connectionTick, 15_000L)
+                        }
+                        "not_requested" -> connectionStatus("Tap Connect to send your request.", "error")
+                        else -> {
+                            CloudSecrets.clearPendingConnection(this)
+                            val reason = when (result.status) {
+                                "declined" -> "Connection declined."
+                                "expired" -> "Connection request expired."
+                                else -> "Connection access was revoked."
+                            }
+                            connectionStatus("$reason Tap Connect to request access again.", "error")
+                        }
+                    }
                 }
             } catch (error: Exception) {
                 runOnUiThread {
-                    inviteInFlight = false
-                    if (!isDestroyed) {
-                        showError(error.message ?: "Invitation unavailable. Open the link again to retry.")
-                        if (songs.isEmpty() && CloudSecrets.read(this).isNotBlank()) loadInitialLibrary()
-                    }
+                    connectionInFlight = false
+                    if (isDestroyed || musicSource != "cloud" || CloudSecrets.read(this).isNotBlank() ||
+                        CloudSecrets.readPendingConnection(this) != pending) return@runOnUiThread
+                    connectionStatus(error.message ?: "Cloud unavailable. Tap Connect to try again.", "error")
+                    if (uiActive) handler.postDelayed(connectionTick, 30_000L)
                 }
             }
         }
@@ -749,6 +755,7 @@ class MainActivity : Activity() {
     private fun connectCloudCredential(value: String) {
         val previous = CloudSecrets.read(this)
         CloudSecrets.save(this, value)
+        handler.removeCallbacks(connectionTick)
         val changed = previous != value || musicSource != "cloud"
         stopCloudDurations()
         resetCloudMetadata()
@@ -794,20 +801,21 @@ class MainActivity : Activity() {
     }
 
     inner class NativeBridge {
-        @JavascriptInterface fun createCloudInvite() {
+        @JavascriptInterface fun connectToCloud() {
+            runOnUiThread { setMusicSource("cloud") }
+        }
+        @JavascriptInterface fun decideCloudGuest(profile: String, approve: Boolean) {
             runOnUiThread {
                 val token = ownerToken()
-                if (token.isBlank()) { showError("Owner connection required."); return@runOnUiThread }
+                if (token.isBlank()) return@runOnUiThread
                 metadataExecutor.execute {
                     try {
-                        val link = CloudGateway.createInvite(token)
-                        runOnUiThread {
-                            if (isDestroyed || ownerToken() != token) return@runOnUiThread
-                            val share = Intent(Intent.ACTION_SEND).setType("text/plain")
-                                .putExtra(Intent.EXTRA_TEXT, "Join WRLD Cloud after installing WRLD: $link")
-                            startActivity(Intent.createChooser(share, "Share WRLD invitation"))
-                        }
-                    } catch (error: Exception) { showError(error.message ?: "Could not create invitation.") }
+                        CloudGateway.decide(token, profile, approve)
+                        runOnUiThread { if (!isDestroyed && ownerToken() == token) refreshGuests() }
+                    } catch (error: Exception) {
+                        showError(error.message ?: "Could not update the request.")
+                        runOnUiThread { if (!isDestroyed && ownerToken() == token) refreshGuests() }
+                    }
                 }
             }
         }
@@ -839,7 +847,14 @@ class MainActivity : Activity() {
         @JavascriptInterface fun setMusicSource(value: String) {
             runOnUiThread {
                 if (value != "device" && value != "cloud") return@runOnUiThread
-                if (musicSource == value) return@runOnUiThread
+                if (musicSource == value) {
+                    if (value == "cloud") {
+                        if (CloudSecrets.read(this).isBlank()) pollCloudConnection(create = true)
+                        else if (songs.isEmpty()) loadCloudLibrary()
+                    }
+                    return@runOnUiThread
+                }
+                handler.removeCallbacks(connectionTick)
                 // A Media3 queue survives library switches. Clear it so a cloud
                 // stream cannot resume from the local library while offline.
                 val serviceQueue = PlaybackService.rollingShuffle
@@ -861,7 +876,12 @@ class MainActivity : Activity() {
                 sendPlayerState()
                 sendCollections()
                 sendHistory()
-                if (value == "cloud") loadCloudLibrary()
+                if (value == "cloud") {
+                    if (CloudSecrets.read(this).isBlank()) {
+                        sendSongs(emptyList())
+                        pollCloudConnection(create = true)
+                    } else loadCloudLibrary()
+                }
                 else if (hasAudioPermission()) {
                     if (localSongs.isNotEmpty()) sendSongs(localSongs, localSongsPayload ?: libraryPayload(localSongs))
                     else loadLibrary()
@@ -871,7 +891,7 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun setCloudToken(value: String) {
             runOnUiThread {
-                try { connectCloudCredential(value.trim()) }
+                try { connectCloudCredential(value.trim()); CloudSecrets.clearPendingConnection(this) }
                 catch (_: Exception) { showError("Could not securely save the owner key.") }
             }
         }
@@ -1211,6 +1231,7 @@ class MainActivity : Activity() {
         updateSortMenuBack(false)
         webReady = false
         handler.removeCallbacks(tick)
+        handler.removeCallbacks(connectionTick)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         executor.shutdownNow()
         metadataExecutor.shutdownNow()

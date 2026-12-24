@@ -60,18 +60,22 @@ object CloudSecrets {
         } catch (_: Exception) { "" }
     }
 
-    // A pending redeem is encrypted and reusable after a network interruption.
-    fun pendingGuest(context: Context, code: String): String {
-        require(code.matches(Regex("[a-f0-9]{64}")))
-        val old = readSlot(context, "pending_invite_cipher", "pending_invite_nonce")
-        if (old.startsWith("$code:")) return old.substringAfter(':')
+    // Each fresh device creates its own random, encrypted guest credential.
+    // It is not authorized until an existing owner approves the request.
+    fun readPendingConnection(context: Context): String =
+        readSlot(context, "pending_connection_cipher", "pending_connection_nonce")
+
+    fun pendingConnection(context: Context): String {
+        val old = readPendingConnection(context)
+        if (old.matches(Regex("guest_[a-f0-9]{64}"))) return old
         val bytes = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
         val credential = "guest_" + bytes.joinToString("") { "%02x".format(it) }
-        write(context, "$code:$credential", "pending_invite_cipher", "pending_invite_nonce")
+        write(context, credential, "pending_connection_cipher", "pending_connection_nonce")
         return credential
     }
-    fun clearPendingGuest(context: Context) {
+
+    fun clearPendingConnection(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .remove("pending_invite_cipher").remove("pending_invite_nonce").apply()
+            .remove("pending_connection_cipher").remove("pending_connection_nonce").apply()
     }
 }

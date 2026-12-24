@@ -70,6 +70,63 @@ assert.equal((await call('GET','/join/invalid',null,'wrong')).status,404);
 console.log('WRLD Cloud: shared lengths, stale revisions, private guest sync, one-time redemption, revocation, and public app-link routes passed.');
 
 
+// One-tap access must never expose a catalog or owner state before owner approval.
+const device='guest_'+'c'.repeat(64),stranger='guest_'+'d'.repeat(64),late='guest_'+'e'.repeat(64);
+const requestDevice=(credential,label='Test Android')=>call('POST','/api/connect',{label},credential);
+const pollDevice=credential=>call('GET','/api/connect',null,credential);
+const decisions=(id,approve,token)=>call('POST','/api/connect/decision',{profile:id,approve},token);
+const listRequests=()=>call('GET','/api/connect/requests');
+assert.equal((await pollDevice(device)).body.status,'not_requested');
+assert.equal((await requestDevice('wrong')).status,400);
+const pending=(await requestDevice(device)).body;
+assert.equal(pending.status,'pending');
+assert.match(pending.deviceCode,/^[A-F0-9]{8}$/);
+assert.equal((await requestDevice(device)).body.deviceCode,pending.deviceCode);
+assert.equal((await pollDevice(device)).body.deviceCode,pending.deviceCode);
+assert.equal((await pollDevice(stranger)).body.status,'not_requested');
+assert.equal((await call('GET','/api/tracks',null,device)).status,401);
+assert.equal((await call('GET','/api/sync',null,device)).status,401);
+assert.equal((await call('GET','/api/connect/requests',null,device)).status,401);
+const request=(await listRequests()).body.pending.find(x=>x.deviceCode===pending.deviceCode);
+assert.equal(request.label,'Test Android');
+assert.equal(request.token_hash,undefined);assert.equal(request.origin_hash,undefined);
+assert.equal((await decisions(request.id,true,device)).status,401);
+assert.equal((await decisions(request.id,true)).body.status,'approved');
+assert.equal((await decisions(request.id,true)).body.status,'approved');
+assert.deepEqual((await pollDevice(device)).body,{status:'approved',role:'guest',profile:request.id});
+assert.equal((await call('GET','/api/tracks',null,device)).status,200);
+assert.equal((await call('GET','/api/tracks',null,device)).body.connectionRequests,false);
+assert.equal((await call('GET','/api/connect/requests',null,device)).status,403);
+assert.equal((await decisions(request.id,true,device)).status,403);
+assert.deepEqual((await call('GET','/api/sync',null,device)).body,{revision:0,data:empty});
+assert.equal((await call('PUT','/api/sync',{revision:0,data:guestData},device)).status,200);
+assert.deepEqual((await call('GET','/api/sync')).body.data,data);
+assert.equal((await listRequests()).body.guests.find(g=>g.id===request.id).label,'Test Android');
+assert.equal((await listRequests()).body.pending.some(g=>g.id===request.id),false);
+const denied=(await requestDevice(stranger)).body;
+const deniedRequest=(await listRequests()).body.pending.find(x=>x.deviceCode===denied.deviceCode);
+assert.equal((await decisions(deniedRequest.id,false)).body.status,'declined');
+assert.equal((await pollDevice(stranger)).body.status,'declined');
+assert.equal((await requestDevice(stranger)).body.status,'declined');
+assert.equal((await decisions(deniedRequest.id,true)).status,409);
+assert.equal((await call('GET','/api/tracks',null,stranger)).status,401);
+const expiring=(await requestDevice(late)).body;
+const expiredRequest=(await listRequests()).body.pending.find(x=>x.deviceCode===expiring.deviceCode);
+sqlite.prepare("UPDATE wrld_access_requests SET expires_at=? WHERE profile_id=?").run(Date.now()-1,expiredRequest.id);
+assert.equal((await pollDevice(late)).body.status,'expired');
+assert.equal((await decisions(expiredRequest.id,true)).status,409);
+assert.equal((await call('GET','/api/tracks',null,late)).status,401);
+assert.equal((await call('POST','/api/invites/revoke',{profile:request.id})).status,200);
+assert.equal((await pollDevice(device)).body.status,'revoked');
+assert.equal((await requestDevice(device)).body.status,'revoked');
+assert.equal((await decisions(request.id,true)).status,409);
+assert.equal((await call('GET','/api/tracks',null,device)).status,401);
+assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM wrld_guest_sync WHERE profile_id=?").get(request.id).n,1);
+for(const letter of ['f','1','2']) assert.equal((await requestDevice('guest_'+letter.repeat(64))).status,200);
+assert.equal((await requestDevice('guest_'+'3'.repeat(64))).status,429);
+assert.equal((await call('GET','/api/tracks')).body.connectionRequests,true);
+console.log('One-tap device requests: pending isolation, approval, private sync, decline, expiry, revocation, replay and request limits passed.');
+
 // Backend ingest integration: generated container headers and zero-filled payloads only.
 const files=new Map();
 function addFixture(key,bytes,version="v1"){
