@@ -41,16 +41,12 @@ class MainActivity : Activity() {
     private var durationIndexRunning = false
     private var durationCycle = 0L
     private val metadataExecutor = Executors.newSingleThreadExecutor()
-    private var uploadGeneration = 0L
-    private var durationUploadRunning = false
-    private var durationUploadBlocked = false
     private var cloudDurationStore = false
     private var cloudInviteSupport = false
-    private val playbackVerified = mutableSetOf<String>()
-    private val rejectedUploads = mutableSetOf<String>()
     private var inviteInFlight = false
     private val executor = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
+    private val cloudMetadataTick = Runnable { refreshCloudMetadata() }
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private var songs: List<Song> = emptyList()
@@ -216,9 +212,7 @@ class MainActivity : Activity() {
         sendPlayerState()
         if (queueOpened) sendQueue()
         refreshPlayerTick()
-        durationUploadBlocked = false
-        uploadCloudDurations()
-        startCloudDurations()
+        scheduleCloudMetadataRefresh(immediate = true)
     }
 
     override fun onPause() {
@@ -478,159 +472,105 @@ class MainActivity : Activity() {
             JSONObject.quote(musicSource) + "," + loading + ");")
     }
 
-    private fun unmeteredNetwork(): Boolean =
-        getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == false
-
-    private fun stopCloudDurationUploads() {
-        uploadGeneration++
-        durationUploadRunning = false
-        durationUploadBlocked = false
+    private fun resetCloudMetadata() {
         cloudDurationStore = false
         cloudInviteSupport = false
-        rejectedUploads.clear()
-        playbackVerified.clear()
     }
 
     private fun stopCloudDurations() {
         durationCycle++
         durationIndexRunning = false
-        if (::cloudDurations.isInitialized) cloudDurations.cancel()
-    }
-
-    private fun sendDurationProgress(message: String) {
-        if (musicSource != "cloud") return
-        sendScript("window.WRLD.receiveDurationProgress(" + JSONObject.quote(message) + ");")
+        handler.removeCallbacks(cloudMetadataTick)
     }
 
     private fun sendSharedDurationProgress() {
         if (musicSource != "cloud") return
         val known = songs.count { it.cloudDurationMs > 0 }
-        val message = if (cloudDurationStore) "$known/${songs.size} song lengths shared in cloud"
-            else "Shared duration storage unavailable"
+        val message = when {
+            !cloudDurationStore -> "Cloud metadata unavailable; reconnect to retry"
+            known == songs.size -> "Cloud metadata ready · ${songs.size} songs"
+            else -> "Cloud is preparing ${songs.size - known} songs · $known/${songs.size} ready"
+        }
         sendScript("window.WRLD.receiveSharedDurationProgress(" + JSONObject.quote(message) + ");")
     }
 
-    private fun uploadCloudDurations() {
-        if (!uiActive || !webReady || musicSource != "cloud" || !cloudDurationStore ||
-            durationUploadRunning || durationUploadBlocked) return
+    // Only fetch the catalog. No per-track stream/header reads, no duration uploads.
+    private fun scheduleCloudMetadataRefresh(immediate: Boolean = false) {
+        handler.removeCallbacks(cloudMetadataTick)
+        if (!uiActive || !webReady || musicSource != "cloud" || songs.isEmpty()) return
+        val pending = songs.any { !CloudDurationPolicy.valid(it.cloudDurationMs) }
+        handler.postDelayed(cloudMetadataTick, if (immediate) 1500L else if (pending) 90_000L else 300_000L)
+    }
+
+    private fun refreshCloudMetadata() {
+        if (!uiActive || !webReady || musicSource != "cloud" || durationIndexRunning) return
         val token = CloudSecrets.read(this)
         if (token.isBlank()) return
-        val batch = songs.asSequence().filter { song ->
-            CloudDurationPolicy.valid(song.durationMs) && song.cloudKey.isNotBlank() &&
-                song.objectVersion.isNotBlank() && song.sizeBytes > 0 && song.id !in rejectedUploads &&
-                (song.cloudDurationQuality == 0 || (song.id in playbackVerified && song.cloudDurationQuality < 2))
-        }.take(20).map { CloudGateway.DurationRecord(it, if (it.id in playbackVerified) 2 else 1) }.toList()
-        if (batch.isEmpty()) return
-        durationUploadRunning = true
-        val generation = uploadGeneration
-        metadataExecutor.execute {
+        val cycle = durationCycle
+        durationIndexRunning = true
+        val local = localSongs
+        executor.execute {
             try {
-                val result = CloudGateway.uploadLengths(token, batch)
+                val catalog = CloudLibrary.fetch(token)
+                val remote = catalog.songs
+                val hydrated = cloudDurations.hydrate(remote, local)
                 runOnUiThread {
-                    if (generation != uploadGeneration || musicSource != "cloud" || CloudSecrets.read(this) != token) return@runOnUiThread
-                    durationUploadRunning = false
-                    val stored = result.stored.associateBy { it.key }
-                    val changed = JSONObject()
-                    val submitted = batch.associateBy { it.song.id }
-                    songs = songs.map { song ->
-                        val record = submitted[song.id]
-                        if (record == null || song.objectVersion != record.song.objectVersion) song
-                        else {
-                            val canonical = stored[song.cloudKey]
-                            if (canonical == null) {
-                                rejectedUploads.add(song.id)
-                                song
-                            } else {
-                                val useLocal = song.id in playbackVerified && canonical.quality < 2
-                                val value = if (useLocal) song.durationMs else canonical.durationMs
-                                if (value != song.durationMs) changed.put(song.id, value)
-                                song.copy(durationMs = value, cloudDurationMs = canonical.durationMs,
-                                    cloudDurationQuality = canonical.quality)
-                            }
-                        }
+                    if (cycle != durationCycle || !uiActive || musicSource != "cloud" || CloudSecrets.read(this) != token)
+                        return@runOnUiThread
+                    durationIndexRunning = false
+                    if (cloudDurationStore != catalog.durationStore || cloudInviteSupport != catalog.invites) {
+                        cloudDurationStore = catalog.durationStore
+                        cloudInviteSupport = catalog.invites
+                        sendCloudConfig()
                     }
-                    if (changed.length() > 0) sendScript("window.WRLD.receiveDurations(" + changed.toString() + ");")
+                    val previous = songs.associateBy { it.id }
+                    val changed = JSONObject()
+                    val next = hydrated.map { song ->
+                        val old = previous[song.id]
+                        val value = if (song.cloudDurationMs > 0L) song.durationMs
+                            else if (old != null && old.objectVersion == song.objectVersion && old.durationMs > 0L) old.durationMs
+                            else song.durationMs
+                        if (old != null && value != old.durationMs && value > 0L) changed.put(song.id, value)
+                        song.copy(durationMs = value)
+                    }
+                    val sameLibrary = next.size == songs.size && next.indices.all {
+                        val before = songs[it]
+                        val after = next[it]
+                        before.id == after.id && before.objectVersion == after.objectVersion &&
+                            before.title == after.title && before.artist == after.artist
+                    }
+                    if (sameLibrary) {
+                        songs = next
+                        if (changed.length() > 0) sendScript("window.WRLD.receiveDurations(" + changed.toString() + ");")
+                    } else {
+                        sendSongs(next)
+                        sendScript("window.WRLD.receiveCloudStatus(" + JSONObject.quote("Connected · ${next.size} songs") + ");")
+                    }
                     sendSharedDurationProgress()
-                    uploadCloudDurations()
+                    scheduleCloudMetadataRefresh()
                 }
             } catch (_: Exception) {
                 runOnUiThread {
-                    if (generation == uploadGeneration) {
-                        durationUploadRunning = false
-                        durationUploadBlocked = true
-                        sendScript("window.WRLD.receiveSharedDurationProgress(" +
-                            JSONObject.quote("Lengths saved locally · cloud upload will retry on reconnect") + ");")
+                    if (cycle == durationCycle && musicSource == "cloud") {
+                        durationIndexRunning = false
+                        scheduleCloudMetadataRefresh()
                     }
                 }
             }
         }
     }
 
-    private fun applyCloudDurations(updates: Map<String, Long>, playback: Boolean = false) {
-        if (musicSource != "cloud" || updates.isEmpty()) return
-        val changed = JSONObject()
-        songs = songs.map { song ->
-            val value = updates[song.id]
-            if (value != null && CloudDurationPolicy.valid(value) && (song.durationMs == 0L ||
-                        playback && kotlin.math.abs(song.durationMs - value) >= 1000)) {
-                changed.put(song.id, value)
-                song.copy(durationMs = value)
-            } else song
-        }
-        if (changed.length() > 0) {
-            sendScript("window.WRLD.receiveDurations(" + changed.toString() + ");")
-        }
-        uploadCloudDurations()
-    }
-
-    private fun startCloudDurations(manual: Boolean = false) {
-        if (!uiActive || !webReady || musicSource != "cloud" || songs.isEmpty() || durationIndexRunning) return
-        if (manual) durationUploadBlocked = false
-        uploadCloudDurations()
-        val missing = songs.count { it.durationMs == 0L }
-        if (missing == 0) {
-            sendDurationProgress("All song lengths available")
-            return
-        }
-        if (!manual && !unmeteredNetwork()) {
-            sendDurationProgress("$missing lengths pending · automatic indexing on Wi-Fi")
-            return
-        }
-        if (!cloudDurations.hasWork(songs, retryFailed = manual)) {
-            sendDurationProgress("$missing lengths unavailable · learned when played")
-            return
-        }
-        val token = CloudSecrets.read(this)
-        if (token.isBlank()) return
-        val version = ++durationCycle
-        durationIndexRunning = true
-        sendDurationProgress("Finding song lengths · $missing remaining")
-        cloudDurations.start(songs, token, allowed = { manual || unmeteredNetwork() },
-            deliver = { updates, checked, total ->
-                runOnUiThread {
-                    if (version == durationCycle && musicSource == "cloud" && uiActive) {
-                        applyCloudDurations(updates)
-                        sendDurationProgress("Finding song lengths · $checked/$total checked · ${songs.count { it.durationMs == 0L }} remaining")
-                    }
-                }
-            },
-            complete = { blocked ->
-                runOnUiThread {
-                    if (version == durationCycle && musicSource == "cloud") {
-                        durationIndexRunning = false
-                        val remaining = songs.count { it.durationMs == 0L }
-                        sendDurationProgress(if (remaining == 0) "All song lengths available"
-                            else if (!manual && !unmeteredNetwork()) "$remaining lengths pending · automatic indexing on Wi-Fi"
-                            else if (blocked) "$remaining lengths pending · check your connection and try again"
-                            else "$remaining lengths not found · learned when played")
-                    }
-                }
-            }, retryFailed = manual)
+    private fun applyPlaybackDuration(song: Song, value: Long) {
+        if (!CloudDurationPolicy.valid(value) || musicSource != "cloud") return
+        if (song.durationMs != 0L && kotlin.math.abs(song.durationMs - value) < 1000L) return
+        cloudDurations.recordPlayback(song, value)
+        songs = songs.map { if (it.id == song.id) it.copy(durationMs = value) else it }
+        sendScript("window.WRLD.receiveDurations(" + JSONObject().put(song.id, value).toString() + ");")
     }
 
     private fun loadCloudLibrary() {
         stopCloudDurations()
-        stopCloudDurationUploads()
+        resetCloudMetadata()
         val version = ++cloudRequestVersion
         val token = CloudSecrets.read(this)
         if (token.isBlank()) {
@@ -642,12 +582,11 @@ class MainActivity : Activity() {
         sendScript("window.WRLD.receiveCloudStatus(" +
             JSONObject.quote("Connecting to WRLD Cloud…") + ");")
         val requestedAddress = cloudAddress
-        val canReadLocal = hasAudioPermission()
+        val local = localSongs
         executor.execute {
             try {
                 val catalog = CloudLibrary.fetch(token)
                 val remote = catalog.songs
-                val local = if (canReadLocal) runCatching { LibraryRepository.scan(applicationContext) }.getOrDefault(emptyList()) else emptyList()
                 val scanned = cloudDurations.hydrate(remote, local)
                 val payload = libraryPayload(scanned)
                 runOnUiThread {
@@ -659,11 +598,10 @@ class MainActivity : Activity() {
                     sendSongs(scanned, payload)
                     sendCloudConfig()
                     sendSharedDurationProgress()
-                    uploadCloudDurations()
                     refreshCloudCollections()
                     sendScript("window.WRLD.receiveCloudStatus(" +
                         JSONObject.quote("Connected · ${scanned.size} songs") + ");")
-                    startCloudDurations()
+                    scheduleCloudMetadataRefresh()
                 }
             } catch (error: Exception) {
                 runOnUiThread {
@@ -711,19 +649,7 @@ class MainActivity : Activity() {
         if (musicSource == "cloud" && CloudDurationPolicy.valid(duration)) {
             val id = player?.currentMediaItem?.mediaId
             val track = songs.firstOrNull { it.id == id && it.id.startsWith("r2_") }
-            if (track != null) {
-                val newlyVerified = playbackVerified.add(track.id)
-                if (track.durationMs == 0L || kotlin.math.abs(track.durationMs - duration) >= 1000) {
-                cloudDurations.recordPlayback(track, duration)
-                applyCloudDurations(mapOf(track.id to duration), playback = true)
-                if (!durationIndexRunning) {
-                    val remaining = songs.count { it.durationMs == 0L }
-                    sendDurationProgress(if (remaining == 0) "All song lengths available"
-                        else "$remaining lengths pending")
-                }
-                }
-                if (newlyVerified) uploadCloudDurations()
-            }
+            if (track != null) applyPlaybackDuration(track, duration)
         }
         val result = JSONObject()
             .put("id", player?.currentMediaItem?.mediaId ?: "")
@@ -825,7 +751,7 @@ class MainActivity : Activity() {
         CloudSecrets.save(this, value)
         val changed = previous != value || musicSource != "cloud"
         stopCloudDurations()
-        stopCloudDurationUploads()
+        resetCloudMetadata()
         if (changed) {
             ++cloudRequestVersion
             val serviceQueue = PlaybackService.rollingShuffle
@@ -898,10 +824,6 @@ class MainActivity : Activity() {
                 }
             }
         }
-        @JavascriptInterface fun indexCloudDurations() {
-            runOnUiThread { startCloudDurations(manual = true) }
-        }
-
         @JavascriptInterface fun setSortMenuVisible(visible: Boolean) {
             runOnUiThread { if (!isDestroyed) updateSortMenuBack(visible) }
         }
@@ -927,7 +849,7 @@ class MainActivity : Activity() {
                 }
                 ++cloudRequestVersion
                 stopCloudDurations()
-                stopCloudDurationUploads()
+                resetCloudMetadata()
                 songs = emptyList()
                 musicSource = value
                 if (value == "cloud") cloudCollectionsReady = false
@@ -1292,8 +1214,8 @@ class MainActivity : Activity() {
         controllerFuture?.let { MediaController.releaseFuture(it) }
         executor.shutdownNow()
         metadataExecutor.shutdownNow()
-        stopCloudDurationUploads()
-        cloudDurations.close()
+        stopCloudDurations()
+        resetCloudMetadata()
         web.removeJavascriptInterface("WRLDNative")
         web.destroy()
         super.onDestroy()

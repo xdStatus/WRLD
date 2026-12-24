@@ -176,7 +176,7 @@ async function catalog(env,identity){
   for(const item of page.objects){
    const ext=item.key.split(".").pop().toLowerCase();if(!AUDIO_TYPES[ext])continue;
    const revision=version(item),saved=cache.get(item.key);
-   const track={id:item.key,title:item.key.split("/").pop().replace(/\.[^.]+$/,""),artist:"Juice WRLD",size:item.size,modified:item.uploaded,revision,streamPath:"/api/stream/"+encodeURIComponent(item.key)};
+   const track={id:item.key,title:item.key.split("/").pop().replace(/\.[^.]+$/,""),artist:"Juice WRLD",size:item.size,modified:item.uploaded,revision,fileName:item.key.split("/").pop(),format:ext,streamPath:"/api/stream/"+encodeURIComponent(item.key)};
    if(saved&&saved.object_version===revision&&saved.size_bytes===item.size&&validDuration(saved.duration_ms)&&validQuality(saved.quality)){
     track.durationMs=saved.duration_ms;track.durationQuality=saved.quality;
    }
@@ -184,10 +184,255 @@ async function catalog(env,identity){
   }
   cursor=page.truncated?page.cursor:undefined;
  }while(cursor&&songs.length<10000);
- return json({count:songs.length,tracks:songs,durationStore,accessRole:identity.owner?"owner":"guest",inviteSupport:durationStore&&identity.owner});
+ return json({count:songs.length,tracks:songs,durationStore,automaticMetadata:true,accessRole:identity.owner?"owner":"guest",inviteSupport:durationStore&&identity.owner});
 }
+
+// Background ingestion: bounded container/header reads only, always from the private R2 binding.
+// No device, external service, audio decoding, or additional upload is needed.
+const MEDIA_PAGE = 75, MEDIA_STEPS = 3, SCAN_BYTES = 262144;
+const mediaSchema = new WeakSet();
+async function ensureMedia(db) {
+  if (mediaSchema.has(db)) return;
+  await ensure(db);
+  await db.batch([
+    db.prepare("CREATE TABLE IF NOT EXISTS wrld_media_index (track_key TEXT PRIMARY KEY, object_version TEXT NOT NULL, size_bytes INTEGER NOT NULL, status TEXT NOT NULL, retry_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, payload TEXT NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS wrld_media_cursor (id INTEGER PRIMARY KEY, last_key TEXT NOT NULL)")
+  ]);
+  mediaSchema.add(db);
+}
+const sameObject=(row,o)=>row&&row.object_version===version(o)&&row.size_bytes===o.size;
+const extOf=key=>key.split(".").pop().toLowerCase();
+const number=(b,i,n,little=false)=>{let v=0;for(let k=0;k<n;k++)v=v*256+b[i+(little?n-1-k:k)];return v};
+const tag=(b,i,s)=>i>=0&&i+s.length<=b.length&&s.split("").every((c,j)=>b[i+j]===c.charCodeAt(0));
+const ms=(samples,rate)=>{const d=Math.round(samples*1000/rate);return validDuration(d)?d:0};
+const good=(durationMs,extra={})=>durationMs?{durationMs, ...extra}:null;
+async function mediaRead(bucket,o,at,count) {
+  if(!Number.isSafeInteger(at)||at<0||at>=o.size||count<1)return new Uint8Array();
+  const length=Math.min(count,o.size-at);
+  const data=await bucket.get(o.key,{range:{offset:at,length}});
+  if(!data||!data.body||version(data)!==version(o)||data.size!==o.size)throw Error("Object changed during indexing");
+  const bytes=new Uint8Array(await data.arrayBuffer());
+  if(bytes.length!==length)throw Error("Incomplete metadata range");
+  return bytes;
+}
+function reader(bucket,o) {
+  let calls=0,bytes=0;const saved=[];
+  return async(at,n)=>{
+    if(at<0||at>=o.size||n<1)return new Uint8Array();
+    n=Math.min(n,o.size-at);
+    const hit=saved.find(x=>x.at<=at&&at+n<=x.at+x.bytes.length);
+    if(hit)return hit.bytes.subarray(at-hit.at,at-hit.at+n);
+    const length=Math.min(o.size-at,Math.max(n,4096));
+    if(++calls>16||(bytes+=length)>262144) return new Uint8Array();
+    const value=await mediaRead(bucket,o,at,length);saved.push({at,bytes:value});
+    return value.subarray(0,n);
+  };
+}
+const rate1=[0,32,40,48,56,64,80,96,112,128,160,192,224,256,320,0];
+const rate2=[0,8,16,24,32,40,48,56,64,80,96,112,128,144,160,0];
+const aacRates=[96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350];
+function mp3Frame(b,i){
+  if(i+4>b.length||b[i]!==255||(b[i+1]&224)!==224)return null;
+  const v=(b[i+1]>>3)&3,layer=(b[i+1]>>1)&3,index=b[i+2]>>4,f=(b[i+2]>>2)&3;
+  if(v===1||layer!==1||!index||index===15||f===3)return null;
+  const rate=[44100,48000,32000][f]/(v===3?1:v===2?2:4),bitrate=(v===3?rate1:rate2)[index],channels=(b[i+3]>>6)===3?1:2;
+  return {rate,v,channels,samples:v===3?1152:576,length:Math.floor((v===3?144000:72000)*bitrate/rate)+((b[i+2]>>1)&1),side:v===3?(channels===1?17:32):(channels===1?9:17),crc:(b[i+1]&1)?0:2};
+}
+function aacFrame(b,i){
+  if(i+7>b.length||b[i]!==255||(b[i+1]&246)!==240)return null;
+  const rate=aacRates[(b[i+2]>>2)&15],length=((b[i+3]&3)<<11)|(b[i+4]<<3)|(b[i+5]>>5);
+  if(!rate||length<(b[i+1]&1?7:9))return null;
+  return {rate,v:0,channels:((b[i+2]&1)<<2)|(b[i+3]>>6),length,samples:1024*((b[i+6]&3)+1)};
+}
+const sameFrame=(a,b)=>a&&b&&a.rate===b.rate&&a.v===b.v;
+function firstFrame(b,parse){
+  for(let i=0;i+7<b.length;i++){
+    if(b[i]!==255)continue;
+    const a=parse(b,i);if(!a)continue;
+    const c=parse(b,i+a.length);
+    if(sameFrame(a,c)&&sameFrame(a,parse(b,i+a.length+c.length)))return {at:i,frame:a};
+  }
+  return null;
+}
+async function inspectMedia(bucket,o){
+  const read=reader(bucket,o),ext=extOf(o.key);
+  let start=0;
+  for(let i=0;i<3;i++){
+    const h=await read(start,10);if(h.length<10||!tag(h,0,"ID3")||h.slice(6,10).some(x=>x>127))break;
+    start+=10+h[6]*2097152+h[7]*16384+h[8]*128+h[9]+(h[3]===4&&(h[5]&16)?10:0);
+  }
+  if(start>=o.size)return null;
+  const head=await read(start,16384);
+  if(tag(head,0,"fLaC")&&head.length>=42&&(head[4]&127)===0&&number(head,5,3)===34){
+    const rate=number(head,18,3)>>4,samples=(head[21]&15)*4294967296+number(head,22,4);
+    return good(ms(samples,rate),{format:"flac",sampleRate:rate,channels:((head[20]>>1)&7)+1});
+  }
+  if(tag(head,0,"OggS")&&head.length>=28){
+    const serial=number(head,14,4,true),packet=27+head[26],opus=tag(head,packet,"OpusHead"),vorbis=tag(head,packet,"\u0001vorbis");
+    const rate=opus&&packet+19<=head.length?48000:vorbis&&packet+16<=head.length?number(head,packet+12,4,true):0;
+    if(!rate)return null;
+    const pre=opus?number(head,packet+10,2,true):0,tailAt=Math.max(start,o.size-65536),tail=await read(tailAt,o.size-tailAt);
+    let eos=-1,lastSerial=-1;
+    for(let i=tail.indexOf(79);i>=0&&i+27<=tail.length;i=tail.indexOf(79,i+1)){
+      if(!tag(tail,i,"OggS")||tail[i+4]!==0)continue;
+      const count=tail[i+26];if(i+27+count>tail.length)continue;
+      let payload=0;for(let j=0;j<count;j++)payload+=tail[i+27+j];
+      if(i+27+count+payload>tail.length)continue;
+      if(tail[i+5]&4){lastSerial=number(tail,i+14,4,true);eos=number(tail,i+6,8,true)}
+    }
+    return lastSerial===serial&&eos>=pre&&Number.isSafeInteger(eos)?good(ms(eos-pre,rate),{format:opus?"opus":"vorbis",sampleRate:rate,channels:opus?head[packet+9]:head[packet+11]}):null;
+  }
+  if(tag(head,0,"RIFF")&&tag(head,8,"WAVE")){
+    let at=start+12,byteRate=0,dataBytes=0,rate=0,channels=0;
+    for(let i=0;i<48;i++){
+      const h=await read(at,8);if(h.length!==8)break;
+      const len=number(h,4,4,true),p=at+8;if(len>o.size-p)break;
+      if(tag(h,0,"fmt ")&&len>=16){const fmt=await read(p,16);if(fmt.length!==16||![1,3].includes(number(fmt,0,2,true)))return null;channels=number(fmt,2,2,true);rate=number(fmt,4,4,true);byteRate=number(fmt,8,4,true)}
+      else if(tag(h,0,"data"))dataBytes=len;
+      if(byteRate&&dataBytes)return good(ms(dataBytes,byteRate),{format:"wav",sampleRate:rate,channels});
+      at=p+len+(len&1);
+    }
+    return null;
+  }
+  if(tag(head,4,"ftyp")||["m4a","mp4"].includes(ext)){
+    async function box(at,limit){
+      const h=await read(at,16);if(h.length<8)return null;
+      let size=number(h,0,4),header=8;
+      if(size===1){if(h.length<16)return null;size=number(h,8,8);header=16}
+      else if(size===0)size=limit-at;
+      if(!Number.isSafeInteger(size)||size<header||size>limit-at)return null;
+      return {name:String.fromCharCode(...h.slice(4,8)),payload:at+header,end:at+size};
+    }
+    let at=start;
+    for(let i=0;i<48&&at<o.size;i++){
+      const b=await box(at,o.size);if(!b)return null;
+      if(b.name==="moov"){
+        let child=b.payload;
+        for(let j=0;j<48&&child<b.end;j++){
+          const c=await box(child,b.end);if(!c)return null;
+          if(c.name==="mvhd"){
+            const x=await read(c.payload,Math.min(32,c.end-c.payload));
+            const d=x[0]===0&&x.length>=20?ms(number(x,16,4),number(x,12,4)):x[0]===1&&x.length>=32?ms(number(x,24,8),number(x,20,4)):0;
+            return good(d,{format:ext});
+          }child=c.end;
+        }
+        return null;
+      }at=b.end;
+    }
+    return null;
+  }
+  const parse=ext==="aac"?aacFrame:mp3Frame;
+  if(!["mp3","aac"].includes(ext)&&head[0]!==255)return null;
+  const found=firstFrame(head,parse);if(!found)return null;
+  const {frame,at}=found,format=ext==="aac"?"aac":"mp3";
+  const extra={format,sampleRate:frame.rate,channels:frame.channels};
+  if(format==="mp3"){
+    const x=at+4+frame.crc+frame.side,v=at+36;
+    if(x+12<=head.length&&(tag(head,x,"Xing")||tag(head,x,"Info"))&&(number(head,x+4,4)&1)){
+      const result=good(ms(number(head,x+8,4)*frame.samples,frame.rate),extra);if(result)return result;
+    }
+    if(v+18<=head.length&&tag(head,v,"VBRI")){
+      const result=good(ms(number(head,v+14,4)*frame.samples,frame.rate),extra);if(result)return result;
+    }
+  }
+  // Headerless MP3 and ADTS AAC: count frames in small, resumable byte windows.
+  // This is exact even for variable-bitrate files; no bitrate/size guessing.
+  let end=o.size;
+  const tail=await read(Math.max(start,end-256),Math.min(256,end-start));
+  if(tail.length>=128&&tag(tail,tail.length-128,"TAG"))end-=128;
+  if(end>=32){const footer=await read(end-32,32);if(tag(footer,0,"APETAGEX")){const size=number(footer,12,4,true);if(size>=32&&size<=end-start)end-=size}}
+  if(end<=start+at)return null;
+  return {...extra,scan:true,offset:start+at,end,samples:0,v:frame.v};
+}
+async function continueFrames(bucket,o,state){
+  if(!state.scan||!Number.isSafeInteger(state.offset)||!Number.isSafeInteger(state.end)||state.offset<0||state.end>o.size||state.offset>=state.end)return null;
+  const parse=state.format==="aac"?aacFrame:mp3Frame,chunk=await mediaRead(bucket,o,state.offset,Math.min(SCAN_BYTES+7,state.end-state.offset));
+  let pos=0,samples=state.samples;
+  // Leave enough bytes for the next frame header; resume from its exact position.
+  const limit=Math.min(SCAN_BYTES,chunk.length);
+  while(pos<limit&&state.offset+pos<state.end){
+    const frame=parse(chunk,pos);
+    if(!frame){if(chunk.length-pos<7&&state.offset+chunk.length<state.end)break;return null}
+    if(frame.rate!==state.sampleRate||frame.v!==state.v||state.offset+pos+frame.length>state.end)return null;
+    pos+=frame.length;samples+=frame.samples;
+    if(!Number.isSafeInteger(samples)||samples*1000/state.sampleRate>=maxDuration)return null;
+  }
+  if(!pos)return null;
+  const offset=state.offset+pos;
+  return offset===state.end?good(ms(samples,state.sampleRate),{format:state.format,sampleRate:state.sampleRate,channels:state.channels}):{...state,offset,samples};
+}
+async function mediaJob(db,key){return db.prepare("SELECT track_key,object_version,size_bytes,status,retry_at,updated_at,payload FROM wrld_media_index WHERE track_key=?").bind(key).first()}
+async function knownLength(db,key){return db.prepare("SELECT track_key,object_version,size_bytes,duration_ms,quality FROM wrld_durations WHERE track_key=?").bind(key).first()}
+async function indexMedia(env,o,saved,job){
+  if(!o||!AUDIO_TYPES[extOf(o.key)]||!o.size)return false;
+  const db=env.SYNC_DB;
+  if(saved===undefined)saved=await knownLength(db,o.key);
+  if(sameObject(saved,o)&&validDuration(saved.duration_ms))return false;
+  if(job===undefined)job=await mediaJob(db,o.key);
+  if(sameObject(job,o)&&job.status==="unsupported"&&job.retry_at>Date.now())return false;
+  const state=sameObject(job,o)&&job.status==="scanning"?JSON.parse(job.payload):null;
+  const result=state?await continueFrames(env.MUSIC_BUCKET,o,state):await inspectMedia(env.MUSIC_BUCKET,o);
+  const current=await env.MUSIC_BUCKET.head(o.key);
+  if(!current||version(current)!==version(o)||current.size!==o.size)return false;
+  const now=Date.now(),status=result?.scan?"scanning":validDuration(result?.durationMs)?"ready":"unsupported";
+  const meta=result||{format:extOf(o.key)};
+  const record=db.prepare("INSERT INTO wrld_media_index (track_key,object_version,size_bytes,status,retry_at,updated_at,payload) VALUES (?,?,?,?,?,?,?) ON CONFLICT(track_key) DO UPDATE SET object_version=excluded.object_version,size_bytes=excluded.size_bytes,status=excluded.status,retry_at=excluded.retry_at,updated_at=excluded.updated_at,payload=excluded.payload").bind(o.key,version(o),o.size,status,status==="unsupported"?now+7*86400000:0,now,JSON.stringify(meta));
+  if(status==="ready"){
+    await db.batch([record,db.prepare("INSERT INTO wrld_durations (track_key,object_version,size_bytes,duration_ms,quality) VALUES (?,?,?,?,2) ON CONFLICT(track_key) DO UPDATE SET object_version=excluded.object_version,size_bytes=excluded.size_bytes,duration_ms=excluded.duration_ms,quality=excluded.quality WHERE wrld_durations.object_version!=excluded.object_version OR wrld_durations.size_bytes!=excluded.size_bytes OR wrld_durations.quality<2").bind(o.key,version(o),o.size,result.durationMs)]);
+  } else await record.run();
+  return true;
+}
+async function runMediaIndex(env){
+  if(!env.SYNC_DB||!env.MUSIC_BUCKET)return;
+  const db=env.SYNC_DB;await ensureMedia(db);
+  // Resume one incomplete frame scan fairly before discovering new versions.
+  const pending=await db.prepare("SELECT track_key,object_version,size_bytes,status,retry_at,updated_at,payload FROM wrld_media_index WHERE status='scanning' ORDER BY updated_at LIMIT 1").first();
+  if(pending){
+    try{const o=await env.MUSIC_BUCKET.head(pending.track_key);if(o&&sameObject(pending,o)){const changed=await indexMedia(env,o,undefined,pending);if(!changed)await db.prepare("UPDATE wrld_media_index SET status='superseded' WHERE track_key=? AND object_version=? AND status='scanning'").bind(pending.track_key,pending.object_version).run()}
+      else await db.prepare("UPDATE wrld_media_index SET status='superseded' WHERE track_key=? AND object_version=? AND status='scanning'").bind(pending.track_key,pending.object_version).run();
+    }catch(e){console.warn("WRLD media continuation will retry");await db.prepare("UPDATE wrld_media_index SET updated_at=? WHERE track_key=? AND object_version=?").bind(Date.now(),pending.track_key,pending.object_version).run()}
+  }
+  const cursor=(await db.prepare("SELECT last_key FROM wrld_media_cursor WHERE id=1").first())?.last_key||"";
+  const page=await env.MUSIC_BUCKET.list({limit:MEDIA_PAGE,...(cursor?{startAfter:cursor}:{})});
+  if(!page.objects.length){await db.prepare("INSERT INTO wrld_media_cursor (id,last_key) VALUES (1,'') ON CONFLICT(id) DO UPDATE SET last_key=''").run();return}
+  const objects=page.objects,keys=objects.map(x=>x.key),slots=keys.map(()=>"?").join(",");
+  const rows=await db.batch([
+    db.prepare("SELECT track_key,object_version,size_bytes,duration_ms,quality FROM wrld_durations WHERE track_key IN ("+slots+")").bind(...keys),
+    db.prepare("SELECT track_key,object_version,size_bytes,status,retry_at,updated_at,payload FROM wrld_media_index WHERE track_key IN ("+slots+")").bind(...keys)
+  ]);
+  const lengths=new Map(rows[0].results.map(x=>[x.track_key,x])),jobs=new Map(rows[1].results.map(x=>[x.track_key,x]));
+  let cursorNext=cursor,processed=0;
+  for(const o of objects){
+    const stored=lengths.get(o.key),job=jobs.get(o.key);
+    if(AUDIO_TYPES[extOf(o.key)]&&o.size&&!(sameObject(stored,o)&&validDuration(stored.duration_ms))&&!(sameObject(job,o)&&(job.status==="scanning"||(job.status==="unsupported"&&job.retry_at>Date.now())))){
+      if(processed>=MEDIA_STEPS)break;
+      processed++;
+      try{await indexMedia(env,o,stored||null,job||null)}catch{console.warn("WRLD media discovery will retry")}
+    }
+    cursorNext=o.key;
+  }
+  if(cursorNext===objects[objects.length-1].key&&!page.truncated)cursorNext="";
+  await db.prepare("INSERT INTO wrld_media_cursor (id,last_key) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET last_key=excluded.last_key").bind(cursorNext).run();
+}
+async function consumeMediaEvents(batch,env){
+  await ensureMedia(env.SYNC_DB);
+  for(const message of batch.messages){
+    try{
+      const key=message.body?.object?.key;
+      // Only read the current object in our own bound private bucket. Ignore removal events.
+      if(typeof key==="string"&&key.length<=2048&&AUDIO_TYPES[extOf(key)]){
+        const obj=await env.MUSIC_BUCKET.head(key);
+        if(obj)await indexMedia(env,obj);
+      }
+      message.ack();
+    }catch{message.retry()}
+  }
+}
+
 const publicHeaders={"Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"};
 export default {
+ async scheduled(_controller,env,ctx){ctx.waitUntil(runMediaIndex(env))},
+ async queue(batch,env){await consumeMediaEvents(batch,env)},
  async fetch(request,env){
   if(!env.WRLD_ACCESS_TOKEN||!env.MUSIC_BUCKET)return error("Cloud is not configured",503);
   const url=new URL(request.url),method=request.method;

@@ -7,14 +7,11 @@ import javax.net.ssl.HttpsURLConnection
 
 /** Metadata and invitation transport. Credentials never enter the WebView or APK source. */
 internal object CloudGateway {
-    data class DurationRecord(val song: Song, val quality: Int)
-    data class StoredDuration(val key: String, val durationMs: Long, val quality: Int)
-    data class Upload(val stored: List<StoredDuration>, val rejected: Set<String>)
     private val codePattern = Regex("[a-f0-9]{64}")
     private val guestPattern = Regex("guest_[a-f0-9]{64}")
     private val profilePattern = Regex("[a-f0-9]{32}")
     private fun request(endpoint: String, method: String, token: String?, body: JSONObject? = null): JSONObject {
-        require(endpoint in setOf("/api/invites", "/api/invites/revoke", "/api/invite/redeem", "/api/durations"))
+        require(endpoint in setOf("/api/invites", "/api/invites/revoke", "/api/invite/redeem"))
         val connection = URL(CloudLibrary.BASE_URL + endpoint).openConnection() as HttpsURLConnection
         connection.connectTimeout = 7000
         connection.readTimeout = 12000
@@ -68,25 +65,5 @@ internal object CloudGateway {
     fun revoke(token: String, profile: String) {
         require(profilePattern.matches(profile))
         request("/api/invites/revoke", "POST", token, JSONObject().put("profile", profile))
-    }
-    fun uploadLengths(token: String, records: List<DurationRecord>): Upload {
-        require(records.size in 1..20)
-        val rows = JSONArray()
-        for ((song, quality) in records) rows.put(JSONObject()
-            .put("key", song.cloudKey).put("revision", song.objectVersion)
-            .put("size", song.sizeBytes).put("durationMs", song.durationMs).put("quality", quality))
-        val response = request("/api/durations", "POST", token, JSONObject().put("items", rows))
-        val allowed = records.map { it.song.cloudKey }.toSet()
-        val stored = response.optJSONArray("stored") ?: JSONArray()
-        val verified = (0 until stored.length()).mapNotNull {
-            val row = stored.optJSONObject(it) ?: return@mapNotNull null
-            val key = row.optString("key")
-            val duration = row.optLong("durationMs")
-            val quality = row.optInt("quality")
-            if (key !in allowed || !CloudDurationPolicy.valid(duration) || quality !in 1..2) null
-            else StoredDuration(key, duration, quality)
-        }
-        val rejected = response.optJSONArray("rejected") ?: JSONArray()
-        return Upload(verified, (0 until rejected.length()).map { rejected.optString(it) }.filter { it in allowed }.toSet())
     }
 }

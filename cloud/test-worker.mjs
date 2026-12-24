@@ -9,7 +9,7 @@ const db={prepare(sql){let args=[];const statement=()=>sqlite.prepare(sql);retur
   async first(){return statement().get(...args)||null},
   async all(){return {results:statement().all(...args)}},
   async run(){return this._run()},
-  _run(){return {meta:{changes:Number(statement().run(...args).changes)}}}
+  _run(){return /^SELECT\b/i.test(sql)?{results:statement().all(...args)}:{meta:{changes:Number(statement().run(...args).changes)}}}
 }},async batch(stmts){sqlite.exec('BEGIN');try{const rows=stmts.map(s=>s._run());sqlite.exec('COMMIT');return rows}catch(e){sqlite.exec('ROLLBACK');throw e}}};
 const track={key:'demo.mp3',size:12345,version:'v1',uploaded:new Date('2026-01-01T00:00:00Z')};
 const env={WRLD_ACCESS_TOKEN:'test-secret',MUSIC_BUCKET:{async list(){return {objects:[track],truncated:false}},async head(key){return key===track.key?track:null}},SYNC_DB:db};
@@ -68,3 +68,55 @@ assert.equal(landing.status,200);assert.match(await landing.text(),/wrld:\/\/joi
 assert.equal((await call('GET','/.well-known/assetlinks.json',null,'wrong')).status,200);
 assert.equal((await call('GET','/join/invalid',null,'wrong')).status,404);
 console.log('WRLD Cloud: shared lengths, stale revisions, private guest sync, one-time redemption, revocation, and public app-link routes passed.');
+
+
+// Backend ingest integration: generated container headers and zero-filled payloads only.
+const files=new Map();
+function addFixture(key,bytes,version="v1"){
+ const item={key,size:bytes.length,version,uploaded:new Date("2026-02-01T00:00:00Z"),bytes};
+ files.set(key,item);return item;
+}
+function testWav(){
+ // PCM-format bytes are a zero-filled synthetic fixture, never played or returned to the user.
+ const b=new Uint8Array(44+16000*2),dv=new DataView(b.buffer);
+ for(const [at,s] of [[0,"RIFF"],[8,"WAVE"],[12,"fmt "],[36,"data"]])b.set(new TextEncoder().encode(s),at);
+ for(const [at,v] of [[4,b.length-8],[16,16],[24,8000],[28,16000],[40,32000]])dv.setUint32(at,v,true);
+ for(const [at,v] of [[20,1],[22,1],[32,2],[34,16]])dv.setUint16(at,v,true);
+ return b;
+}
+function testMp3(){
+ const frames=1000,b=new Uint8Array(frames*417);
+ for(let n=0;n<frames;n++)b.set([255,251,144,0],n*417);
+ return b;
+}
+const wav=addFixture("upload.wav",testWav());
+const mp3=addFixture("headerless.mp3",testMp3());
+let reads=0;
+env.MUSIC_BUCKET={
+ async list({limit=1000,startAfter=""}={}){const all=[track,...files.values()].filter(x=>x.key>startAfter).sort((a,b)=>a.key.localeCompare(b.key));return {objects:all.slice(0,limit),truncated:all.length>limit}},
+ async head(key){return key===track.key?track:files.get(key)||null},
+ async get(key,{range}){reads++;const item=files.get(key);if(!item)throw Error("unexpected fixture media read");
+   const bytes=item.bytes.slice(range.offset,range.offset+range.length);
+   return {...item,body:true,async arrayBuffer(){return bytes.buffer}};
+ }
+};
+async function event(key){let ack=false,retry=false;await worker.queue({messages:[{body:{action:"PutObject",object:{key}},ack(){ack=true},retry(){retry=true}}]},env);assert.equal(ack,true);assert.equal(retry,false)}
+async function cron(){let promise;await worker.scheduled({},env,{waitUntil(p){promise=p}});await promise}
+await event(wav.key);
+let tracks=(await call("GET","/api/tracks")).body.tracks;
+assert.equal(tracks.find(t=>t.id===wav.key).durationMs,2000);
+assert.equal(tracks.find(t=>t.id===wav.key).format,"wav");
+const before=reads;await event(wav.key);assert.equal(reads,before,"Do not read audio a second time for a known object");
+await cron(); // Discovers the pre-existing headerless MP3 without a new upload event.
+assert.equal(sqlite.prepare("SELECT status FROM wrld_media_index WHERE track_key=?").get(mp3.key).status,"scanning");
+await cron();await cron();await cron();
+tracks=(await call("GET","/api/tracks")).body.tracks;
+assert.equal(tracks.find(t=>t.id===mp3.key).durationMs,Math.round(1000*1152*1000/44100));
+assert.equal(sqlite.prepare("SELECT status FROM wrld_media_index WHERE track_key=?").get(mp3.key).status,"ready");
+const newer=addFixture(wav.key,testWav(),"v2");
+assert.equal((await call("GET","/api/tracks")).body.tracks.find(t=>t.id===wav.key).durationMs,undefined);
+await event(newer.key);
+assert.equal((await call("GET","/api/tracks")).body.tracks.find(t=>t.id===wav.key).durationMs,2000);
+assert.deepEqual((await call("GET","/api/sync")).body.data,data);
+assert.equal((await call("GET","/api/tracks",null,"wrong")).status,401);
+console.log("Backend upload events, old-library backfill, exact resumable frame counting, revision invalidation and no repeat media reads passed.");

@@ -401,7 +401,7 @@ input[type=range]{accent-color:#eee;cursor:pointer}
 "use strict";
 const el=function(id){return document.getElementById(id)};
 const call=function(method){try{if(!window.WRLDNative)return;var args=Array.prototype.slice.call(arguments,1);return window.WRLDNative[method].apply(window.WRLDNative,args)}catch(error){notice("Android connection unavailable");}};
-const app={songs:[],map:new Map(),liked:new Set(),playlists:[],history:[],cloud:{source:"device",url:"https://wrld-cloud.zaavangonzaless.workers.dev",configured:false,role:"",inviteSupport:false,editKey:false,status:"Open a WRLD invitation to connect."},settings:{fadeIn:false,fadeOut:false,gapless:true,fadeDurationMs:2000},view:"all",playlistId:"",query:"",sort:"title",sortReversed:false,visible:[],displayed:0,player:{id:"",playing:false,position:0,duration:0,volume:0.1,repeat:"off"},menuSong:"",permission:false,libraryLoading:true,durationProgress:"",sharedDurationProgress:"",version:"2.0.20",listeningMs:0,updates:{state:"idle",latest:"",message:"Not checked yet."}};
+const app={songs:[],map:new Map(),liked:new Set(),playlists:[],history:[],cloud:{source:"device",url:"https://wrld-cloud.zaavangonzaless.workers.dev",configured:false,role:"",inviteSupport:false,editKey:false,status:"Open a WRLD invitation to connect."},settings:{fadeIn:false,fadeOut:false,gapless:true,fadeDurationMs:2000},view:"all",playlistId:"",query:"",sort:"title",sortReversed:false,visible:[],displayed:0,player:{id:"",playing:false,position:0,duration:0,volume:0.1,repeat:"off"},menuSong:"",permission:false,libraryLoading:true,durationProgress:"",sharedDurationProgress:"",version:"2.0.21",listeningMs:0,updates:{state:"idle",latest:"",message:"Not checked yet."}};
 const luck={enabled:false,multiplier:3};
 function clampLuck(value){
  var n=Number(value);
@@ -1128,8 +1128,7 @@ function renderSettings(){
    (app.cloud.role!=="guest"&&app.cloud.editKey?'<div class="cloud-input-row"><input id="cloudAccessKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Owner access key"><button type="button" data-save-cloud="1">Connect</button></div>':'')+
    (app.cloud.role!=="guest"?'<button type="button" class="settings-action" data-owner-setup="1"><span>'+(app.cloud.editKey?'Cancel owner setup':app.cloud.configured?'Change owner connection':'Owner setup')+'</span><span aria-hidden="true">›</span></button>':'')+
    (app.cloud.configured&&app.cloud.role==="owner"&&app.cloud.source==="cloud"&&app.cloud.inviteSupport?'<button type="button" class="settings-action" data-invite-friend="1"><span>Invite a friend<small>Share a one-time link · expires in 48 hours</small></span><span aria-hidden="true">↗</span></button><button type="button" class="settings-action" data-manage-guests="1"><span>Manage guest access</span><span aria-hidden="true">›</span></button>':'')+
-   (app.cloud.source==="cloud"&&app.cloud.configured?'<div class="cloud-help" id="sharedDurationProgress">'+esc(app.sharedDurationProgress||"Checking shared song lengths…")+'</div>':'')+
-   (app.cloud.source==="cloud"?'<button type="button" class="settings-action" data-index-durations="1"><span>Find song lengths now<small id="durationProgress">'+esc(app.durationProgress||"Automatically finds lengths on Wi-Fi.")+'</small><small>Tap to index now; may use mobile data.</small></span><span aria-hidden="true">↻</span></button>':'')+
+   (app.cloud.source==="cloud"&&app.cloud.configured?'<div class="cloud-help" id="sharedDurationProgress">'+esc(app.sharedDurationProgress||"Preparing cloud catalog…")+'</div>':'')+
   '</div>'+
 
   '<div class="settings-heading">Updates</div>'+
@@ -1301,12 +1300,11 @@ function openTrackMenu(id){
 }
 function createDialog(){showSheet("New playlist",'<p>Name your collection.</p><input id="newPlaylistName" maxlength="70" placeholder="Playlist name" autocomplete="off"><button class="sheet-primary" id="confirmPlaylist">Create playlist</button>');setTimeout(function(){el("newPlaylistName")&&el("newPlaylistName").focus()},100)}
 el("list").addEventListener("click",function(event){
- var b=event.target.closest("[data-like],[data-menu],[data-create],[data-open],[data-delete],[data-back],[data-song],[data-check-updates],[data-download-update],[data-music-source],[data-save-cloud],[data-index-durations],[data-owner-setup],[data-invite-friend],[data-manage-guests]");
+ var b=event.target.closest("[data-like],[data-menu],[data-create],[data-open],[data-delete],[data-back],[data-song],[data-check-updates],[data-download-update],[data-music-source],[data-save-cloud],[data-owner-setup],[data-invite-friend],[data-manage-guests]");
  if(!b)return;
  if(b.dataset.ownerSetup){app.cloud.editKey=!app.cloud.editKey;renderSettings();return}
  if(b.dataset.inviteFriend){call("createCloudInvite");return}
  if(b.dataset.manageGuests){call("requestCloudGuests");return}
- if(b.dataset.indexDurations){call("indexCloudDurations");return}
  if(b.dataset.musicSource){call("setMusicSource",b.dataset.musicSource);return}
  if(b.dataset.saveCloud!==undefined){
   var field=el("cloudAccessKey");

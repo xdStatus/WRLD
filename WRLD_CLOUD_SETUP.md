@@ -34,3 +34,6 @@ The initial shared metadata index needs to populate before every duration is
 available on a fresh installation. Only authorized library files are used.
 Windows continues to use its owner connection; the catalog also exposes
 durations in milliseconds when available.
+
+## Automatic backend metadata (v2.0.21)
+Upload the audio object normally to the private R2 bucket; there is no second upload, metadata form, or phone indexing. Cloudflare R2 object-created notifications can feed the `wrld-media-index` Queue with `wrld-cloud` as its consumer (batch size 1). A one-minute Cron Trigger (`* * * * *`) also backfills older objects and resumes bounded frame counting. The backend retains valid shared lengths and processes new or replaced versions. The Android app reads the catalog and silently refreshes metadata while visible; it never probes cloud audio for metadata or uploads a second duration record. Unrecognized or damaged files remain unknown rather than displaying a guessed length. Existing owner and guest profile tables are unaffected.
