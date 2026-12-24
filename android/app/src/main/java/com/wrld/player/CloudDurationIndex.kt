@@ -16,12 +16,20 @@ import javax.net.ssl.HttpsURLConnection
  * Only bounded metadata reads, no stored audio, no background scanning while hidden.
  */
 internal class CloudDurationIndex(context: Context) {
-    private val prefs = context.getSharedPreferences("wrld-cloud-duration-v1", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("wrld-cloud-duration-v2", Context.MODE_PRIVATE)
+    private val legacyPrefs = context.getSharedPreferences("wrld-cloud-duration-v1", Context.MODE_PRIVATE)
     private val executor = Executors.newSingleThreadExecutor()
     private val generation = AtomicLong()
     private var job: Future<*>? = null
     private fun fingerprint(song: Song) = CloudDurationPolicy.fingerprint(song.cloudRevision, song.dateModified, song.sizeBytes)
-    private fun cached(song: Song) = CloudDurationPolicy.decode(prefs.getString(song.id, null), fingerprint(song))
+    private fun cached(song: Song): CloudDurationPolicy.Cached? {
+        val key = fingerprint(song)
+        val current = CloudDurationPolicy.decode(prefs.getString(song.id, null), key)
+        if (current != null) return current
+        // Keep successful old lengths but retry old failed probes immediately.
+        return CloudDurationPolicy.decode(legacyPrefs.getString(song.id, null), key)
+            ?.takeIf { CloudDurationPolicy.valid(it.duration) }
+    }
     private fun store(entries: Map<Song, Long>) {
         if (entries.isEmpty()) return
         val now = System.currentTimeMillis()
@@ -64,72 +72,131 @@ internal class CloudDurationIndex(context: Context) {
         job = null
     }
     @Synchronized fun start(songs: List<Song>, token: String, allowed: () -> Boolean,
-                            deliver: (Map<String, Long>) -> Unit, complete: () -> Unit,
+                            deliver: (Map<String, Long>, Int, Int) -> Unit, complete: (Boolean) -> Unit,
                             retryFailed: Boolean = false) {
         if (job?.isDone == false || token.isBlank()) return
         val version = generation.incrementAndGet()
         val now = System.currentTimeMillis()
-        val remaining = songs.filter { it.durationMs == 0L && it.sizeBytes > 0 &&
+        val remaining = songs.filter { it.durationMs == 0L &&
             (CloudDurationPolicy.valid(cached(it)?.duration ?: 0) || retryFailed || CloudDurationPolicy.shouldProbe(cached(it), now)) }
-        if (remaining.isEmpty()) { complete(); return }
+        if (remaining.isEmpty()) { complete(false); return }
         job = executor.submit {
             val updates = linkedMapOf<Song, Long>()
             val results = linkedMapOf<String, Long>()
             fun active() = generation.get() == version && !Thread.currentThread().isInterrupted && allowed()
+            var checked = 0
+            var delivered = 0
+            var transportFailures = 0
+            var blocked = false
             fun flush() {
                 store(updates)
                 updates.clear()
-                if (results.isNotEmpty() && active()) deliver(results.toMap())
+                if (checked != delivered && active()) {
+                    deliver(results.toMap(), checked, remaining.size)
+                    delivered = checked
+                }
                 results.clear()
             }
-            var consecutiveMisses = 0
             try {
                 for (song in remaining) {
                     if (!active()) break
                     val existing = cached(song)?.duration ?: 0L
-                    val duration = if (CloudDurationPolicy.valid(existing)) existing else try { probe(song, token, ::active) } catch (_: Exception) { 0L }
+                    val outcome = if (CloudDurationPolicy.valid(existing)) ProbeResult(existing, false)
+                        else try { probe(song, token, ::active) } catch (_: Exception) { ProbeResult(0, false) }
                     if (!active()) break
                     // A track may have been played while its probe was running.
                     val latest = cached(song)?.duration ?: 0L
-                    val resolved = if (CloudDurationPolicy.valid(latest)) latest else duration
-                    updates[song] = resolved
-                    if (resolved > 0) { results[song.id] = resolved; consecutiveMisses = 0 }
-                    else consecutiveMisses++
-                    if (updates.size >= 8) flush()
-                    // An unavailable source or unsupported metadata format must
-                    // not cause a long stream of futile requests.
-                    if (consecutiveMisses >= 12) break
-                    if (existing <= 0) try { Thread.sleep(120) } catch (_: InterruptedException) {
+                    val resolved = if (CloudDurationPolicy.valid(latest)) latest else outcome.duration
+                    checked++
+                    if (resolved > 0) {
+                        updates[song] = resolved
+                        results[song.id] = resolved
+                    } else if (!outcome.transportFailure) updates[song] = 0
+                    // Unsupported files do not stop scanning the rest of the library.
+                    // Transient transport errors are not cached as file failures.
+                    transportFailures = if (outcome.transportFailure && resolved == 0L) transportFailures + 1 else 0
+                    if (checked % 8 == 0) flush()
+                    if (transportFailures >= 4) { blocked = true; break }
+                    if (existing <= 0) try { Thread.sleep(60) } catch (_: InterruptedException) {
                         Thread.currentThread().interrupt(); break
                     }
                 }
             } finally {
                 flush()
-                if (generation.get() == version && !Thread.currentThread().isInterrupted) complete()
+                if (generation.get() == version && !Thread.currentThread().isInterrupted) complete(blocked)
             }
         }
     }
     fun hasWork(songs: List<Song>, retryFailed: Boolean = false): Boolean {
         val now = System.currentTimeMillis()
-        return songs.any { it.durationMs == 0L && it.sizeBytes > 0 &&
+        return songs.any { it.durationMs == 0L &&
             (CloudDurationPolicy.valid(cached(it)?.duration ?: 0) || retryFailed || CloudDurationPolicy.shouldProbe(cached(it), now)) }
     }
     fun close() { cancel(); executor.shutdownNow() }
-    private fun probe(song: Song, token: String, active: () -> Boolean): Long {
-        if (!active()) return 0
+    private data class ProbeResult(val duration: Long, val transportFailure: Boolean)
+    private data class SizeResult(val bytes: Long, val transportFailure: Boolean)
+    // Older deployed catalog versions may omit size. A HEAD or one-byte
+    // Range response provides the size without downloading the song.
+    private fun resolveSize(url: URL, token: String, active: () -> Boolean): SizeResult {
+        for (method in listOf("HEAD", "GET")) {
+            if (!active()) return SizeResult(0, false)
+            val connection = url.openConnection() as HttpsURLConnection
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 4_000
+            connection.readTimeout = 5_000
+            connection.requestMethod = method
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            if (method == "GET") connection.setRequestProperty("Range", "bytes=0-0")
+            try {
+                val code = connection.responseCode
+                if (code == 401 || code == 403 || code == 429 || code >= 500)
+                    return SizeResult(0, true)
+                val size = if (method == "HEAD" && code == 200) connection.contentLengthLong
+                    else if (method == "GET" && code == 206)
+                        Regex("^bytes 0-0/([0-9]+)$").matchEntire(connection.getHeaderField("Content-Range").orEmpty())
+                            ?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                    else 0L
+                if (size > 0) return SizeResult(size, false)
+            } catch (_: IOException) {
+                if (method == "GET") return SizeResult(0, true)
+            } finally { connection.disconnect() }
+        }
+        return SizeResult(0, false)
+    }
+
+    private fun probe(song: Song, token: String, active: () -> Boolean): ProbeResult {
+        if (!active()) return ProbeResult(0, false)
         val url = URL(song.uri.toString())
         val endpoint = URL(CloudLibrary.BASE_URL)
         if (url.protocol != "https" || url.host != endpoint.host || url.port != endpoint.port ||
-            !url.path.startsWith("/api/stream/") || url.query != null || url.ref != null || url.userInfo != null) return 0
-        val source = BoundedMetadataSource(url, token, song.sizeBytes, active)
-        val retriever = MediaMetadataRetriever()
-        return try {
-            retriever.setDataSource(source)
-            val value = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
-            if (CloudDurationPolicy.valid(value)) value else 0
-        } catch (_: Exception) { 0 }
-        finally {
-            try { retriever.release() } catch (_: Exception) {}
+            !url.path.startsWith("/api/stream/") || url.query != null || url.ref != null || url.userInfo != null) return ProbeResult(0, false)
+        val size = if (song.sizeBytes > 0) SizeResult(song.sizeBytes, false) else resolveSize(url, token, active)
+        if (size.bytes <= 0) return ProbeResult(0, size.transportFailure)
+        val source = BoundedMetadataSource(url, token, size.bytes, active)
+        try {
+            // The usual containers have an explicit duration field. Parse it
+            // directly, skipping large ID3 artwork and MP4 media payloads.
+            val direct = try {
+                CloudAudioDuration.duration(song.fileName, size.bytes) { position, count ->
+                    val buffer = ByteArray(count)
+                    if (source.readAt(position, buffer, 0, count) == count) buffer else null
+                }
+            } catch (_: Exception) { 0L }
+            if (CloudDurationPolicy.valid(direct)) return ProbeResult(direct, false)
+            if (!active() || source.transportFailure) return ProbeResult(0, source.transportFailure)
+            // Native metadata parsing remains a fallback under the same budget.
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(source)
+                val value = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                return ProbeResult(if (CloudDurationPolicy.valid(value)) value else 0L, source.transportFailure)
+            } catch (_: Exception) {
+                return ProbeResult(0, source.transportFailure)
+            } finally {
+                try { retriever.release() } catch (_: Exception) {}
+            }
+        } finally {
             source.close()
         }
     }
@@ -143,7 +210,10 @@ private class BoundedMetadataSource(
     private val chunks = linkedMapOf<Long, ByteArray>()
     private var requested = 0L
     private var closed = false
-    private val deadline = System.nanoTime() + 12_000_000_000L
+    @Volatile var transportFailure = false
+        private set
+    private val deadline = System.nanoTime() + 20_000_000_000L
+    private class RejectedRange : IOException()
     override fun getSize() = bytes
     @Synchronized override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
         if (size == 0) return 0
@@ -173,9 +243,14 @@ private class BoundedMetadataSource(
         connection.setRequestProperty("Range", "bytes=${range.start}-${range.end}")
         connection.setRequestProperty("Accept-Encoding", "identity")
         try {
-            if (connection.responseCode != 206 ||
-                connection.getHeaderField("Content-Range") != "bytes ${range.start}-${range.end}/$bytes")
-                throw IOException("Invalid metadata range")
+            val responseCode = connection.responseCode
+            if (responseCode != 206) {
+                if (responseCode == 200 || responseCode == 401 || responseCode == 403 ||
+                    responseCode == 429 || responseCode >= 500) transportFailure = true
+                throw RejectedRange()
+            }
+            if (connection.getHeaderField("Content-Range") != "bytes ${range.start}-${range.end}/$bytes")
+                throw RejectedRange()
             val data = ByteArray(range.length)
             connection.inputStream.use { input ->
                 var count = 0
@@ -187,6 +262,9 @@ private class BoundedMetadataSource(
                 }
             }
             return data
+        } catch (error: IOException) {
+            if (error !is RejectedRange && active() && !closed) transportFailure = true
+            throw error
         } finally { connection.disconnect() }
     }
     @Synchronized override fun close() { closed = true; chunks.clear() }

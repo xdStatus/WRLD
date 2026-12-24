@@ -6,7 +6,7 @@ import java.util.Locale
 internal object CloudDurationPolicy {
     const val MAX_DURATION_MS = 86_400_000L
     const val CHUNK_BYTES = 32_768L
-    const val MAX_PROBE_BYTES = 262_144L
+    const val MAX_PROBE_BYTES = 524_288L
     const val FAILURE_RETRY_MS = 7L * 24 * 60 * 60 * 1000
     fun valid(value: Long) = value in 1L until MAX_DURATION_MS
     fun catalogDuration(milliseconds: Double, seconds: Double): Long {

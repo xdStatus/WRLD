@@ -42,6 +42,6 @@ class CloudDurationPolicyTest {
         assertEquals(99999L, last.end)
         assertNull(CloudDurationPolicy.range(-1, 100_000))
         assertNull(CloudDurationPolicy.range(100_000, 100_000))
-        assertEquals(8L, CloudDurationPolicy.MAX_PROBE_BYTES / CloudDurationPolicy.CHUNK_BYTES)
+        assertEquals(16L, CloudDurationPolicy.MAX_PROBE_BYTES / CloudDurationPolicy.CHUNK_BYTES)
     }
 }

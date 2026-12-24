@@ -513,22 +513,23 @@ class MainActivity : Activity() {
         durationIndexRunning = true
         sendDurationProgress("Finding song lengths · $missing remaining")
         cloudDurations.start(songs, token, allowed = { manual || unmeteredNetwork() },
-            deliver = { updates ->
+            deliver = { updates, checked, total ->
                 runOnUiThread {
                     if (version == durationCycle && musicSource == "cloud" && uiActive) {
                         applyCloudDurations(updates)
-                        sendDurationProgress("Finding song lengths · ${songs.count { it.durationMs == 0L }} remaining")
+                        sendDurationProgress("Finding song lengths · $checked/$total checked · ${songs.count { it.durationMs == 0L }} remaining")
                     }
                 }
             },
-            complete = {
+            complete = { blocked ->
                 runOnUiThread {
                     if (version == durationCycle && musicSource == "cloud") {
                         durationIndexRunning = false
                         val remaining = songs.count { it.durationMs == 0L }
                         sendDurationProgress(if (remaining == 0) "All song lengths available"
                             else if (!manual && !unmeteredNetwork()) "$remaining lengths pending · automatic indexing on Wi-Fi"
-                            else "$remaining lengths unavailable · learned when played")
+                            else if (blocked) "$remaining lengths pending · check your connection and try again"
+                            else "$remaining lengths not found · learned when played")
                     }
                 }
             }, retryFailed = manual)
