@@ -82,6 +82,9 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:1px solid 
 .cloud-source-btn{min-height:43px;border:1px solid rgba(255,255,255,.2);border-radius:11px;color:#aaa;background:rgba(255,255,255,.03);font-size:12px}
 .cloud-source-btn.active{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.55);color:#fff}
 .cloud-source-label{display:block;padding:1px 15px 7px;color:#aaa;font-size:11px}
+.owner-recovery{margin-top:12px;border-color:rgba(255,255,255,.09);background:rgba(255,255,255,.025)}
+.owner-recovery-toggle{min-height:42px!important;color:#aaa;font-size:11px!important}
+.owner-recovery-toggle span:last-child{color:#999}
 .cloud-input-row{display:flex;gap:8px;padding:0 15px 12px}
 .cloud-input-row input{min-width:0;flex:1;padding:11px 10px;border:1px solid rgba(255,255,255,.2);background:#171717;color:#fff;border-radius:10px;font-size:12px}
 .cloud-input-row button{border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.09);border-radius:10px;padding:0 12px;font-size:12px}
@@ -411,7 +414,7 @@ input[type=range]{accent-color:#eee;cursor:pointer}
 "use strict";
 const el=function(id){return document.getElementById(id)};
 const call=function(method){try{if(!window.WRLDNative)return;var args=Array.prototype.slice.call(arguments,1);return window.WRLDNative[method].apply(window.WRLDNative,args)}catch(error){notice("Android connection unavailable");}};
-const app={songs:[],map:new Map(),liked:new Set(),playlists:[],history:[],cloud:{source:"device",url:"https://wrld-cloud.zaavangonzaless.workers.dev",configured:false,role:"",connectionSupport:false,editKey:false,requestState:"idle",deviceCode:"",status:"Select Connect to WRLD Cloud to request access."},settings:{fadeIn:false,fadeOut:false,gapless:true,fadeDurationMs:2000},view:"all",playlistId:"",query:"",sort:"title",sortReversed:false,visible:[],displayed:0,player:{id:"",playing:false,position:0,duration:0,volume:0.1,repeat:"off"},menuSong:"",permission:false,libraryLoading:true,durationProgress:"",sharedDurationProgress:"",version:"2.0.22",listeningMs:0,updates:{state:"idle",latest:"",message:"Not checked yet."}};
+const app={songs:[],map:new Map(),liked:new Set(),playlists:[],history:[],cloud:{source:"device",url:"https://wrld-cloud.zaavangonzaless.workers.dev",configured:false,role:"",connectionSupport:false,editKey:false,requestState:"idle",deviceCode:"",status:"Select Connect to WRLD Cloud to request access."},settings:{fadeIn:false,fadeOut:false,gapless:true,fadeDurationMs:2000},view:"all",playlistId:"",query:"",sort:"title",sortReversed:false,visible:[],displayed:0,player:{id:"",playing:false,position:0,duration:0,volume:0.1,repeat:"off"},menuSong:"",permission:false,libraryLoading:true,durationProgress:"",sharedDurationProgress:"",version:"2.0.23",listeningMs:0,updates:{state:"idle",latest:"",message:"Not checked yet."}};
 const luck={enabled:false,multiplier:3};
 function clampLuck(value){
  var n=Number(value);
@@ -445,6 +448,22 @@ function fmtListening(ms){
  return hours+"h "+minutes+"m";
 }
 function cloudConnected(){return app.cloud.source==="cloud" && app.cloud.status.startsWith("Connected")}
+// Owner recovery is only relevant to an unconfigured phone or a rejected saved
+// owner credential. A healthy owner or guest must never see a replace-key action.
+function ownerRecoveryAvailable(cloud){
+ return cloud.role!=="guest"&&(!cloud.configured||
+  (cloud.role==="owner"&&cloud.source==="cloud"&&/^Connection failed:.*(?:401|access key rejected)/i.test(cloud.status||"")));
+}
+function renderOwnerRecovery(cloud){
+ if(!ownerRecoveryAvailable(cloud))return "";
+ var expanded=!!cloud.editKey;
+ return '<div class="settings-panel owner-recovery">'+
+  '<button type="button" class="settings-action owner-recovery-toggle" data-owner-setup="1" aria-expanded="'+expanded+'"><span>Advanced</span><span aria-hidden="true">'+(expanded?'−':'+')+'</span></button>'+
+  (expanded?'<div class="cloud-source-label">Owner setup</div><div class="cloud-help">For the library owner when restoring access on a new phone.</div>'+
+   '<div class="cloud-input-row"><input id="cloudAccessKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Owner access key" placeholder="Owner access key"><button type="button" data-save-cloud="1">Connect</button></div>':'')+
+  '</div>';
+}
+
 // Both sources use the same library, track, sort, queue and navigation UI.
 // Only source-dependent status/help copy differs; cloud playback never uses
 // local-file permission prompts or claims its music is stored on the phone.
@@ -1099,6 +1118,7 @@ if("IntersectionObserver" in window){
  }).observe(el("settingsGear"));
 }else el("settingsGear").classList.add("is-on-screen");
 function renderSettings(){
+ if(!ownerRecoveryAvailable(app.cloud))app.cloud.editKey=false;
  resetTrackWindow();
  // The Settings view never contains song rows.
  app.visible=[];app.displayed=0;
@@ -1134,9 +1154,7 @@ function renderSettings(){
     '<button class="cloud-source-btn'+(app.cloud.source==='cloud'?' active':'')+'" data-music-source="cloud" type="button">'+(!app.cloud.configured&&app.cloud.requestState!=="pending"?"Connect to WRLD Cloud":"WRLD Cloud")+'</button>'+
    '</div>'+
    '<div class="cloud-status'+(cloudConnected()?' is-connected':'')+'" id="cloudStatus">'+esc(app.cloud.status)+'</div>'+
-   (!app.cloud.configured?'<div class="cloud-help" id="cloudRequestHelp">'+(app.cloud.requestState==="pending"?'Device <strong class="device-code">'+esc(app.cloud.deviceCode)+'</strong> · Your connection will activate automatically after approval.':'The library owner approves your device once.')+'</div>':'<div class="cloud-help">'+(app.cloud.role==="guest"?'Your guest connection is saved. Your likes and history are private to your profile.':'Your owner connection is saved securely on this phone.')+'</div>')+
-   (app.cloud.role!=="guest"&&app.cloud.editKey?'<div class="cloud-input-row"><input id="cloudAccessKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Owner access key"><button type="button" data-save-cloud="1">Connect</button></div>':'')+
-   (app.cloud.role!=="guest"?'<button type="button" class="settings-action" data-owner-setup="1"><span>'+(app.cloud.editKey?'Cancel owner setup':app.cloud.configured?'Change owner connection':'Advanced owner setup')+'</span><span aria-hidden="true">›</span></button>':'')+
+   (!app.cloud.configured?'<div class="cloud-help" id="cloudRequestHelp">'+(app.cloud.requestState==="pending"?'Device <strong class="device-code">'+esc(app.cloud.deviceCode)+'</strong> · Your connection will activate automatically after approval.':'The library owner approves your device once.')+'</div>':app.cloud.role==="guest"?'<div class="cloud-help">Your likes and history are private to your profile.</div>':'')+
    (app.cloud.configured&&app.cloud.role==="owner"&&app.cloud.source==="cloud"&&app.cloud.connectionSupport?'<button type="button" class="settings-action" data-manage-guests="1"><span>Connection requests<small>Approve a new device or manage access</small></span><span aria-hidden="true">›</span></button>':'')+
    (app.cloud.source==="cloud"&&app.cloud.configured?'<div class="cloud-help" id="sharedDurationProgress">'+esc(app.sharedDurationProgress||"Preparing cloud catalog…")+'</div>':'')+
   '</div>'+
@@ -1152,6 +1170,7 @@ function renderSettings(){
    '<div class="settings-about-version">Android v'+esc(app.version)+' (beta)</div>'+ 
    '<div class="settings-about-listening">Total listening time: <strong id="totalListeningTime">'+fmtListening(app.listeningMs)+'</strong></div>'+
    '<div class="settings-about-desc">Local and private WRLD Cloud playback powered by Android Media3. Cloud music streams from your private Cloudflare R2 library over HTTPS. Your playback preferences stay on this device.</div></div></div>'+
+  renderOwnerRecovery(app.cloud)+
   '</div>';
  el("list").innerHTML=out;
 }
@@ -1312,17 +1331,18 @@ function createDialog(){showSheet("New playlist",'<p>Name your collection.</p><i
 el("list").addEventListener("click",function(event){
  var b=event.target.closest("[data-like],[data-menu],[data-create],[data-open],[data-delete],[data-back],[data-song],[data-check-updates],[data-download-update],[data-music-source],[data-save-cloud],[data-owner-setup],[data-connect-cloud],[data-manage-guests]");
  if(!b)return;
- if(b.dataset.ownerSetup){app.cloud.editKey=!app.cloud.editKey;renderSettings();return}
+ if(b.dataset.ownerSetup){if(ownerRecoveryAvailable(app.cloud)){app.cloud.editKey=!app.cloud.editKey;renderSettings()}return}
  if(b.dataset.connectCloud){call("connectToCloud");return}
  if(b.dataset.manageGuests){call("requestCloudGuests");return}
  if(b.dataset.musicSource){call("setMusicSource",b.dataset.musicSource);return}
  if(b.dataset.saveCloud!==undefined){
   var field=el("cloudAccessKey");
-  if(field){
-   var token=field.value.trim();field.value="";
-   if(!token){call("setMusicSource","cloud");call("requestLibrary")}
-   else {app.cloud.editKey=false;call("setCloudToken",token)}
-   app.cloud.status="Connecting…";var status=el("cloudStatus");if(status)status.textContent=app.cloud.status;
+  if(field&&ownerRecoveryAvailable(app.cloud)){
+   var token=field.value.trim();
+   if(!token){notice("Enter the owner access key.");return}
+   field.value="";app.cloud.editKey=false;
+   app.cloud.status="Connecting…";renderSettings();
+   call("setCloudToken",token);
   }
   return;
  }
@@ -1832,6 +1852,7 @@ window.WRLD={
   renderNow();
  },
  receiveCloudStatus:function(message){
+  var recoveryWasAvailable=ownerRecoveryAvailable(app.cloud);
   app.cloud.status=String(message||"");
   if(app.cloud.source==="cloud"){
    if(app.cloud.status.startsWith("Connecting")&&!app.songs.length)app.libraryLoading=true;
@@ -1839,6 +1860,7 @@ window.WRLD={
   }
   refreshLibraryPresentation();
   var label=el("cloudStatus");if(label){label.textContent=app.cloud.status;label.classList.toggle("is-connected",cloudConnected());}
+  if(app.view==="settings"&&recoveryWasAvailable!==ownerRecoveryAvailable(app.cloud))renderSettings();
   if(app.cloud.source==="cloud"&&!app.songs.length&&app.view!=="settings"&&["all","liked","history","playlist"].includes(app.view))render();
  },
  receiveConnectionRequest:function(data){
