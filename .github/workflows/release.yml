@@ -1,8 +1,7 @@
 name: Build and publish WRLD for Windows
 
 # Push source and bump app_version.py: GitHub does the rest.
-# Windows v1.8.41: four-second intro parity and staggered tab transitions.
-# Revalidate intro regression gates before publishing the original v1.8.41 tag.
+# Validate the Windows build and publish only new versioned releases.
 # No local Windows build, tag push, or manual Release creation required.
 on:
   push:
@@ -29,6 +28,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
 
       - name: Read version and skip existing releases
         id: release
@@ -97,6 +100,14 @@ jobs:
           python -c "import pathlib,re; html=pathlib.Path('web/index.html').read_text(encoding='utf-8'); scripts=re.findall(r'<script>(.*?)</script>',html,re.S); assert len(scripts)==1, 'Expected one main desktop script'; pathlib.Path('desktop-ui-check.js').write_text(scripts[0],encoding='utf-8')"
           node --check desktop-ui-check.js
 
+      - name: Test adaptive sizing, authentication and streaming policy
+        if: steps.release.outputs.publish == 'true'
+        run: python -m unittest discover -s tests -p test_windows_parity.py -v
+
+      - name: Test rolling queue and luck modifier
+        if: steps.release.outputs.publish == 'true'
+        run: node tests/test_windows_queue.cjs
+
       - name: Build Windows EXE
         if: steps.release.outputs.publish == 'true'
         shell: pwsh
@@ -138,4 +149,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ steps.release.outputs.tag }}"
-          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target "${{ github.sha }}" --title "WRLD $tag" --notes "WRLD Windows ${tag}: Adds a native Minimize button to the compact frameless header. Minimizing WRLD sends it to the Windows taskbar while music playback continues and hidden animation workloads pause. Preserves the memory optimizations, Always on Top, and Audio Reactive behavior."
+          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Android feature parity: rolling 10-song shuffle queue, Luck, Play Next, drag-to-queue, Google profiles, shared catalog metadata, Smart Streaming, first-run setup and optional offline local player. Adaptive monitor sizing respects the Windows work area and DPI; desktop visualizer, pin, minimize and volume controls remain. Google sign-in requires one-time authorized localhost JavaScript origins in the existing Web OAuth client; see WRLD_CLOUD_SETUP.md."
+          if ($LASTEXITCODE -ne 0) { throw "Windows release publication failed" }
