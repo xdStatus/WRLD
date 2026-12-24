@@ -849,7 +849,7 @@ class MainActivity : Activity() {
                 if (value != "device" && value != "cloud") return@runOnUiThread
                 if (musicSource == value) {
                     if (value == "cloud") {
-                        if (CloudSecrets.read(this).isBlank()) pollCloudConnection(create = true)
+                        if (CloudSecrets.read(this@MainActivity).isBlank()) pollCloudConnection(create = true)
                         else if (songs.isEmpty()) loadCloudLibrary()
                     }
                     return@runOnUiThread
@@ -877,7 +877,7 @@ class MainActivity : Activity() {
                 sendCollections()
                 sendHistory()
                 if (value == "cloud") {
-                    if (CloudSecrets.read(this).isBlank()) {
+                    if (CloudSecrets.read(this@MainActivity).isBlank()) {
                         sendSongs(emptyList())
                         pollCloudConnection(create = true)
                     } else loadCloudLibrary()
@@ -891,7 +891,7 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun setCloudToken(value: String) {
             runOnUiThread {
-                try { connectCloudCredential(value.trim()); CloudSecrets.clearPendingConnection(this) }
+                try { connectCloudCredential(value.trim()); CloudSecrets.clearPendingConnection(this@MainActivity) }
                 catch (_: Exception) { showError("Could not securely save the owner key.") }
             }
         }
