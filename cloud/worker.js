@@ -85,29 +85,41 @@ async function googleKey(kid){
    if(!r.ok)throw Error("Google signing keys unavailable");
    const value=await r.json();
    const ttl=Math.max(60,Math.min(86400,Number(/max-age=(\d+)/.exec(r.headers.get("Cache-Control")||"")?.[1]||300)));
-   googleKeys={keys:Array.isArray(value.keys)?value.keys.filter(k=>k.kty==="RSA"&&k.alg==="RS256"&&k.use==="sig"):[],until:Date.now()+ttl*1000,lastAttempt:now};
+   googleKeys={keys:Array.isArray(value.keys)?value.keys.filter(k=>k.kty==="RSA"&&(!k.alg||k.alg==="RS256")&&(!k.use||k.use==="sig")):[],until:Date.now()+ttl*1000,lastAttempt:now};
   })().finally(()=>{googleKeysLoading=null});
  }
  if(googleKeysLoading)await googleKeysLoading;
  return lookup();
 }
+// Log only fixed diagnostic codes. Do not log JWTs, claims, email, subject,
+// credentials, nonce, or IP addresses. The challenge guarantees fresh sign-in.
+function googleReject(reason){
+ console.warn("WRLD_GOOGLE_REJECT:"+reason);
+ return null;
+}
 async function verifiedGoogle(token,nonce,env){
- if(typeof token!=="string"||token.length>12000)return null;
+ if(typeof token!=="string"||token.length>12000)return googleReject("token_format");
  try{
-  const parts=token.split(".");if(parts.length!==3)return null;
+  const parts=token.split(".");if(parts.length!==3)return googleReject("token_format");
   const decode=s=>JSON.parse(new TextDecoder().decode(b64url(s)));
   const [header,claims]=parts.slice(0,2).map(decode),now=Math.floor(Date.now()/1000);
-  if(header.alg!=="RS256"||typeof header.kid!=="string"||header.kid.length>200||
-   !["accounts.google.com","https://accounts.google.com"].includes(claims.iss)||
-   claims.aud!==env.GOOGLE_WEB_CLIENT_ID||(claims.azp!==undefined&&![env.GOOGLE_WEB_CLIENT_ID,env.GOOGLE_ANDROID_CLIENT_ID].includes(claims.azp))||
-   !Number.isSafeInteger(claims.exp)||claims.exp<=now||!Number.isSafeInteger(claims.iat)||claims.iat>now+60||claims.iat<now-600||
-   claims.nonce!==nonce||typeof claims.sub!=="string"||!claims.sub||claims.sub.length>255||
-   claims.email_verified!==true||typeof claims.email!=="string"||!claims.email||claims.email.length>320)return null;
-  const jwk=await googleKey(header.kid);if(!jwk)return null;
-  const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
-  if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,b64url(parts[2]),new TextEncoder().encode(parts[0]+"."+parts[1])))return null;
+  if(header.alg!=="RS256"||typeof header.kid!=="string"||header.kid.length>200)return googleReject("algorithm");
+  if(!["accounts.google.com","https://accounts.google.com"].includes(claims.iss))return googleReject("issuer");
+  if(claims.aud!==env.GOOGLE_WEB_CLIENT_ID)return googleReject("audience");
+  if(claims.azp!==undefined&&![env.GOOGLE_WEB_CLIENT_ID,env.GOOGLE_ANDROID_CLIENT_ID].includes(claims.azp))return googleReject("presenter");
+  if(!Number.isSafeInteger(claims.exp)||claims.exp<=now)return googleReject("expired_token");
+  if(!Number.isSafeInteger(claims.iat)||claims.iat>now+300||claims.iat>=claims.exp)return googleReject("issued_at");
+  if(claims.nonce!==nonce)return googleReject("nonce");
+  if(typeof claims.sub!=="string"||!claims.sub||claims.sub.length>255)return googleReject("subject");
+  // Google's OpenID documentation shows both JSON true and "true". Accept
+  // only these exact verified values, never false or other truthy values.
+  if((claims.email_verified!==true&&claims.email_verified!=="true")||typeof claims.email!=="string"||!claims.email||claims.email.length>320)return googleReject("email");
+  let jwk;try{jwk=await googleKey(header.kid)}catch{return googleReject("signing_keys_unavailable")}
+  if(!jwk)return googleReject("signing_key_missing");
+  let key;try{key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"])}catch{return googleReject("signing_key_import")}
+  if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,b64url(parts[2]),new TextEncoder().encode(parts[0]+"."+parts[1])))return googleReject("signature");
   return {subject:await hash("google:"+claims.sub),email:claims.email,name:typeof claims.name==="string"?claims.name.slice(0,200):""};
- }catch{return null}
+ }catch{return googleReject("token_decode")}
 }
 async function googleAuth(request,env,path){
  if(!googleEnabled(env))return error("Google Sign-In is not configured yet",503);
@@ -139,7 +151,7 @@ async function googleAuth(request,env,path){
    const token=(request.headers.get("Authorization")||"").slice(7);
    if(GOOGLE_SESSION.test(token))return error("Sign out before switching accounts",409);
    legacy=await auth(request,env);
-   if(!legacy)return error("Existing connection could not be verified",401);
+   if(!legacy){googleReject("legacy_credential");return error("Existing connection could not be verified",401);}
   }
   const existing=await db.prepare("SELECT profile_id FROM wrld_google_accounts WHERE subject_hash=?").bind(account.subject).first();
   if(legacy&&existing&&existing.profile_id!==legacy.profile)return error("Google account is already linked to another profile",409);
