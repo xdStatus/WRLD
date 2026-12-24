@@ -54,7 +54,7 @@ jobs:
         run: node android/scripts/test-source-parity.js
       - name: Test cloud duration UI and indexing bounds
         run: node android/scripts/test-cloud-durations.js
-      - name: Test cloud Worker storage and invitation access
+      - name: Test cloud Worker storage and device approvals
         run: node cloud/test-worker.mjs
       - name: Test settings and cloud access integration
         run: node android/scripts/test-cloud-access.js
