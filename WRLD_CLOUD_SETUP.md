@@ -44,7 +44,7 @@ loopback-only sign-in receiver on port 18766 and opens the user's normal browser
 No Google client secret, owner key entry, device approval, or invitation is needed.
 The user chooses a Google account in the browser; the existing Worker verifies the
 signed ID token and one-time nonce. WRLD saves the returned session with Windows
-DPAPI. The receiver closes after the attempt. Cloud music and collections are
+DPAPI. The receiver closes after the attempt. Sign-in can be cancelled in the app or browser, and failures stay visible for retry. If Google reports an origin mismatch, verify both exact Authorized JavaScript origins above on the existing Web client (not Android client), save, and try again after the settings propagate. Cloud music and collections are
 available only after authorization. Link an existing legacy profile explicitly
 before switching accounts if you need to preserve that profile relationship.
 
@@ -58,4 +58,4 @@ Desktop widths are calculated from the current monitor's work area and DPI; the
 collapsed width is approximately 400/1080 of the available height, with a usable
 minimum and a fit limit, and expanded mode doubles it. Settings offers an 80–125%
 window scale. The taskbar is respected and native topmost/minimize behavior is retained.
-The old particle intro remains available only as a manual preview, not a startup screen.
+The desktop opens directly to setup or the library. No launch animation or preview is included.

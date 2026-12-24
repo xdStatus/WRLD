@@ -1,4 +1,4 @@
-"""Regression checks for WRLD's frameless native chrome and intro replay."""
+"""Regression checks for WRLD's frameless native chrome and direct startup."""
 from pathlib import Path
 import re
 import unittest
@@ -220,13 +220,6 @@ class NativeChromeContractTests(unittest.TestCase):
         self.assertIn('body.wrld-settings-open #settingsPanel{display:flex', HTML)
         self.assertIn("if(state.view==='settings')setView(musicViewBeforeSettings)", HTML)
 
-    def test_about_replay_uses_original_intro(self):
-        self.assertIn('id="replayIntro"', MARKUP)
-        self.assertIn('Preview Magicule Singularity', MARKUP)
-        self.assertIn("const wrldIntroMarkup=$('wrldIntroTemplate')?.innerHTML||'';", HTML)
-        self.assertIn("document.body.insertAdjacentHTML('afterbegin',wrldIntroMarkup)", HTML)
-        self.assertIn("$('replayIntro').addEventListener('click',replayWrldIntro)", HTML)
-        self.assertIn("document.body.classList.remove('wrld-intro-running')", HTML)
 
 
 if __name__ == '__main__':

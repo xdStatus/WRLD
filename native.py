@@ -131,6 +131,10 @@ class NativeAPI:
         from desktop_auth import sign_in
         return sign_in(bool(link_existing))
 
+    def cancel_google_sign_in(self):
+        from desktop_auth import cancel_sign_in
+        return cancel_sign_in()
+
     def sign_out_google(self):
         from cloud_backend import sign_out
         sign_out()

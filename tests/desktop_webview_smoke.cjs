@@ -10,13 +10,13 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
  const errors=[];page.on('pageerror',e=>errors.push(String(e)));
  await page.addInitScript(()=>{
   const account={complete:false,localEnabled:false,configured:false,profile:null,scale:1};
-  let paused=true;
+  let paused=true,signInAttempts=0;
   Object.defineProperty(HTMLMediaElement.prototype,'paused',{configurable:true,get(){return paused}});
   HTMLMediaElement.prototype.play=function(){paused=false;this.dispatchEvent(new Event('play'));return Promise.resolve()};
   HTMLMediaElement.prototype.pause=function(){paused=true;this.dispatchEvent(new Event('pause'))};
   HTMLMediaElement.prototype.load=function(){};
   window.pywebview={api:{
-    setup_info:async()=>({...account}),sign_in_google:async()=>{Object.assign(account,{configured:true,profile:{name:'Sample Listener',email:'sample@example.test'}});return account},
+    setup_info:async()=>({...account}),sign_in_google:async()=>{if(++signInAttempts===1)throw new Error('Sample sign-in failure');Object.assign(account,{configured:true,profile:{name:'Sample Listener',email:'sample@example.test'}});return account},
     finish_setup:async enable=>{Object.assign(account,{complete:true,localEnabled:enable});return {...account}},
     sign_out_google:async()=>{Object.assign(account,{configured:false,profile:null});return {...account}},
     set_local_enabled:async enable=>{account.localEnabled=enable;return {...account}},
@@ -38,19 +38,25 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
  });
  await page.goto('http://wrld.test/?native=1');
  await page.locator('#setupLogin').waitFor({state:'visible'});
- assert.equal(await page.locator('#wrldIntro').count(),0);
+ assert.equal(await page.locator('#wrldIntro, #wrldIntroTemplate, #replayIntro').count(),0);
  assert.equal(calls.filter(x=>x.startsWith('/api/')).length,0);
  const center=await page.locator('#setupLogin').evaluate(el=>{const a=el.querySelector('h1').getBoundingClientRect(),b=el.querySelector('.setup-center p').getBoundingClientRect();return Math.abs(a.x+a.width/2-b.x-b.width/2)});
  assert.ok(center<1);
+ await page.locator('#setupSignIn').click();
+ await page.waitForFunction(()=>document.getElementById('setupStatus').textContent.includes('Sample sign-in failure'));
+ assert.equal(await page.locator('#setupSignIn').isEnabled(),true);
  await page.locator('#setupSignIn').click();await page.locator('#setupSources').waitFor({state:'visible'});
  await page.locator('#setupLocal').check();await page.locator('#setupContinue').click();
  await page.waitForFunction(()=>document.getElementById('countText').textContent.includes('900'));
  assert.ok(await page.locator('#songList .song').count()<45);
  assert.equal(calls.filter(x=>x==='/api/tracks'||x==='/api/rescan').length,0);
- await page.locator('#settingsGear').click();await page.locator('#luckEnabled').check();
+ await page.locator('#settingsGear').click();
+ assert.equal(await page.getByText('Launch animation',{exact:true}).count(),0);
+ assert.equal(await page.getByText('Preview Magicule Singularity',{exact:false}).count(),0);
+ await page.locator('#luckEnabled').check();
  await page.locator('#luckMultiplier').evaluate(el=>{el.value='10';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))});
  assert.equal(await page.locator('#luckLabel').textContent(),'10× · 25%');
- assert.equal(await page.locator('#wrldIntro').count(),0);
+ assert.equal(await page.locator('#wrldIntro, #wrldIntroTemplate, #replayIntro').count(),0);
  await page.locator('#settingsGear').click();await page.locator('#shuffleAllBtn').click();
  await page.locator('#openQueueButton').click();
  await page.waitForFunction(()=>document.getElementById('queueMeta').textContent.includes('10 upcoming'));

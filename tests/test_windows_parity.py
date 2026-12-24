@@ -1,9 +1,10 @@
 """Synthetic Windows parity tests; no live music, Google account, or network access."""
-import io,json,tempfile,unittest
+import io,json,socket,tempfile,unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.error import HTTPError
+from urllib.request import Request,build_opener,ProxyHandler
 from desktop_layout import calculate_layout
 from desktop_stream import BlockCache, parse_range
 import desktop_setup,cloud_backend,desktop_auth,player
@@ -66,6 +67,52 @@ class AuthTests(unittest.TestCase):
         self.assertIn('/finish/state123',page)
         self.assertIn('a'*64,page)
         self.assertNotIn('client_secret',page)
+
+    def test_loopback_sign_in_and_cancel(self):
+        # Actual HTTP receiver; synthetic credentials and no remote requests.
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1',0))
+            port=sock.getsockname()[1]
+        origin=f'http://localhost:{port}'
+        base=f'http://127.0.0.1:{port}'
+        opener=build_opener(ProxyHandler({}))
+        profile={'configured':True,'profile':{'name':'Sample','email':'sample@example.test'}}
+        challenge={'clientId':'test.apps.googleusercontent.com','nonce':'a'*64}
+        def request(path,body=None,good_origin=True):
+            headers={'Host':f'localhost:{port}'}
+            if body is not None:
+                headers.update({'Origin':origin if good_origin else 'https://invalid.test','Content-Type':'application/json'})
+            return opener.open(Request(base+path,data=json.dumps(body).encode() if body is not None else None,headers=headers),timeout=5)
+        def complete(url):
+            state=url.rsplit('/',1)[1]
+            with request('/signin/'+state) as response:
+                self.assertIn(challenge['nonce'], response.read().decode())
+                self.assertEqual(response.headers['Cache-Control'],'no-store')
+            with self.assertRaises(HTTPError) as invalid:
+                request('/finish/'+state,{'credential':'synthetic'},False)
+            self.assertEqual(invalid.exception.code,403)
+            with self.assertRaises(HTTPError) as invalid:
+                request('/finish/wrong',{'credential':'synthetic'})
+            self.assertEqual(invalid.exception.code,404)
+            with request('/finish/'+state,{'credential':'synthetic'}) as response:
+                self.assertEqual(response.status,200)
+        def cancel_in_browser(url):
+            state=url.rsplit('/',1)[1]
+            with request('/cancel/'+state,{}) as response:
+                self.assertEqual(response.status,200)
+        with patch.object(desktop_auth,'PORT',port),patch.object(desktop_auth,'ORIGIN',origin),patch.object(desktop_auth,'google_challenge',return_value=challenge),patch.object(desktop_auth,'google_signin') as sign,patch.object(desktop_auth,'cloud_status',return_value={'configured':False}),patch.object(desktop_auth,'_open_browser',side_effect=cancel_in_browser):
+            with self.assertRaisesRegex(ValueError,'cancelled'):
+                desktop_auth.sign_in()
+            self.assertFalse(desktop_auth.cancel_sign_in())
+            sign.assert_not_called()
+        with patch.object(desktop_auth,'PORT',port),patch.object(desktop_auth,'ORIGIN',origin),patch.object(desktop_auth,'google_challenge',return_value=challenge),patch.object(desktop_auth,'google_signin') as sign,patch.object(desktop_auth,'cloud_status',side_effect=[{},profile]),patch.object(desktop_auth,'_open_browser',side_effect=complete):
+            self.assertEqual(desktop_auth.sign_in(),profile)
+            sign.assert_called_once_with('synthetic','a'*64,'')
+        with patch.object(desktop_auth,'PORT',port),patch.object(desktop_auth,'ORIGIN',origin),patch.object(desktop_auth,'google_challenge',return_value=challenge),patch.object(desktop_auth,'google_signin') as sign,patch.object(desktop_auth,'cloud_status',return_value={}),patch.object(desktop_auth,'_open_browser',side_effect=lambda _: self.assertTrue(desktop_auth.cancel_sign_in())):
+            with self.assertRaisesRegex(ValueError,'cancelled'):
+                desktop_auth.sign_in()
+            sign.assert_not_called()
+
 
 class CacheTests(unittest.TestCase):
     def test_range_and_bounds(self):

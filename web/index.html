@@ -615,20 +615,6 @@ html,body{width:100%;height:100%;min-width:0}
 
 
 
-/* WRLD 1.8.35 — Android-matched 300 Magicules, living particle silhouette and header reveal. */
-.wrld-intro{position:fixed;inset:0;z-index:1000;isolation:isolate;overflow:hidden;pointer-events:none!important;color:white;animation:magiculeOverlaySafetyHide 5s steps(1,end) forwards}
-/* Visual-only launch layer. It must never swallow clicks, even when cleanup fails. */
-.wrld-intro,.wrld-intro *{pointer-events:none!important}
-@keyframes magiculeOverlaySafetyHide{0%,99%{visibility:visible}100%{visibility:hidden}}
-.intro-veil{position:absolute;inset:0;opacity:1;will-change:opacity;background:#050505}
-.intro-veil:after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 42% 36% at 50% 50%,rgba(255,255,255,.045),transparent 85%)}
-.intro-particles{position:absolute;inset:0;z-index:2;display:block;width:100%;height:100%;pointer-events:none}
-.intro-logo{position:absolute;z-index:1;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;white-space:nowrap}
-.intro-lettering{display:flex;gap:.18em;font:550 clamp(64px,10vw,104px)/1.18 'Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;letter-spacing:0;color:#fff;opacity:0;transform-origin:center;will-change:opacity,filter,transform}
-.intro-letter{display:inline-block;transform-origin:center center;will-change:transform}
-body.wrld-intro-running .brand h1{visibility:hidden!important}
-body.wrld-intro-running .brand h1.intro-final-reveal{visibility:visible!important;animation:wrldHeaderBloom .85s cubic-bezier(.2,.8,.2,1) both}
-@keyframes wrldHeaderBloom{0%{opacity:0;filter:blur(7px) brightness(2.3);text-shadow:0 0 19px #fff}55%{opacity:1;filter:blur(1px) brightness(1.5);text-shadow:0 0 11px #fff}100%{opacity:1;filter:none;text-shadow:none}}
 /* WRLD is the wordmark; the comet Easter egg gets a single, understated magicule. */
 .brand{gap:8px}
 .brand-badge,.brand-badge:hover,.brand-badge:focus-visible{width:24px!important;min-width:24px!important;height:38px!important;padding:0!important;display:grid!important;place-items:center!important}
@@ -637,11 +623,6 @@ body.wrld-intro-running .brand h1.intro-final-reveal{visibility:visible!importan
 .brand-badge:hover .brand-magicule{transform:scale(1.18);box-shadow:0 0 8px #eee,0 0 17px #aaa}
 .brand h1{display:flex;gap:.23em;letter-spacing:0;font-weight:600}
 .brand h1 .header-letter{display:inline-block}
-.singularity-settings{padding:18px 18px 16px}
-.singularity-settings-title{font-size:12px;font-weight:650;color:#f4f4f4;letter-spacing:.03em}
-.singularity-settings-description{margin:8px 0 16px;font-size:11px;line-height:1.6;color:#999}
-.singularity-settings #replayIntro{width:100%;height:39px;border:1px solid rgba(255,255,255,.22);border-radius:10px;background:#ffffff0b;text-align:center;font-size:12px;transition:background .2s}
-.singularity-settings #replayIntro:hover{background:#ffffff1c;border-color:#ffffff66}
 #cloudConnectionStatus{display:block;font-weight:600;letter-spacing:.025em;color:#a2a2a2}
 #cloudConnectionStatus.is-connected{color:#65d68c;text-shadow:0 0 10px rgba(89,218,129,.24)}
 #cloudConnectionStatus.is-error{color:#f29898}
@@ -1142,6 +1123,7 @@ body:not(.wrld-ready) .app,body:not(.wrld-ready) .visualizer-expand-tab,body:not
 .setup-primary{border:1px solid #ddd;border-radius:11px;background:#eee;color:#111;min-height:50px;font-size:14px;font-weight:650;cursor:pointer}
 .setup-primary:disabled{opacity:.5}
 .setup-stage>small,.setup-status{font-size:11px;color:#aaa;line-height:1.45;margin:0;text-align:center}
+.setup-status.error,.profile-status.error{color:#f29898}.profile-status{padding:0 13px 12px;color:#aaa;font-size:11px;line-height:1.45;overflow-wrap:anywhere}
 .setup-source-header{display:flex;align-items:center;justify-content:space-between;letter-spacing:.18em;font-weight:650}
 .setup-source-header button{font-size:11px;color:#aaa;border:0;background:none;letter-spacing:0}
 .setup-source{display:flex;align-items:center;text-align:left;gap:12px;padding:20px 2px;border-bottom:1px solid #ffffff20}
@@ -1190,13 +1172,6 @@ body.wrld-settings-open.wrld-reactive-expanded .app{width:100vw}
 </style>
 </head>
 <body>
-<template id="wrldIntroTemplate"><div id="wrldIntro" class="wrld-intro" role="status" aria-label="WRLD Magicule launch">
-  <div id="introVeil" class="intro-veil" aria-hidden="true"></div>
-  <canvas id="introParticleCanvas" class="intro-particles" aria-hidden="true"></canvas>
-  <div id="introLogo" class="intro-logo" aria-hidden="true">
-    <div id="introLettering" class="intro-lettering"><span class="intro-letter">W</span><span class="intro-letter">R</span><span class="intro-letter">L</span><span class="intro-letter">D</span></div>
-  </div>
-</div></template>
 <canvas id="starfield" aria-hidden="true"></canvas>
 <div class="space-haze" aria-hidden="true"></div>
 <button id="visualizerExpandTab" class="visualizer-expand-tab" type="button" aria-label="Expand audio reactive visualizer" aria-expanded="false" aria-controls="reactivePanel" title="Expand audio reactive"><span aria-hidden="true"></span></button>
@@ -1213,7 +1188,7 @@ body.wrld-settings-open.wrld-reactive-expanded .app{width:100vw}
       </div>
 </aside>
 <section id="desktopSetup" hidden aria-label="WRLD setup">
- <div id="setupLogin" class="setup-stage" hidden><div class="setup-center"><div class="setup-wordmark">WRLD</div><h1>Welcome to WRLD.</h1><p>Sign in to keep your likes, playlists and listening history with your account.</p></div><button class="setup-primary" id="setupSignIn">G&nbsp; Continue with Google</button><small>Sign in once to get started.</small><p class="setup-status" id="setupStatus" role="status"></p></div>
+ <div id="setupLogin" class="setup-stage" hidden><div class="setup-center"><div class="setup-wordmark">WRLD</div><h1>Welcome to WRLD.</h1><p>Sign in to keep your likes, playlists and listening history with your account.</p></div><button class="setup-primary" id="setupSignIn">G&nbsp; Continue with Google</button><small>Sign in once to get started.</small><button class="settings-button" id="setupCancelSignIn" hidden>Cancel sign-in</button><p class="setup-status" id="setupStatus" role="status"></p></div>
  <div id="setupSources" class="setup-stage" hidden><div class="setup-source-header">WRLD <button id="setupChangeAccount">Change account</button></div><div class="setup-center"><h1>Music sources</h1><p>Choose how you listen.</p><div class="setup-source"><span>☁</span><div><strong>WRLD Cloud</strong><small>The entire Juice WRLD discography</small></div><span class="green">✓</span></div><label class="setup-source"><span>▣</span><div><strong>Local player</strong><small>Optional · Music on your computer</small></div><input id="setupLocal" type="checkbox" class="settings-toggle"></label></div><button id="setupContinue" class="setup-primary">Let's go →</button><small>Change local player availability later in Settings.</small></div>
 </section>
 <div class="app">
@@ -1268,7 +1243,7 @@ body.wrld-settings-open.wrld-reactive-expanded .app{width:100vw}
         <div class="empty hidden" id="emptyState">No songs found. Choose a music folder in Settings.</div>
       </div></div>
       <div class="settings-panel hidden" id="settingsPanel" aria-label="Playback and general settings">
-        <div class="settings-heading">Profile</div><div class="settings-card" id="profileCard"><div id="profileIdentity" class="desktop-profile" hidden><span id="profileAvatar" class="profile-avatar"></span><span><strong id="profileName"></strong><small id="profileEmail"></small></span></div><button class="settings-button" id="profileSignIn">Sign in with Google <span>›</span></button><button class="settings-button" id="profileLink" hidden>Link existing cloud profile <span>›</span></button><button class="settings-button" id="profileSignOut" hidden>Sign out <span>›</span></button></div>
+        <div class="settings-heading">Profile</div><div class="settings-card" id="profileCard"><div id="profileIdentity" class="desktop-profile" hidden><span id="profileAvatar" class="profile-avatar"></span><span><strong id="profileName"></strong><small id="profileEmail"></small></span></div><button class="settings-button" id="profileSignIn">Sign in with Google <span>›</span></button><button class="settings-button" id="profileLink" hidden>Link existing cloud profile <span>›</span></button><button class="settings-button" id="profileSignOut" hidden>Sign out <span>›</span></button><button class="settings-button" id="profileCancelSignIn" hidden>Cancel sign-in</button><p id="profileSignInStatus" class="profile-status" role="status" hidden></p></div>
 <div class="settings-heading">Playback</div>
         <div class="settings-card">
           <label class="settings-row"><span class="settings-copy"><strong>Fade in</strong><small>Gradually raise volume at the beginning of each song.</small></span><input type="checkbox" class="settings-toggle" id="settingFadeIn" data-setting="fadeIn"></label>
@@ -1285,12 +1260,6 @@ body.wrld-settings-open.wrld-reactive-expanded .app{width:100vw}
 <div class="settings-heading">Library</div>
         <div class="settings-card">
           <button type="button" id="changeFolderBtn" class="settings-button">Change music folder <span>↗</span></button>
-        </div>
-        <div class="settings-heading">Launch animation</div>
-        <div class="settings-card singularity-settings">
-          <div class="singularity-settings-title">Magicule Singularity</div>
-          <p class="singularity-settings-description">300 white magicules gather from beyond the window, subtly grow and breathe in the shape of WRLD, then glide to the top-left where the logo glows into view. Optional preview — WRLD opens directly to your library.</p>
-          <button type="button" id="replayIntro" title="Replay Magicule Singularity">Preview Magicule Singularity <span aria-hidden="true">✦</span></button>
         </div>
         <div class="settings-heading">Listening time</div>
         <div class="settings-card wrld-listening-card"><strong>Total listening time on this PC</strong><output id="desktopListeningTime">0 min</output></div>
@@ -1421,332 +1390,16 @@ body.wrld-settings-open.wrld-reactive-expanded .app{width:100vw}
 'use strict';
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-/* WRLD Magicule Singularity: off-screen white energy physically charges each letter. */
-const wrldIntroMarkup=$('wrldIntroTemplate')?.innerHTML||'';
-const MAGICULE_COUNT=300;
-const MAGICULE_PER_LETTER=[75,75,75,75];
-// Match Android's four-second Magicule Singularity timeline.
-const SINGULARITY={
- travel:920,hover:1900,transfer:2700,reveal:3550,end:4000
-};
-function recoverWrldIntro(overlay){
- if(overlay?.isConnected)overlay.remove();
- document.body.classList.remove('wrld-intro-running');
- document.querySelector('.brand h1')?.classList.add('intro-final-reveal');
-}
-window.__wrldIntroStatus=()=>({
- active:!!$('wrldIntro'),
- blocking:!!$('wrldIntro')&&getComputedStyle($('wrldIntro')).pointerEvents!=='none',
- mode:'singularity',particles:MAGICULE_COUNT,seed:window.__wrldIntroLastSeed
-});
-function startWrldIntro(){
- document.querySelector('.brand h1')?.classList.remove('intro-final-reveal');
- const intro=$('wrldIntro'),veil=$('introVeil'),canvas=$('introParticleCanvas');
- const lettering=$('introLettering');
- const letters=Array.from(document.querySelectorAll('#introLettering .intro-letter'));
- const headerLetters=Array.from(document.querySelectorAll('.brand h1 .header-letter'));
- if(!intro||!veil||!canvas||!lettering||letters.length!==4||headerLetters.length!==4){
-  recoverWrldIntro(intro);return;
- }
- const reduced=!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
- const ctx=canvas.getContext('2d',{alpha:true});
- if(!ctx){recoverWrldIntro(intro);return}
- const clamp=v=>Math.max(0,Math.min(1,v));
- const smooth=v=>{const t=clamp(v);return t*t*(3-2*t)};
- const lerp=(a,b,t)=>a+(b-a)*t;
- const cubic=(a,b,c,d,t)=>{const s=1-t;return s*s*s*a+3*s*s*t*b+3*s*t*t*c+t*t*t*d};
- let seed;
- try{
-  const entropy=new Uint32Array(1);crypto.getRandomValues(entropy);
-  seed=entropy[0]||((Math.random()*4294967296)>>>0);
- }catch{seed=(Math.random()*4294967296)>>>0}
- window.__wrldIntroLastSeed=seed;
- const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
- const shades=['#fff','#ededed','#cfcfcf','#b8b8b8','#f7f7f7','#dadada'];
- const magicules=Array.from({length:MAGICULE_COUNT},(_,i)=>({
-  i,letter:Math.floor(i/75),
-  size:i%19===0?1.65+random()*.28:i%7===0?1.05+random()*.23:.60+random()*.43,
-  alpha:.62+random()*.36,phase:random()*Math.PI*2,spin:(random()-.5)*2.4,
-  delay:random()*650,extraTravel:(random()-.5)*110,
-  wiggle:.47+random()*1.18,rate:.0022+random()*.0017,
-  color:shades[Math.floor(random()*shades.length)],
-  edge:Math.floor(random()*4),edgeAt:random(),edgeDistance:60+random()*140,
-  centerCharged:false,dockCharged:false
- }));
- let width=1,height=1,dpr=1,center=null,dock=null,origins=[],controls=[];
- let stopped=false,frame=0,resizeTimer=0,fallback=0;
- const started=performance.now();
- // Outer overlay is ALWAYS click-through; timeout is only a safety fallback.
- const watchdog=setTimeout(finish,4500);
- function makeSurface(elements,spacing){
-  const rects=elements.map(el=>el.getBoundingClientRect());
-  const left=Math.min(...rects.map(r=>r.left))-spacing;
-  const top=Math.min(...rects.map(r=>r.top))-spacing;
-  const right=Math.max(...rects.map(r=>r.right))+spacing;
-  const bottom=Math.max(...rects.map(r=>r.bottom))+spacing;
-  const w=right-left,h=bottom-top;
-  const scale=Math.min(2.5,Math.max(1.5,devicePixelRatio||1));
-  const create=()=>{
-   const c=document.createElement('canvas');
-   c.width=Math.ceil(w*scale);c.height=Math.ceil(h*scale);
-   return c;
-  };
-  const glyph=create(),charges=create(),composite=create();
-  const g=glyph.getContext('2d',{willReadFrequently:true});
-  const m=charges.getContext('2d');
-  const c=composite.getContext('2d');
-  if(!g||!m||!c)throw Error('Magicule glyph canvas unavailable');
-  g.setTransform(scale,0,0,scale,0,0);
-  m.setTransform(scale,0,0,scale,0,0);
-  const letterPixels=[];
-  elements.forEach((el,i)=>{
-   const r=rects[i],style=getComputedStyle(el);
-   g.font=style.fontWeight+' '+style.fontSize+' '+style.fontFamily;
-   g.textAlign='center';g.textBaseline='middle';g.fillStyle='#fff';
-   g.fillText(el.textContent.trim(),r.left-left+r.width/2,r.top-top+r.height*.53);
-   letterPixels.push({x0:Math.max(0,Math.floor((r.left-left)*scale)),
-                      y0:Math.max(0,Math.floor((r.top-top)*scale)),
-                      x1:Math.min(glyph.width,Math.ceil((r.right-left)*scale)),
-                      y1:Math.min(glyph.height,Math.ceil((r.bottom-top)*scale))});
-  });
-  const image=g.getImageData(0,0,glyph.width,glyph.height).data;
-  const points=[];
-  letterPixels.forEach((bounds,i)=>{
-   const candidates=[];
-   const step=spacing>10?2:1;
-   for(let y=bounds.y0;y<bounds.y1;y+=step){
-    for(let x=bounds.x0;x<bounds.x1;x+=step){
-     if(image[(y*glyph.width+x)*4+3]>125)candidates.push({x,y});
-    }
-   }
-   const n=MAGICULE_PER_LETTER[i];
-   if(!candidates.length){
-    const r=rects[i];for(let j=0;j<n;j++)points.push({x:r.left+r.width/2,y:r.top+r.height/2});
-    return;
-   }
-   // Evenly spread the collisions across the real filled letter, not a dummy outline.
-   // Farthest-point sampling avoids clusters and makes the word emerge everywhere.
-   let index=Math.floor(random()*candidates.length);
-   const distances=new Float32Array(candidates.length);distances.fill(Infinity);
-   for(let j=0;j<n;j++){
-    const sample=candidates[index];
-    points.push({x:left+(sample.x+.5)/scale,y:top+(sample.y+.5)/scale});
-    let next=0,best=-1;
-    for(let k=0;k<candidates.length;k++){
-     const q=candidates[k],dx=q.x-sample.x,dy=q.y-sample.y;
-     const d=dx*dx+dy*dy;if(d<distances[k])distances[k]=d;
-     const score=distances[k];
-     if(score>best){best=score;next=k}
-    }
-    index=next;
-   }
-  });
-  return {left,top,w,h,glyph,charges,composite,maskCtx:m,compositeCtx:c,points};
- }
- function stamp(surface,point,radius){
-  const x=point.x-surface.left,y=point.y-surface.top;
-  const brush=surface.maskCtx.createRadialGradient(x,y,1,x,y,radius);
-  brush.addColorStop(0,'rgba(255,255,255,1)');
-  brush.addColorStop(.60,'rgba(255,255,255,.98)');
-  brush.addColorStop(1,'rgba(255,255,255,0)');
-  const c=surface.maskCtx;
-  c.fillStyle=brush;c.beginPath();c.arc(x,y,radius,0,Math.PI*2);c.fill();
- }
- function geometry(){
-  width=Math.max(1,innerWidth);height=Math.max(1,innerHeight);
-  dpr=Math.min(1.5,Math.max(1,devicePixelRatio||1));
-  canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
-  ctx.setTransform(dpr,0,0,dpr,0,0);
-  center=makeSurface(letters,16);
-  dock=makeSurface(headerLetters,7);
-  const bounds={minX:Math.min(...center.points.map(p=>p.x)),maxX:Math.max(...center.points.map(p=>p.x)),
-   minY:Math.min(...center.points.map(p=>p.y)),maxY:Math.max(...center.points.map(p=>p.y))};
-  const offsetX=width/2-(bounds.minX+bounds.maxX)/2;
-  const offsetY=height/2-(bounds.minY+bounds.maxY)/2;
-  center.points=center.points.map(p=>({x:p.x+offsetX,y:p.y+offsetY}));
-  origins=magicules.map(p=>{
-   const margin=p.edgeDistance,v=p.edgeAt;
-   if(p.edge===0)return {x:-margin,y:(v*1.3-.15)*height};
-   if(p.edge===1)return {x:width+margin,y:(v*1.3-.15)*height};
-   if(p.edge===2)return {x:(v*1.3-.15)*width,y:-margin};
-   return {x:(v*1.3-.15)*width,y:height+margin};
-  });
-  controls=magicules.map(p=>{
-   const from=origins[p.i],to=center.points[p.i];
-   const dx=to.x-from.x,dy=to.y-from.y;
-   const distance=Math.hypot(dx,dy);
-   const bend=p.spin*(Math.min(145,distance*.21));
-   const normalX=-dy/Math.max(1,distance),normalY=dx/Math.max(1,distance);
-   return {c1:{x:from.x+dx*.24+normalX*bend,y:from.y+dy*.24+normalY*bend},
-           c2:{x:to.x+normalX*bend*.52-dx*.12,y:to.y+normalY*bend*.52-dy*.12}};
-  });
-  // Reconstruct a partially formed word if the window resizes mid-flight.
-  for(const p of magicules){
-   if(p.centerCharged)stamp(center,center.points[p.i],17);
-   if(p.dockCharged)stamp(dock,dock.points[p.i],5);
-  }
- }
- function living(p,time){
-  return {x:(Math.sin(time*p.rate+p.phase)+.22*Math.sin(time*.004+p.phase*1.8))*p.wiggle,
-          y:(Math.cos(time*p.rate*.91+p.phase*1.3)+.22*Math.sin(time*.0034+p.phase))*p.wiggle*.7};
- }
- function arrivalProgress(p,time){
-  return clamp((time-85-p.delay)/(SINGULARITY.travel+p.extraTravel));
- }
- function flight(p,time){
-  const u=arrivalProgress(p,time);
-  const q=Math.pow(u,1.75);
-  const from=origins[p.i],to=center.points[p.i],c=controls[p.i];
-  // Free, independent motion throughout the gathering. As each particle
-  // reaches its glyph target, its movement gradually settles to a tiny shimmer.
-  const drift=living(p,time);
-  const gatherFreedom=(1-smooth((u-.25)/.75));
-  const settle=.18+.82*gatherFreedom;
-  const arrival=smooth((u-.35)/.65);
-  return {x:cubic(from.x,c.c1.x,c.c2.x,to.x,q)+drift.x*(3.8*settle)*arrival,
-          y:cubic(from.y,c.c1.y,c.c2.y,to.y,q)+drift.y*(3.8*settle)*arrival,
-          progress:u};
- }
- function transfer(p,time){
-  const start=SINGULARITY.transfer+p.delay*.19;
-  const u=clamp((time-start)/1330),q=smooth(u);
-  const from=flight(p,SINGULARITY.transfer),to=dock.points[p.i];
-  const drift={x:0,y:0};
-  const dx=to.x-from.x,dy=to.y-from.y,dist=Math.hypot(dx,dy);
-  const bend=Math.sin(p.phase)*Math.min(110,dist*.17);
-  const nx=-dy/Math.max(1,dist),ny=dx/Math.max(1,dist);
-  return {x:cubic(from.x+drift.x,from.x+dx*.24+nx*bend,to.x-dx*.1+nx*bend*.7,to.x,q),
-          y:cubic(from.y+drift.y,from.y+dy*.24+ny*bend,to.y-dy*.1+ny*bend*.7,to.y,q),
-          progress:u};
- }
- function paintSurface(surface,fade,finishStrength,blur){
-  if(fade<=.003)return;
-  const c=surface.compositeCtx;
-  c.setTransform(1,0,0,1,0,0);
-  c.clearRect(0,0,surface.composite.width,surface.composite.height);
-  c.globalCompositeOperation='source-over';c.globalAlpha=1;
-  c.drawImage(surface.glyph,0,0);
-  c.globalCompositeOperation='destination-in';
-  c.drawImage(surface.charges,0,0);
-  c.globalCompositeOperation='source-over';
-  ctx.save();
-  ctx.globalAlpha=fade;
-  ctx.shadowColor='#fff';ctx.shadowBlur=blur;
-  ctx.drawImage(surface.composite,surface.left,surface.top,surface.w,surface.h);
-  if(finishStrength>.002){
-   ctx.shadowBlur=blur*.5;
-   ctx.globalAlpha=fade*finishStrength;
-   ctx.drawImage(surface.glyph,surface.left,surface.top,surface.w,surface.h);
-  }
-  ctx.restore();
- }
- function drawMagicule(p,point,previous,time,opacity){
-  const grownSize=p.size*(1+.10*smooth(arrivalProgress(p,time)));
-  if(opacity<=.008||point.x< -15||point.x>width+15||point.y< -15||point.y>height+15)return;
-  const distance=Math.hypot(point.x-previous.x,point.y-previous.y);
-  if(distance>2.2&&p.i%2===0){
-   ctx.globalAlpha=opacity*.24;ctx.strokeStyle=p.color;
-   ctx.lineCap='round';ctx.lineWidth=.64;
-   const scale=Math.min(1,12/distance);
-   ctx.beginPath();ctx.moveTo(point.x,point.y);
-   ctx.lineTo(point.x-(point.x-previous.x)*scale,point.y-(point.y-previous.y)*scale);
-   ctx.stroke();
-  }
-  if(p.i%7===0){
-   ctx.globalAlpha=opacity*.10;ctx.fillStyle='#fff';
-   ctx.beginPath();ctx.arc(point.x,point.y,grownSize*3.2,0,Math.PI*2);ctx.fill();
-  }
-  // Brighter only while all particles hold their living, letter-shaped silhouette.
-  const hoverBoost=time>=SINGULARITY.hover&&time<SINGULARITY.transfer?1.18:1;
-  const pulse=(.81+.19*Math.sin(time*p.rate*2.2+p.phase+Math.sin(time*.002+p.i*.12)))*hoverBoost;
-  ctx.globalAlpha=Math.min(1,opacity*pulse);ctx.fillStyle=p.color;
-  ctx.beginPath();ctx.arc(point.x,point.y,grownSize,0,Math.PI*2);ctx.fill();
-  ctx.globalAlpha=1;
- }
- function render(now){
-  const time=now-started;
-  ctx.clearRect(0,0,width,height);
-  const intoTransfer=time>=SINGULARITY.transfer;
-  for(const p of magicules){
-   let at,previous,opacity;
-   if(intoTransfer){
-    at=transfer(p,time);previous=transfer(p,time-32);
-    if(at.progress>.965&&!p.dockCharged){
-     p.dockCharged=true;stamp(dock,dock.points[p.i],5.2);
-    }
-    opacity=p.alpha*(1-smooth((time-(SINGULARITY.end-140))/130));
-   }else{
-    at=flight(p,time);previous=flight(p,time-27);
-    if(at.progress>.955&&!p.centerCharged){
-     p.centerCharged=true;stamp(center,center.points[p.i],17);
-    }
-    opacity=p.alpha*(.85+.15*smooth(time/800));
-   }
-   drawMagicule(p,at,previous,time,opacity);
-  }
-  // Android parity: keep the center particle-only; reveal letters after docking.
-  if(time>=SINGULARITY.reveal)document.querySelector('.brand h1')?.classList.add('intro-final-reveal');
-  if(time>2900)veil.style.opacity=String(1-smooth((time-2900)/800));
-  if(time>=SINGULARITY.end){finish();return}
- }
- function finish(){
-  if(stopped)return;
-  stopped=true;cancelAnimationFrame(frame);
-  clearTimeout(fallback);clearTimeout(watchdog);clearTimeout(resizeTimer);
-  removeEventListener('resize',onResize);
-  recoverWrldIntro(intro);
- }
- function onResize(){
-  if(stopped)return;
-  clearTimeout(resizeTimer);
-  resizeTimer=setTimeout(()=>{
-   if(stopped)return;
-   try{geometry()}catch(error){console.warn('WRLD singularity resize recovered',error);finish()}
-  },120);
- }
- if(reduced){
-  document.body.classList.add('wrld-intro-running');
-  veil.style.transition='opacity .2s ease';
-  requestAnimationFrame(()=>{if(!stopped)veil.style.opacity='0'});
-  fallback=setTimeout(finish,280);
-  return;
- }
- try{geometry()}
- catch(error){console.warn('WRLD singularity geometry recovered',error);finish();return}
- document.body.classList.add('wrld-intro-running');
- addEventListener('resize',onResize,{passive:true});
- // A frame request is wrapped so any drawing error can never trap the player.
- function animationFrame(now){
-  if(stopped)return;
-  try{
-   render(now);
-   if(!stopped)frame=requestAnimationFrame(animationFrame);
-  }catch(error){
-   console.warn('WRLD singularity animation recovered',error);
-   finish();
-  }
- }
- frame=requestAnimationFrame(animationFrame);
-}
-function replayWrldIntro(){
- if($('wrldIntro')||!wrldIntroMarkup)return;
- document.body.insertAdjacentHTML('afterbegin',wrldIntroMarkup);
- const overlay=$('wrldIntro');
- if(overlay)overlay.style.pointerEvents='none';
- try{startWrldIntro()}
- catch(error){console.warn('WRLD singularity replay recovered',error);recoverWrldIntro(overlay)}
-}
-$('replayIntro').addEventListener('click',replayWrldIntro);
-// Startup is instant; the old animation is only available on explicit preview.
 let cloudConnected=false;
 let account={complete:false,localEnabled:false,configured:false,legacy:false,profile:null,scale:1};
-let accountBusy=false,sourceEpoch=0,desktopInitialized=false,collectionSerial=0,collectionPending=0;
+let googleSignInBusy=false,accountBusy=false,sourceEpoch=0,desktopInitialized=false,collectionSerial=0,collectionPending=0;
 function renderCloudKeyControls(){
  const p=account.profile;
  $('profileIdentity').hidden=!p;
  $('profileName').textContent=p?.name||'Google account';$('profileEmail').textContent=p?.email||'';
  $('profileAvatar').textContent=(p?.name||p?.email||'G').split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase();
  $('profileSignIn').hidden=!!p;$('profileLink').hidden=!!p||!account.legacy;$('profileSignOut').hidden=!p;
+ $('profileCancelSignIn').hidden=$('setupCancelSignIn').hidden=!googleSignInBusy;
  $('profileSignIn').disabled=accountBusy;$('profileLink').disabled=accountBusy;$('profileSignOut').disabled=accountBusy;
  $('sourceLocal').hidden=!account.localEnabled;$('localPlayerToggle').checked=account.localEnabled;
 }
@@ -2530,18 +2183,30 @@ async function selectLibrarySource(source,force=false){
  await Promise.all([loadTracks(),fetchCollections()]);
  // The cloud collections snapshot includes history.
 }
+function setSignInStatus(message,error=false){
+ for(const id of ['setupStatus','profileSignInStatus']){
+  const status=$(id);status.textContent=message;status.classList.toggle('error',error);
+  if(id==='profileSignInStatus')status.hidden=!message;
+ }
+}
 async function doGoogle(link=false){
  if(accountBusy)return;
  if(!nativeUI()?.sign_in_google){toast('Open WRLD for Windows to sign in.');return}
- accountBusy=true;renderCloudKeyControls();$('setupSignIn').disabled=true;$('setupStatus').textContent='Complete sign-in in your browser…';
+ googleSignInBusy=accountBusy=true;renderCloudKeyControls();$('setupSignIn').disabled=true;setSignInStatus('Complete sign-in in your browser…');
  try{
-  if(state.cloudSource==='cloud')clearSourceState();
   await nativeUI().sign_in_google(link);
-  account=await nativeUI().setup_info();$('setupStatus').textContent='';
+  account=await nativeUI().setup_info();setSignInStatus('');
   if(!renderSetup())await selectLibrarySource('cloud',true);
- }catch(e){$('setupStatus').textContent=String(e.message||e);toast(String(e.message||e));if(account.complete&&account.configured&&state.cloudSource==='cloud')await selectLibrarySource('cloud',true)}
- finally{accountBusy=false;$('setupSignIn').disabled=false;renderCloudKeyControls()}
+ }catch(e){const message=String(e.message||e);setSignInStatus(message,true);toast(message)}
+ finally{googleSignInBusy=accountBusy=false;$('setupSignIn').disabled=false;renderCloudKeyControls()}
 }
+async function cancelGoogle(){
+ if(!googleSignInBusy)return;
+ try{if(await nativeUI().cancel_google_sign_in())setSignInStatus('Cancelling sign-in…');else setSignInStatus('Sign-in is completing. Please wait.')}
+ catch(e){setSignInStatus(String(e.message||e),true)}
+}
+$('setupCancelSignIn').addEventListener('click',cancelGoogle);
+$('profileCancelSignIn').addEventListener('click',cancelGoogle);
 async function signOut(){
  if(accountBusy)return;accountBusy=true;
  try{if(state.cloudSource==='cloud')clearSourceState();account=await nativeUI().sign_out_google();if(!renderSetup())await selectLibrarySource('local',true)}
