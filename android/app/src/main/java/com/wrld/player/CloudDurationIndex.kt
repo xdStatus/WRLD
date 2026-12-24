@@ -16,19 +16,22 @@ import javax.net.ssl.HttpsURLConnection
  * Only bounded metadata reads, no stored audio, no background scanning while hidden.
  */
 internal class CloudDurationIndex(context: Context) {
-    private val prefs = context.getSharedPreferences("wrld-cloud-duration-v2", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("wrld-cloud-duration-v3", Context.MODE_PRIVATE)
+    private val previousPrefs = context.getSharedPreferences("wrld-cloud-duration-v2", Context.MODE_PRIVATE)
     private val legacyPrefs = context.getSharedPreferences("wrld-cloud-duration-v1", Context.MODE_PRIVATE)
     private val executor = Executors.newSingleThreadExecutor()
     private val generation = AtomicLong()
     private var job: Future<*>? = null
-    private fun fingerprint(song: Song) = CloudDurationPolicy.fingerprint(song.cloudRevision, song.dateModified, song.sizeBytes)
+    private fun fingerprint(song: Song) = CloudDurationPolicy.fingerprint(song.objectVersion.ifBlank { song.cloudRevision }, song.dateModified, song.sizeBytes)
     private fun cached(song: Song): CloudDurationPolicy.Cached? {
         val key = fingerprint(song)
-        val current = CloudDurationPolicy.decode(prefs.getString(song.id, null), key)
-        if (current != null) return current
+        val current = prefs.getString(song.id, null)
+        if (current != null) return CloudDurationPolicy.decode(current, key)
         // Keep successful old lengths but retry old failed probes immediately.
-        return CloudDurationPolicy.decode(legacyPrefs.getString(song.id, null), key)
-            ?.takeIf { CloudDurationPolicy.valid(it.duration) }
+        val oldKey = CloudDurationPolicy.fingerprint(song.cloudRevision, song.dateModified, song.sizeBytes)
+        return listOf(previousPrefs, legacyPrefs).firstNotNullOfOrNull { old ->
+            CloudDurationPolicy.decode(old.getString(song.id, null), oldKey)?.takeIf { CloudDurationPolicy.valid(it.duration) }
+        }
     }
     private fun store(entries: Map<Song, Long>) {
         if (entries.isEmpty()) return
@@ -57,7 +60,7 @@ internal class CloudDurationIndex(context: Context) {
                 CloudDurationPolicy.valid(fromLocal) -> fromLocal
                 else -> 0L
             }
-            if (duration > 0 && duration != fromCache) updates[song] = duration
+            if (duration > 0 && (duration != fromCache || prefs.getString(song.id, null) == null)) updates[song] = duration
             song.copy(durationMs = duration)
         }
         store(updates)

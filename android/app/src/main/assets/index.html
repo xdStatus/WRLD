@@ -323,7 +323,7 @@ input[type=range]{accent-color:#eee;cursor:pointer}
     <span>Shuffle All</span>
    </button>
    <span id="luckIndicator" class="luck-indicator" aria-label="Favorite luck multiplier" hidden></span>
-    <span class="shuffle-hint">Play your entire library in random order</span>
+    <span class="shuffle-hint">Luck</span>
  </div>
  <nav class="tabs" aria-label="Library views">
   <button class="tab active" data-view="all">All songs</button>
@@ -401,7 +401,7 @@ input[type=range]{accent-color:#eee;cursor:pointer}
 "use strict";
 const el=function(id){return document.getElementById(id)};
 const call=function(method){try{if(!window.WRLDNative)return;var args=Array.prototype.slice.call(arguments,1);return window.WRLDNative[method].apply(window.WRLDNative,args)}catch(error){notice("Android connection unavailable");}};
-const app={songs:[],map:new Map(),liked:new Set(),playlists:[],history:[],cloud:{source:"device",url:"https://wrld-cloud.zaavangonzaless.workers.dev",configured:false,status:"Enter your access key to connect."},settings:{fadeIn:false,fadeOut:false,gapless:true,fadeDurationMs:2000},view:"all",playlistId:"",query:"",sort:"title",sortReversed:false,visible:[],displayed:0,player:{id:"",playing:false,position:0,duration:0,volume:0.1,repeat:"off"},menuSong:"",permission:false,libraryLoading:true,durationProgress:"",version:"2.0.19",listeningMs:0,updates:{state:"idle",latest:"",message:"Not checked yet."}};
+const app={songs:[],map:new Map(),liked:new Set(),playlists:[],history:[],cloud:{source:"device",url:"https://wrld-cloud.zaavangonzaless.workers.dev",configured:false,role:"",inviteSupport:false,editKey:false,status:"Open a WRLD invitation to connect."},settings:{fadeIn:false,fadeOut:false,gapless:true,fadeDurationMs:2000},view:"all",playlistId:"",query:"",sort:"title",sortReversed:false,visible:[],displayed:0,player:{id:"",playing:false,position:0,duration:0,volume:0.1,repeat:"off"},menuSong:"",permission:false,libraryLoading:true,durationProgress:"",sharedDurationProgress:"",version:"2.0.20",listeningMs:0,updates:{state:"idle",latest:"",message:"Not checked yet."}};
 const luck={enabled:false,multiplier:3};
 function clampLuck(value){
  var n=Number(value);
@@ -451,10 +451,10 @@ function libraryPresentation(state){
  if(state.view==="history"){emptyTitle="No recently played songs";emptyCopy="Play a song to start your listening history."}
  else if(state.view==="liked"&&count){emptyTitle="No liked songs yet";emptyCopy="Tap the heart on a song to add it to your favorites."}
  else if(state.view==="playlist"&&count){emptyTitle="No songs in this playlist";emptyCopy="Add songs using the song options."}
- if(needsKey){emptyTitle="Connect WRLD Cloud";emptyCopy="Enter your access key in Settings to load your songs."}
- else if(failed){emptyTitle="Cloud library unavailable";emptyCopy="Check your connection, then rescan your music library in Settings."}
+ if(needsKey){emptyTitle="Connect WRLD Cloud";emptyCopy="Open your WRLD invitation link, or use owner setup in Settings."}
+ else if(failed){emptyTitle="Cloud library unavailable";emptyCopy="Check your connection, then reopen WRLD."}
  else if(loading){emptyTitle="Loading your library";emptyCopy="Your songs will appear here shortly."}
- else if(state.permission&&!cloud){emptyTitle="No songs here yet";emptyCopy="Allow music access in Settings, then tap Rescan."}
+ else if(state.permission&&!cloud){emptyTitle="No songs here yet";emptyCopy="Allow music access in Android Settings and reopen WRLD."}
  else if(state.query.trim()&&count){emptyTitle="No matching songs";emptyCopy="Try changing your search."}
  return {heading:heading,emptyTitle:emptyTitle,emptyCopy:emptyCopy,
   queueFooter:"Tap a song to play it, or × to remove it from Up Next. "+(cloud?"Music streams from WRLD Cloud.":"Your music stays on your device."),
@@ -749,6 +749,7 @@ function setView(name,id,fromQuickNav){
  stage.classList.remove("view-changing","view-entering");
  // A quick-bar tap may originate thousands of pixels down a list. Open
  // the destination at its top without animating a huge, off-screen snapshot.
+ if(name==="settings"){stage.classList.remove("is-sliding");scrollNavigationToTop();render();refreshTabData(name);return}
  if(fromQuickNav){scrollNavigationToTop();render();refreshTabData(name);return}
  if(reduceMotion||!stage.animate){
   render();refreshTabData(name);
@@ -1122,15 +1123,15 @@ function renderSettings(){
     '<button class="cloud-source-btn'+(app.cloud.source==='device'?' active':'')+'" data-music-source="device" type="button">On this device</button>'+
     '<button class="cloud-source-btn'+(app.cloud.source==='cloud'?' active':'')+'" data-music-source="cloud" type="button">WRLD Cloud</button>'+
    '</div>'+
-   '<label class="cloud-source-label">Cloudflare Worker · https://wrld-cloud.zaavangonzaless.workers.dev</label>'+
-   '<label class="cloud-source-label" for="cloudAccessKey">Private access key (saved securely on this phone)</label>'+
-   '<div class="cloud-input-row"><input id="cloudAccessKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="'+(app.cloud.configured?'Key saved · leave blank to keep':'Paste WRLD_ACCESS_TOKEN')+'"><button type="button" data-save-cloud="1">Connect</button></div>'+
    '<div class="cloud-status'+(cloudConnected()?' is-connected':'')+'" id="cloudStatus">'+esc(app.cloud.status)+'</div>'+
-   '<div class="cloud-help">Your music streams from your private Cloudflare R2 bucket. No Tailscale, Windows server or local music files required. Do not share your access key.</div>'+
+   (!app.cloud.configured?'<div class="cloud-help">Open the private WRLD invitation sent to you to connect automatically.</div>':'<div class="cloud-help">'+(app.cloud.role==="guest"?'Your guest connection is saved. Your likes and history are private to your profile.':'Your owner connection is saved securely on this phone.')+'</div>')+
+   (app.cloud.role!=="guest"&&app.cloud.editKey?'<div class="cloud-input-row"><input id="cloudAccessKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Owner access key"><button type="button" data-save-cloud="1">Connect</button></div>':'')+
+   (app.cloud.role!=="guest"?'<button type="button" class="settings-action" data-owner-setup="1"><span>'+(app.cloud.editKey?'Cancel owner setup':app.cloud.configured?'Change owner connection':'Owner setup')+'</span><span aria-hidden="true">›</span></button>':'')+
+   (app.cloud.configured&&app.cloud.role==="owner"&&app.cloud.source==="cloud"&&app.cloud.inviteSupport?'<button type="button" class="settings-action" data-invite-friend="1"><span>Invite a friend<small>Share a one-time link · expires in 48 hours</small></span><span aria-hidden="true">↗</span></button><button type="button" class="settings-action" data-manage-guests="1"><span>Manage guest access</span><span aria-hidden="true">›</span></button>':'')+
+   (app.cloud.source==="cloud"&&app.cloud.configured?'<div class="cloud-help" id="sharedDurationProgress">'+esc(app.sharedDurationProgress||"Checking shared song lengths…")+'</div>':'')+
    (app.cloud.source==="cloud"?'<button type="button" class="settings-action" data-index-durations="1"><span>Find song lengths now<small id="durationProgress">'+esc(app.durationProgress||"Automatically finds lengths on Wi-Fi.")+'</small><small>Tap to index now; may use mobile data.</small></span><span aria-hidden="true">↻</span></button>':'')+
   '</div>'+
-  '<div class="settings-heading">Library</div>'+
-  '<div class="settings-panel"><button class="settings-action" data-rescan-library="1"><span>Rescan music library<small>'+esc(libraryPresentation(app).rescan)+'</small></span><span aria-hidden="true">↻</span></button></div>'+
+
   '<div class="settings-heading">Updates</div>'+
   '<div class="settings-panel">'+
    '<button class="settings-action" id="checkAndroidUpdates" type="button" data-check-updates="1"><span>Check for Android updates<small>'+esc(app.updates.message)+'</small></span><span aria-hidden="true">↻</span></button>'+
@@ -1300,8 +1301,11 @@ function openTrackMenu(id){
 }
 function createDialog(){showSheet("New playlist",'<p>Name your collection.</p><input id="newPlaylistName" maxlength="70" placeholder="Playlist name" autocomplete="off"><button class="sheet-primary" id="confirmPlaylist">Create playlist</button>');setTimeout(function(){el("newPlaylistName")&&el("newPlaylistName").focus()},100)}
 el("list").addEventListener("click",function(event){
- var b=event.target.closest("[data-like],[data-menu],[data-create],[data-open],[data-delete],[data-back],[data-song],[data-rescan-library],[data-check-updates],[data-download-update],[data-music-source],[data-save-cloud],[data-index-durations]");
+ var b=event.target.closest("[data-like],[data-menu],[data-create],[data-open],[data-delete],[data-back],[data-song],[data-check-updates],[data-download-update],[data-music-source],[data-save-cloud],[data-index-durations],[data-owner-setup],[data-invite-friend],[data-manage-guests]");
  if(!b)return;
+ if(b.dataset.ownerSetup){app.cloud.editKey=!app.cloud.editKey;renderSettings();return}
+ if(b.dataset.inviteFriend){call("createCloudInvite");return}
+ if(b.dataset.manageGuests){call("requestCloudGuests");return}
  if(b.dataset.indexDurations){call("indexCloudDurations");return}
  if(b.dataset.musicSource){call("setMusicSource",b.dataset.musicSource);return}
  if(b.dataset.saveCloud!==undefined){
@@ -1309,12 +1313,11 @@ el("list").addEventListener("click",function(event){
   if(field){
    var token=field.value.trim();field.value="";
    if(!token){call("setMusicSource","cloud");call("requestLibrary")}
-   else call("setCloudToken",token);
+   else {app.cloud.editKey=false;call("setCloudToken",token)}
    app.cloud.status="Connecting…";var status=el("cloudStatus");if(status)status.textContent=app.cloud.status;
   }
   return;
  }
- if(b.dataset.rescanLibrary){call("requestLibrary");notice("Refreshing library…");return}
  if(b.dataset.checkUpdates){call("checkForUpdates");return}
  if(b.dataset.downloadUpdate){call("downloadUpdate");return}
  if(b.dataset.like){call("setLike",b.dataset.like,!app.liked.has(b.dataset.like));return}
@@ -1692,6 +1695,8 @@ document.addEventListener("keydown",function(e){
 el("closeSheet").addEventListener("click",hideSheet);
 el("sheetBody").addEventListener("click",function(e){
  var b=e.target.closest("button");if(!b)return;
+ if(b.dataset.revokeGuest){var profile=b.dataset.revokeGuest;showSheet("Revoke guest access?",'<p>This profile will no longer be able to access WRLD Cloud. Its personal collections are retained.</p><button class="sheet-primary" data-confirm-revoke-guest="'+esc(profile)+'">Revoke access</button>');return}
+ if(b.dataset.confirmRevokeGuest){hideSheet();call("revokeCloudGuest",b.dataset.confirmRevokeGuest);return}
  if(b.dataset.playNext){playNext(app.menuSong);hideSheet();return}
  if(b.dataset.add){call("togglePlaylist",b.dataset.add,app.menuSong);hideSheet();notice("Playlist updated");return}
  if(b.dataset.create){createDialog();return}
@@ -1797,14 +1802,15 @@ window.WRLD={
   app.cloud.source=source;
   app.cloud.url=String(data.url||"");
   app.cloud.configured=!!data.configured;
+  app.cloud.role=String(data.role||"");app.cloud.inviteSupport=!!data.inviteSupport;
   if(changed){
-   app.durationProgress="";durationSortDirty=false;clearTimeout(durationSortTimer);durationSortTimer=0;
+   app.durationProgress="";app.sharedDurationProgress="";durationSortDirty=false;clearTimeout(durationSortTimer);durationSortTimer=0;
    if(songDrag)endSongDrag(0,0,true);
    closeSortPopover(false);
    app.permission=false;
    app.libraryLoading=true;
    app.cloud.status=source==="cloud"&&app.cloud.configured?"Connecting to WRLD Cloud…":
-    (app.cloud.configured?"Access key saved · select WRLD Cloud to connect.":"Enter your access key to connect.");
+    (app.cloud.configured?"Connection saved · select WRLD Cloud to connect.":"Open a WRLD invitation to connect.");
   }
   refreshLibraryPresentation();
   if(app.view==="settings")renderSettings();
@@ -1819,6 +1825,22 @@ window.WRLD={
   refreshLibraryPresentation();
   var label=el("cloudStatus");if(label){label.textContent=app.cloud.status;label.classList.toggle("is-connected",cloudConnected());}
   if(app.cloud.source==="cloud"&&!app.songs.length&&app.view!=="settings"&&["all","liked","history","playlist"].includes(app.view))render();
+ },
+ receiveCloudGuests:function(guests){
+  if(app.cloud.role!=="owner")return;
+  var rows=Array.isArray(guests)?guests:[];
+  var out=rows.length?"":'<div class="empty">No guest invitations yet.</div>';
+  rows.forEach(function(g,i){
+   var status=g.revokedAt?"Revoked":g.redeemedAt?"Active":g.expiresAt<Date.now()?"Expired":"Awaiting acceptance";
+   var label="Guest "+(rows.length-i)+" · "+status;
+   out+='<div class="sheet-choice"><span>'+esc(label)+'</span>'+
+    (!g.revokedAt&&(g.redeemedAt||g.expiresAt>Date.now())?'<button type="button" class="outline" data-revoke-guest="'+esc(g.id)+'">Revoke</button>':'')+'</div>';
+  });
+  showSheet("Guest access",out);
+ },
+ receiveSharedDurationProgress:function(message){
+  if(app.cloud.source!=="cloud")return;
+  app.sharedDurationProgress=String(message||"");var node=el("sharedDurationProgress");if(node)node.textContent=app.sharedDurationProgress;
  },
  receiveDurationProgress:function(message){
   if(app.cloud.source!=="cloud")return;
@@ -1880,7 +1902,7 @@ window.WRLD={
   if(app.player.id && app.view==="history")call("requestHistory");
  }},
  setUiActive:function(value){foreground=!!value;if(!foreground)closeSortPopover(false);updateVisualActivity();if(foreground)scheduleDurationResort()},
- permissionDenied:function(){if(app.cloud.source!=="device")return;resetTrackWindow();app.permission=true;app.libraryLoading=false;refreshLibraryPresentation();el("list").innerHTML='<div class="empty"><b>Allow music access</b>Enable Music permission in Android Settings, then return and use Rescan.<div style="margin-top:16px"><button class="outline" id="rescan">Rescan</button></div></div>';var b=el("rescan");if(b)b.addEventListener("click",function(){call("requestLibrary")})},
+ permissionDenied:function(){if(app.cloud.source!=="device")return;resetTrackWindow();app.permission=true;app.libraryLoading=false;refreshLibraryPresentation();el("list").innerHTML='<div class="empty"><b>Allow music access</b>Enable Music permission in Android Settings, then tap Refresh.<div style="margin-top:16px"><button class="outline" id="rescan">Refresh</button></div></div>';var b=el("rescan");if(b)b.addEventListener("click",function(){call("requestLibrary")})},
  showMessage:notice
 };
 renderNow();

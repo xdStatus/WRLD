@@ -11,7 +11,9 @@ import javax.net.ssl.HttpsURLConnection
 object CloudLibrary {
     const val BASE_URL = "https://wrld-cloud.zaavangonzaless.workers.dev"
 
-    fun fetch(accessToken: String): List<Song> {
+    data class Catalog(val songs: List<Song>, val durationStore: Boolean, val role: String, val invites: Boolean)
+
+    fun fetch(accessToken: String): Catalog {
         require(accessToken.isNotBlank()) { "Enter your private WRLD Cloud access key in Settings." }
         val connection = URL("$BASE_URL/api/tracks").openConnection() as HttpsURLConnection
         connection.connectTimeout = 9000
@@ -55,20 +57,27 @@ object CloudLibrary {
                 val modified = try {
                     java.time.Instant.parse(edited).epochSecond
                 } catch (_: Exception) { 0L }
+                val duration = CloudDurationPolicy.catalogDuration(item.optDouble("durationMs", 0.0), item.optDouble("duration", 0.0))
                 results.add(Song(
                     id = id,
                     title = name,
                     artist = item.optString("artist", "Juice WRLD"),
                     album = "WRLD Cloud",
-                    durationMs = CloudDurationPolicy.catalogDuration(item.optDouble("durationMs", 0.0), item.optDouble("duration", 0.0)),
+                    durationMs = duration,
                     dateModified = modified,
                     uri = Uri.parse(BASE_URL + path),
                     fileName = key.substringAfterLast('/'),
                     sizeBytes = item.optLong("size", 0L).coerceAtLeast(0L),
-                    cloudRevision = edited
+                    cloudRevision = edited,
+                    cloudKey = key,
+                    objectVersion = item.optString("revision", ""),
+                    cloudDurationMs = duration,
+                    cloudDurationQuality = if (duration > 0) item.optInt("durationQuality", 1).coerceIn(1, 2) else 0
                 ))
             }
-            return results
+            return Catalog(results, data.optBoolean("durationStore", false),
+                data.optString("accessRole", if (accessToken.startsWith("guest_")) "guest" else "owner"),
+                data.optBoolean("inviteSupport", false))
         } finally {
             connection.disconnect()
         }

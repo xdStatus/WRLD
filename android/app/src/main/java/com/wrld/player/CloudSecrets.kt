@@ -20,6 +20,10 @@ object CloudSecrets {
         require(token.length in 32..512 && token.all { it.isLetterOrDigit() || it == '-' || it == '_' }) {
             "Enter a valid access key (at least 32 characters)."
         }
+        write(context, token, CIPHERTEXT, NONCE)
+    }
+
+    private fun write(context: Context, value: String, cipherSlot: String, nonceSlot: String) {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         if (!store.containsAlias(KEY_ALIAS)) {
             val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
@@ -33,18 +37,20 @@ object CloudSecrets {
         val key = store.getKey(KEY_ALIAS, null)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
-        val ciphertext = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
+        val ciphertext = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(CIPHERTEXT, Base64.encodeToString(ciphertext, Base64.NO_WRAP))
-            .putString(NONCE, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            .putString(cipherSlot, Base64.encodeToString(ciphertext, Base64.NO_WRAP))
+            .putString(nonceSlot, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
             .apply()
     }
 
-    fun read(context: Context): String {
+    fun read(context: Context): String = readSlot(context, CIPHERTEXT, NONCE)
+
+    private fun readSlot(context: Context, cipherSlot: String, nonceSlot: String): String {
         return try {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val value = prefs.getString(CIPHERTEXT, null) ?: return ""
-            val nonce = prefs.getString(NONCE, null) ?: return ""
+            val value = prefs.getString(cipherSlot, null) ?: return ""
+            val nonce = prefs.getString(nonceSlot, null) ?: return ""
             val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             val key = store.getKey(KEY_ALIAS, null) ?: return ""
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -52,5 +58,20 @@ object CloudSecrets {
                 GCMParameterSpec(128, Base64.decode(nonce, Base64.NO_WRAP)))
             String(cipher.doFinal(Base64.decode(value, Base64.NO_WRAP)), Charsets.UTF_8)
         } catch (_: Exception) { "" }
+    }
+
+    // A pending redeem is encrypted and reusable after a network interruption.
+    fun pendingGuest(context: Context, code: String): String {
+        require(code.matches(Regex("[a-f0-9]{64}")))
+        val old = readSlot(context, "pending_invite_cipher", "pending_invite_nonce")
+        if (old.startsWith("$code:")) return old.substringAfter(':')
+        val bytes = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        val credential = "guest_" + bytes.joinToString("") { "%02x".format(it) }
+        write(context, "$code:$credential", "pending_invite_cipher", "pending_invite_nonce")
+        return credential
+    }
+    fun clearPendingGuest(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove("pending_invite_cipher").remove("pending_invite_nonce").apply()
     }
 }

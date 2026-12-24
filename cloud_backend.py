@@ -168,7 +168,8 @@ def list_tracks() -> dict:
         title = str(track.get("title") or Path(key).stem)[:300]
         artist = str(track.get("artist") or "Juice WRLD")[:200]
         ext = Path(key).suffix.lower()
-        raw_duration = track.get("duration")
+        raw_ms = track.get("durationMs")
+        raw_duration = raw_ms / 1000 if isinstance(raw_ms, (int, float)) and not isinstance(raw_ms, bool) and 0 < raw_ms < 86400000 else track.get("duration")
         duration = raw_duration if isinstance(raw_duration, (int, float)) and not isinstance(raw_duration, bool) and 0 < raw_duration < 86400 else 0
         song = {"id": identifier, "title": title, "artist": artist,
                 "album": "WRLD Cloud", "duration": duration, "bytes": int(track.get("size") or 0),
