@@ -76,9 +76,14 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:1px solid 
 .luck-indicator[hidden]{display:none}
 .shuffle-hint{font-size:11px;color:#999;line-height:1.4;min-width:0}
 /* Mobile WRLD settings, visually consistent with playlists and controls. */
-.settings-page{display:flex;flex-direction:column;gap:10px;padding:12px 0 23px}
-.settings-heading{color:#979797;text-transform:uppercase;letter-spacing:.22em;font-size:10px;margin:17px 1px 6px;font-weight:650}
-.cloud-source-row{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:15px}
+.settings-page{display:flex;flex-direction:column;padding:0 0 20px}
+.settings-heading{color:#a0a0a0;text-transform:uppercase;letter-spacing:.19em;font-size:10px;line-height:1.3;margin:18px 1px 7px;font-weight:650}
+.settings-heading:first-child{margin-top:2px}
+.shell.is-settings .hero{display:none}
+.shell.is-settings #viewStage>.toolbar{min-height:0;padding:16px 0 12px}
+.shell.is-settings #viewStage>.toolbar .toolbar-title{font-size:19px;line-height:1.2}
+.shell.is-settings #sectionSubtitle{display:none}
+.cloud-source-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:13px 14px 10px}
 .cloud-source-btn{min-height:43px;border:1px solid rgba(255,255,255,.2);border-radius:11px;color:#aaa;background:rgba(255,255,255,.03);font-size:12px}
 .cloud-source-btn.active{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.55);color:#fff}
 .cloud-source-label{display:block;padding:1px 15px 7px;color:#aaa;font-size:11px}
@@ -88,15 +93,15 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:1px solid 
 .cloud-input-row{display:flex;gap:8px;padding:0 15px 12px}
 .cloud-input-row input{min-width:0;flex:1;padding:11px 10px;border:1px solid rgba(255,255,255,.2);background:#171717;color:#fff;border-radius:10px;font-size:12px}
 .cloud-input-row button{border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.09);border-radius:10px;padding:0 12px;font-size:12px}
-.cloud-status{font-size:11px;color:#a7a7a7;padding:0 15px 15px;line-height:1.5}
+.cloud-status{font-size:11px;color:#a7a7a7;padding:0 14px 11px;line-height:1.5}
 .cloud-status.is-connected{color:#4ade80;font-weight:650;text-shadow:0 0 12px rgba(74,222,128,.19)}
 .settings-about-listening{font-size:12px;color:#eee;margin-top:14px;font-weight:600}
 .settings-about-listening strong{color:#4ade80;font-variant-numeric:tabular-nums}
-.cloud-help{color:#989898;font-size:10px;line-height:1.6;padding:0 15px 16px}
+.cloud-help{color:#989898;font-size:10px;line-height:1.5;padding:0 14px 12px}
 .settings-panel{border:1px solid rgba(255,255,255,.15);border-radius:17px;background:linear-gradient(135deg,rgba(255,255,255,.07),rgba(255,255,255,.019));overflow:hidden}
-.settings-item{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px;min-height:77px;position:relative}
-.settings-item+.settings-item{border-top:1px solid rgba(255,255,255,.09)}
-.settings-copy{min-width:0;display:flex;flex-direction:column;gap:5px}
+.settings-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;min-height:63px;position:relative}
+.settings-item+.settings-item,.settings-duration+.settings-item{border-top:1px solid rgba(255,255,255,.09)}
+.settings-copy{min-width:0;display:flex;flex-direction:column;gap:4px}
 .settings-copy strong{font-size:13px;font-weight:590;color:#eee}
 .settings-copy small{font-size:11px;color:#a7a7a7;line-height:1.5}
 .settings-item input[type=checkbox]{position:absolute;right:13px;top:50%;transform:translateY(-50%);width:50px;height:44px;margin:0;opacity:0;cursor:pointer;z-index:1}
@@ -105,15 +110,23 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:1px solid 
 .settings-item input[type=checkbox]:checked+.settings-toggle{background:#eee;border-color:#eee}
 .settings-item input[type=checkbox]:checked+.settings-toggle:after{transform:translateX(17px);background:#111}
 .settings-item input[type=checkbox]:focus-visible+.settings-toggle{outline:2px solid white;outline-offset:4px}
-.settings-duration{padding:16px;display:flex;flex-direction:column;gap:12px;border-top:1px solid rgba(255,255,255,.09)}
+.settings-duration{padding:13px 14px;display:flex;flex-direction:column;gap:8px;border-top:1px solid rgba(255,255,255,.09)}
 .settings-duration-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .settings-duration-head strong{font-size:13px;font-weight:590}
 .settings-duration-head output{font-size:12px;color:#ddd;font-variant-numeric:tabular-nums}
-.settings-duration input{width:100%;margin:0;accent-color:#e8e8e8}
-.settings-action{width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px;font-size:13px}
+.settings-duration input{width:100%;height:30px;margin:0;accent-color:#e8e8e8}
+.settings-action{width:100%;min-height:44px;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;font-size:13px;line-height:1.35}
 .settings-action:active{background:rgba(255,255,255,.08)}
 .settings-action small{display:block;color:#aaa;font-size:11px;margin-top:5px}
-.settings-about{padding:19px 16px}
+.settings-profile{display:flex;align-items:center;gap:10px;padding:12px 14px}
+.profile-avatar{display:grid;place-items:center;flex:0 0 36px;height:36px;border:1px solid rgba(255,255,255,.16);border-radius:10px;background:linear-gradient(135deg,#303033,#202022);color:#dedede;font-size:12px;font-weight:650}
+.profile-identity{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px;overflow-wrap:anywhere}
+.profile-identity strong{font-size:14px;line-height:1.25;font-weight:650}
+.profile-email{color:#a3a3a3;font-size:11px;line-height:1.35}
+.profile-sign-out{flex:none;min-height:44px;padding:0 9px;border:1px solid rgba(255,255,255,.17);border-radius:9px;background:rgba(255,255,255,.025);color:#ddd;font-size:11px;white-space:nowrap;transition:background .16s,border-color .16s}
+.profile-sign-out:active{background:rgba(255,255,255,.12);border-color:#888}
+@media(max-width:340px){.settings-profile{gap:8px;padding:12px}.profile-avatar{flex-basis:30px;height:30px}.profile-sign-out{padding:0 7px}}
+.settings-about{padding:14px}
 .settings-about-title{font-size:17px;font-weight:670;letter-spacing:.12em}
 .settings-about-version{font-size:11px;color:#bbb;margin-top:6px}
 .settings-about-desc{color:#999;font-size:11px;line-height:1.7;margin-top:12px}
@@ -452,9 +465,11 @@ function cloudConnected(){return app.cloud.source==="cloud" && app.cloud.status.
 function renderCloudProfile(cloud){
  var profile=cloud.profile;
  var busy=cloud.signingIn;
+ var name=profile&&String(profile.name||"Google account");
+ var initials=name?name.trim().split(/\s+/).slice(0,2).map(function(part){return Array.from(part)[0]||""}).join("").toUpperCase()||"G":"G";
  return '<div class="settings-heading">Profile</div><div class="settings-panel">'+
-  (profile?'<div class="settings-about"><strong>'+esc(profile.name||"Google account")+'</strong><div class="cloud-help">'+esc(profile.email)+'</div></div>'+
-   '<button type="button" class="settings-action" data-sign-out-google="1"><span>Sign out</span><span aria-hidden="true">›</span></button>':
+  (profile?'<div class="settings-profile"><span class="profile-avatar" aria-hidden="true">'+esc(initials)+'</span><div class="profile-identity"><strong>'+esc(name)+'</strong><span class="profile-email">'+esc(profile.email)+'</span></div>'+
+   '<button type="button" class="profile-sign-out" data-sign-out-google="1">Sign out</button></div>':
    '<button type="button" class="settings-action" data-sign-in-google="1"'+(busy?' disabled':'')+'><span>'+ 
     (busy?'Signing in…':cloud.configured?'Link Google account':'Sign in with Google')+
     '<small>'+(cloud.configured?'Keep your existing cloud likes, playlists and history.':'Use your Google account to save your own likes, playlists and history.')+'</small></span><span aria-hidden="true">›</span></button>')+
@@ -775,7 +790,7 @@ function setView(name,id,fromQuickNav){
  stage.classList.remove("view-changing","view-entering");
  // A quick-bar tap may originate thousands of pixels down a list. Open
  // the destination at its top without animating a huge, off-screen snapshot.
- if(name==="settings"){stage.classList.remove("is-sliding");scrollNavigationToTop();render();refreshTabData(name);return}
+ if(name==="settings"){stage.classList.remove("is-sliding");render();scrollNavigationToTop();refreshTabData(name);return}
  if(fromQuickNav){scrollNavigationToTop();render();refreshTabData(name);return}
  if(reduceMotion||!stage.animate){
   render();refreshTabData(name);
@@ -914,12 +929,13 @@ function setView(name,id,fromQuickNav){
 function render(){
  resetTrackWindow();
  var isSettings=app.view==="settings";
+ document.querySelector(".shell").classList.toggle("is-settings",isSettings);
  document.querySelector(".search-wrap").style.display=isSettings?"none":"flex";
  document.querySelector(".shuffle-all-row").style.display=isSettings?"none":"flex";
  document.querySelector(".toolbar").style.display="flex";
  if(isSettings){
   el("sectionTitle").textContent="Settings";
-  el("sectionSubtitle").textContent="Personalize your WRLD experience";
+  el("sectionSubtitle").textContent="";
   el("sortGroup").style.display="none";
   renderSettings();
   return;
