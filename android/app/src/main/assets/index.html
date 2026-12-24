@@ -1298,15 +1298,18 @@ function setText(id,value){
 function renderNow(){
  var song=app.map.get(app.player.id),liked=!!app.player.id&&app.liked.has(app.player.id);
  var idleArtist=app.cloud?.source==="cloud"?"Your music streams from WRLD Cloud":"Your music stays on your phone";
- var chrome=JSON.stringify([app.player.id,app.player.playing,app.player.duration,app.player.repeat,liked,song?.title,song?song.artist:idleArtist]);
+ var playRequested=app.player.playRequested===undefined?app.player.playing:app.player.playRequested;
+ var artist=song?song.artist:idleArtist;
+ if(app.player.buffering&&song)artist="Buffering… · "+artist;
+ var chrome=JSON.stringify([app.player.id,app.player.playing,playRequested,app.player.duration,app.player.repeat,liked,song?.title,artist]);
  if(chrome!==lastPlayerChrome){
   lastPlayerChrome=chrome;
   updateConstellationPlayback();
   setText("currentTitle",song?song.title:"Select a song");
-  setText("currentArtist",song?song.artist:idleArtist);
-  var play=app.player.playing?"Pause":"Play";
+  setText("currentArtist",artist);
+  var play=playRequested?"Pause":"Play";
   if(el("playButton").getAttribute("aria-label")!==play){
-   el("playIcon").innerHTML=app.player.playing?'<rect x="6.5" y="5.5" width="3.5" height="13" rx="1" fill="white" stroke="none"/><rect x="14" y="5.5" width="3.5" height="13" rx="1" fill="white" stroke="none"/>':'<path d="M8.5 5 19 12 8.5 19Z"/>';
+   el("playIcon").innerHTML=playRequested?'<rect x="6.5" y="5.5" width="3.5" height="13" rx="1" fill="white" stroke="none"/><rect x="14" y="5.5" width="3.5" height="13" rx="1" fill="white" stroke="none"/>':'<path d="M8.5 5 19 12 8.5 19Z"/>';
    el("playButton").setAttribute("aria-label",play);
   }
   setText("total",fmt(app.player.duration));
@@ -1911,7 +1914,7 @@ window.WRLD={
   };
   if(app.view==="settings")renderSettings();
  },
- receivePlayer:function(data){var previous=app.player.id;app.player={id:String(data.id||""),playing:!!data.playing,position:Number(data.position)||0,duration:Number(data.duration)||0,volume:Number(data.volume==null?.1:data.volume),repeat:data.repeat||"off"};renderNow();if(previous!==app.player.id){
+ receivePlayer:function(data){var previous=app.player.id;app.player={id:String(data.id||""),playing:!!data.playing,playRequested:data.playRequested===undefined?!!data.playing:!!data.playRequested,buffering:!!data.buffering,position:Number(data.position)||0,duration:Number(data.duration)||0,volume:Number(data.volume==null?.1:data.volume),repeat:data.repeat||"off"};renderNow();if(previous!==app.player.id){
   if(app.player.id && app.view==="history")call("requestHistory");
  }},
  setUiActive:function(value){foreground=!!value;if(!foreground)closeSortPopover(false);updateVisualActivity();if(foreground)scheduleDurationResort()},

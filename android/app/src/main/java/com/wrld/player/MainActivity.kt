@@ -666,6 +666,10 @@ class MainActivity : Activity() {
         val result = JSONObject()
             .put("id", player?.currentMediaItem?.mediaId ?: "")
             .put("playing", player?.isPlaying == true)
+            .put("playRequested", player?.playWhenReady == true && player.mediaItemCount > 0 &&
+                player.playbackState != Player.STATE_ENDED)
+            .put("buffering", musicSource == "cloud" && player?.playWhenReady == true &&
+                player.playbackState == Player.STATE_BUFFERING)
             .put("position", (player?.currentPosition ?: 0L).coerceAtLeast(0L))
             .put("duration", if (duration == C.TIME_UNSET) 0L else duration.coerceAtLeast(0L))
             .put("repeat", when (player?.repeatMode) {
@@ -965,7 +969,7 @@ class MainActivity : Activity() {
 
         private fun mediaItem(song: Song): MediaItem = MediaItem.Builder()
             .setMediaId(song.id)
-            .setUri(song.uri)
+            .setUri(CloudPlaybackCache.mediaUri(song))
             .setMediaMetadata(MediaMetadata.Builder()
                 .setTitle(song.title)
                 .setArtist(song.artist)
@@ -1072,7 +1076,12 @@ class MainActivity : Activity() {
         @JavascriptInterface fun togglePlay() {
             runOnUiThread {
                 val player = controller ?: return@runOnUiThread
-                if (player.isPlaying) player.pause() else if (player.mediaItemCount > 0) player.play()
+                if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) player.pause()
+                else if (player.mediaItemCount > 0) {
+                    if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
+                    if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                    player.play()
+                }
                 sendPlayerState()
             }
         }

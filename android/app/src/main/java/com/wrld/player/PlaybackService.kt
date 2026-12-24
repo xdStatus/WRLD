@@ -7,12 +7,13 @@ import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
@@ -32,19 +33,85 @@ class PlaybackService : MediaSessionService() {
     private var activePlayer: ExoPlayer? = null
     private lateinit var audioStore: AudioSettingsStore
     private var audioSettings = AudioSettings()
-    private lateinit var cloudHttpFactory: DefaultHttpDataSource.Factory
+    private lateinit var cloudCache: CloudPlaybackCache
     private val cloudPrefs by lazy { getSharedPreferences("wrld-cloud", MODE_PRIVATE) }
     private val cloudListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == "worker_token_ciphertext" || key == "worker_token_nonce") refreshCloudAuthorization()
+        if (key == "worker_token_ciphertext" || key == "worker_token_nonce" || key == "source") {
+            refreshCloudAuthorization()
+            cancelNetworkRetry()
+            refreshCloudPrefetch()
+        }
     }
 
     private fun refreshCloudAuthorization() {
         val token = CloudSecrets.read(this)
-        cloudHttpFactory.setDefaultRequestProperties(
-            if (token.isBlank()) emptyMap() else mapOf("Authorization" to "Bearer $token")
-        )
+        cloudCache.updateSession(token, cloudPrefs.getString("source", "device") == "cloud")
     }
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var retryTrack: String? = null
+    private var retryAttempts = 0
+    private val prefetchTick = object : Runnable {
+        override fun run() {
+            val player = activePlayer ?: return
+            cloudCache.tick(player)
+            if (player.playWhenReady && player.playbackState != Player.STATE_ENDED && cloudCache.isCloudItem(player))
+                mainHandler.postDelayed(this, CloudPlaybackPolicy.CHECK_INTERVAL_MS)
+        }
+    }
+
+    private fun refreshCloudPrefetch() {
+        mainHandler.removeCallbacks(prefetchTick)
+        if (!::cloudCache.isInitialized) return
+        val player = activePlayer
+        if (player != null && player.playWhenReady && player.playbackState != Player.STATE_ENDED &&
+            cloudCache.isCloudItem(player)) {
+            cloudCache.tick(player)
+            mainHandler.postDelayed(prefetchTick, CloudPlaybackPolicy.CHECK_INTERVAL_MS)
+        } else cloudCache.cancelPreload()
+    }
+
+    private val retryNetworkPlayback = object : Runnable {
+        override fun run() {
+            val player = activePlayer ?: return
+            if (!player.playWhenReady || !cloudCache.isCloudItem(player) ||
+                player.currentMediaItem?.mediaId != retryTrack) {
+                cancelNetworkRetry()
+                return
+            }
+            if (!cloudCache.networkAvailable()) {
+                mainHandler.postDelayed(this, 5_000L)
+                return
+            }
+            // Media3 retains the failed media item and playback position.
+            player.prepare()
+        }
+    }
+
+    private fun cancelNetworkRetry() {
+        mainHandler.removeCallbacks(retryNetworkPlayback)
+        retryTrack = null
+        retryAttempts = 0
+    }
+
+    private fun scheduleNetworkRetry(player: Player, error: PlaybackException) {
+        val httpStatus = generateSequence<Throwable>(error) { it.cause }
+            .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+            .firstOrNull()?.responseCode
+        val retryable = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+            (httpStatus != null && httpStatus in 500..599)
+        if (!player.playWhenReady || !cloudCache.isCloudItem(player) || !retryable) {
+            cancelNetworkRetry()
+            return
+        }
+        val track = player.currentMediaItem?.mediaId ?: return
+        if (retryTrack != track) {
+            retryTrack = track
+            retryAttempts = 0
+        }
+        mainHandler.removeCallbacks(retryNetworkPlayback)
+        mainHandler.postDelayed(retryNetworkPlayback, CloudPlaybackPolicy.retryDelay(retryAttempts++))
+    }
     // Persist actual playback time in the audio service, including background listening.
     private val listeningPrefs by lazy { getSharedPreferences("wrld-listening", MODE_PRIVATE) }
     private var lastListeningTickMs = 0L
@@ -101,12 +168,14 @@ class PlaybackService : MediaSessionService() {
         audioStore = AudioSettingsStore(applicationContext)
         audioSettings = audioStore.read()
 
-        cloudHttpFactory = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(false)
+        cloudCache = CloudPlaybackCache(applicationContext)
         refreshCloudAuthorization()
-        val streamFactory = DefaultDataSource.Factory(this, cloudHttpFactory)
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(streamFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(cloudCache.dataSourceFactory))
+            // Change streaming buffer policy only; on-device playback retains its defaults.
+            .setLoadControl(DefaultLoadControl.Builder()
+                .setBufferDurationsMsForStreaming(45_000, 90_000, 1_500, 4_000)
+                .build())
             .build().apply {
             setAudioAttributes(
                 AudioAttributes.Builder()
@@ -135,9 +204,28 @@ class PlaybackService : MediaSessionService() {
                         rollingShuffle?.cancel()
                     }
                 }
+                if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
+                    events.contains(Player.EVENT_TIMELINE_CHANGED) ||
+                    events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) ||
+                    events.contains(Player.EVENT_IS_PLAYING_CHANGED) ||
+                    events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) ||
+                    events.contains(Player.EVENT_REPEAT_MODE_CHANGED) ||
+                    events.contains(Player.EVENT_POSITION_DISCONTINUITY)) {
+                    refreshCloudPrefetch()
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) cancelNetworkRetry()
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                cloudCache.cancelPreload()
+                scheduleNetworkRetry(player, error)
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (mediaItem?.mediaId != retryTrack) cancelNetworkRetry()
                 if (player.isPlaying && mediaItem != null) history.record(mediaItem.mediaId)
                 refreshEnvelopeLoop()
             }
@@ -151,6 +239,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady) cancelNetworkRetry()
                 // Non-gapless mode deliberately inserts a small pause between
                 // automatically advancing tracks. Manual pause remains manual.
                 if (!playWhenReady && !audioSettings.gapless &&
@@ -201,6 +290,9 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         mainHandler.removeCallbacks(fadeTick)
         mainHandler.removeCallbacks(listeningTick)
+        mainHandler.removeCallbacks(prefetchTick)
+        cancelNetworkRetry()
+        if (::cloudCache.isInitialized) cloudCache.cancelPreload()
         accumulateListeningTime()
         listeningPrefs.edit().putLong("totalMs", listeningMs).commit()
         if (::audioStore.isInitialized)
@@ -212,6 +304,7 @@ class PlaybackService : MediaSessionService() {
         mediaSession?.player?.release()
         mediaSession?.release()
         mediaSession = null
+        if (::cloudCache.isInitialized) cloudCache.close()
         super.onDestroy()
     }
 }

@@ -88,6 +88,13 @@ for(let i=1;i<=50;i++){playerApp.player.position=i*600;render()}
 assert.equal(chromeRenders,1);assert.equal(el("elapsed").textContent,"30");
 playerApp.player.playing=false;render();assert.equal(chromeRenders,2);
 assert.equal(el("playButton").getAttribute("aria-label"),"Play");
+// The pause control stays available during a network rebuffer, even though
+// actual audio/constellation playback is paused while bytes arrive.
+playerApp.player.playRequested=true;playerApp.player.buffering=true;render();
+assert.equal(el("playButton").getAttribute("aria-label"),"Pause");
+assert.match(el("currentArtist").textContent,/Buffering/);
+playerApp.player.playRequested=false;playerApp.player.buffering=false;render();
+assert.equal(el("playButton").getAttribute("aria-label"),"Play");
 // Verify lifecycle/worker guards and the existing release workflow integration.
 assert.match(activity,/override fun onPause\(\)[\s\S]*?handler.removeCallbacks\(tick\)[\s\S]*?web.onPause\(\)/);
 assert.match(activity,/override fun onResume\(\)[\s\S]*?web.onResume\(\)[\s\S]*?refreshPlayerTick\(\)/);
