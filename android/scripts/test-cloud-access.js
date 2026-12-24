@@ -45,3 +45,40 @@ assert.match(secrets,/AndroidKeyStore/);
 assert.match(secrets,/fun googleProfile/);
 assert.doesNotMatch(activity,/pollCloudConnection|decideCloudGuest/);
 console.log("Settings instant entry, Luck label, Google sign-in, private profile UI, and secure native sessions passed.");
+// First-run onboarding is driven by persisted native state, not by localStorage
+// or by a click on the Continue button before authentication.
+assert.match(html,/<body class="setup-pending">/);
+assert.match(html,/<small>The entire Juice WRLD discography<\/small>/);
+assert.match(html,/id="setupLocal"[^>]*role="switch"[^>]*aria-checked="false"/);
+assert.match(html,/id="localPlayerToggle"/);
+assert.match(activity,/if \(!playerSetup.canFinish\(CloudSecrets.googleProfile\(this\) != null\)\)/);
+assert.match(activity,/if \(!playerSetup.complete\) return\s*if \(musicSource == "cloud"\) loadCloudLibrary\(\)/);
+assert.match(activity,/if \(!playerSetup.canUseSource\("device"\) \|\| musicSource != "device"\) return/);
+assert.match(activity,/if \(!playerSetup.canUseSource\(value\)\) return@runOnUiThread/);
+assert.match(activity,/setupPrefs.contains\("setup_complete"\)/);
+assert.match(activity,/installed.lastUpdateTime > installed.firstInstallTime/);
+assert.match(activity,/\.put\("setupStage", playerSetup.stage\(profile != null\)\)/);
+const setupSource=js.slice(js.indexOf("function renderSetupSelection("),js.indexOf("window.WRLD={"));
+const nodes=new Map(),bodyClasses=new Set(["setup-pending"]),calls=[];
+const fakeEl=id=>{
+ if(!nodes.has(id))nodes.set(id,{hidden:false,disabled:false,textContent:"",attrs:{},handlers:{},
+  setAttribute(k,v){this.attrs[k]=v},addEventListener(k,h){this.handlers[k]=h},click(){if(!this.disabled)this.handlers.click?.()}});
+ return nodes.get(id);
+};
+const setupState={stage:"pending",localChoice:false};
+const fakeDoc={body:{classList:{remove:k=>bodyClasses.delete(k),toggle(k,v){if(v)bodyClasses.add(k);else bodyClasses.delete(k)}}}};
+const handlers=new Function("el","setup","document","window","call","closeSortPopover","requestAnimationFrame","measureScrollNavigation","moveTabIndicator","scheduleTracks",
+setupSource+"\nreturn receiveSetupState")(fakeEl,setupState,fakeDoc,{scrollTo(){}},(...args)=>calls.push(args),()=>{},fn=>fn(),()=>{},()=>{},()=>{});
+handlers({setupStage:"signin",localEnabled:false,signingIn:false});
+assert.equal(fakeEl("setupLogin").hidden,false);assert.equal(fakeEl("setupSources").hidden,true);assert.ok(bodyClasses.has("is-onboarding"));
+fakeEl("setupContinue").click();assert.equal(calls.length,0);
+fakeEl("setupSignIn").click();assert.deepEqual(calls.pop(),["signInGoogle"]);
+handlers({setupStage:"signin",signingIn:true});assert.equal(fakeEl("setupSignIn").disabled,true);
+handlers({setupStage:"sources",localEnabled:false,signingIn:false});
+assert.equal(fakeEl("setupSources").hidden,false);assert.equal(fakeEl("setupLocal").attrs["aria-checked"],"false");
+fakeEl("setupLocal").click();assert.equal(fakeEl("setupLocal").attrs["aria-checked"],"true");
+handlers({setupStage:"sources",localEnabled:false,signingIn:false});
+assert.equal(fakeEl("setupLocal").attrs["aria-checked"],"true","native refresh preserves the pending choice");
+fakeEl("setupContinue").click();assert.deepEqual(calls.pop(),["completeOnboarding",true]);
+handlers({setupStage:"",localEnabled:true});assert.equal(fakeEl("onboarding").hidden,true);assert.equal(bodyClasses.has("is-onboarding"),false);
+console.log("First-run Google gate, optional local player, migration guards, and real WebView setup interaction passed.");

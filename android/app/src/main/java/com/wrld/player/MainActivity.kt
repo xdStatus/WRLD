@@ -63,6 +63,8 @@ class MainActivity : Activity() {
     private var localSongs: List<Song> = emptyList()
     private var localSongsPayload: String? = null
     private var musicSource = "device"
+    private var playerSetup = PlayerSetup.initial(false)
+    private val setupPrefs by lazy { getSharedPreferences("wrld-onboarding", MODE_PRIVATE) }
     private var cloudAddress = ""
     private var webReady = false
     private var uiActive = false
@@ -80,7 +82,7 @@ class MainActivity : Activity() {
     private var lastCloudPlayedId = ""
 
     private fun refreshCloudCollections() {
-        if (musicSource != "cloud" || cloudSyncBusy) return
+        if (!playerSetup.complete || musicSource != "cloud" || cloudSyncBusy) return
         val token = CloudSecrets.read(this)
         if (token.isBlank()) return
         cloudSyncBusy = true
@@ -105,6 +107,7 @@ class MainActivity : Activity() {
     }
 
     private fun mutateCloudCollections(change: (JSONObject) -> JSONObject) {
+        if (!playerSetup.complete) return
         if (cloudSyncBusy) {
             showError("Cloud sync busy. Please try again.")
             return
@@ -248,7 +251,11 @@ class MainActivity : Activity() {
         cloudDurations = CloudDurationIndex(applicationContext)
         val cloudPrefs = getSharedPreferences("wrld-cloud", MODE_PRIVATE)
         cloudAddress = CloudLibrary.BASE_URL
-        musicSource = if (cloudPrefs.getString("source", "device") == "cloud") "cloud" else "device"
+        initializePlayerSetup()
+        musicSource = if (!playerSetup.complete || !playerSetup.localEnabled ||
+            cloudPrefs.getString("source", "device") == "cloud") "cloud" else "device"
+        // The playback service reads the same persisted source.
+        cloudPrefs.edit().putString("source", musicSource).apply()
         web = WebView(this).apply {
             setBackgroundColor(Color.rgb(5, 5, 5))
             settings.javaScriptEnabled = true
@@ -326,6 +333,48 @@ class MainActivity : Activity() {
         if (hasFocus) enterImmersiveFullscreenSafely()
     }
 
+    private fun initializePlayerSetup() {
+        if (setupPrefs.contains("setup_complete")) {
+            playerSetup = PlayerSetup(setupPrefs.getBoolean("setup_complete", false),
+                setupPrefs.getBoolean("local_enabled", false))
+            return
+        }
+        val installed = packageManager.getPackageInfo(packageName, 0)
+        val previousCloud = getSharedPreferences("wrld-cloud", MODE_PRIVATE)
+        val existing = installed.lastUpdateTime > installed.firstInstallTime ||
+            previousCloud.contains("source") || CloudSecrets.read(this).isNotBlank()
+        savePlayerSetup(PlayerSetup.initial(existing))
+    }
+
+    private fun savePlayerSetup(value: PlayerSetup) {
+        playerSetup = value
+        setupPrefs.edit().putBoolean("setup_complete", value.complete)
+            .putBoolean("local_enabled", value.localEnabled).commit()
+    }
+
+    private fun finishPlayerSetup(enableLocal: Boolean) {
+        if (!playerSetup.canFinish(CloudSecrets.googleProfile(this) != null)) {
+            sendCloudConfig()
+            return
+        }
+        savePlayerSetup(PlayerSetup(complete = true, localEnabled = enableLocal))
+        musicSource = "cloud"
+        getSharedPreferences("wrld-cloud", MODE_PRIVATE).edit().putString("source", "cloud").apply()
+        sendCloudConfig()
+        sendSongs(emptyList(), loading = true)
+        sendCollections()
+        sendHistory()
+        // File permission is requested only when the optional local player is opened.
+        loadCloudLibrary()
+    }
+
+    private fun setLocalPlayerAvailability(enabled: Boolean) {
+        if (!playerSetup.complete || playerSetup.localEnabled == enabled) return
+        savePlayerSetup(playerSetup.copy(localEnabled = enabled))
+        if (!enabled && musicSource == "device") NativeBridge().setMusicSource("cloud")
+        else sendCloudConfig()
+    }
+
     private fun hasAudioPermission(): Boolean {
         val permission = if (Build.VERSION.SDK_INT >= 33)
             Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -333,6 +382,7 @@ class MainActivity : Activity() {
     }
 
     private fun requestAudioPermission() {
+        if (!playerSetup.canUseSource("device") || musicSource != "device") return
         if (hasAudioPermission()) {
             loadLibrary()
             return
@@ -346,7 +396,7 @@ class MainActivity : Activity() {
         requestCode: Int, permissions: Array<out String>, grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode != 100) return
+        if (requestCode != 100 || !playerSetup.canUseSource("device") || musicSource != "device") return
         if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
             loadLibrary()
         else sendScript("window.WRLD.permissionDenied();")
@@ -467,6 +517,8 @@ class MainActivity : Activity() {
             .put("configured", key.isNotBlank())
             .put("role", profile?.optString("role") ?: if (key.startsWith("guest_") || key.startsWith("gacct_")) "guest" else if (key.isNotBlank()) "owner" else "")
             .put("profile", profile ?: JSONObject.NULL)
+            .put("setupStage", playerSetup.stage(profile != null))
+            .put("localEnabled", playerSetup.localEnabled)
             .put("signingIn", googleSignInBusy)
             .put("connectionSupport", cloudConnectionSupport)
             .toString() + ");")
@@ -582,6 +634,7 @@ class MainActivity : Activity() {
     }
 
     private fun loadCloudLibrary() {
+        if (!playerSetup.complete || musicSource != "cloud") return
         stopCloudDurations()
         resetCloudMetadata()
         val version = ++cloudRequestVersion
@@ -629,6 +682,7 @@ class MainActivity : Activity() {
     }
 
     private fun loadLibrary() {
+        if (!playerSetup.canUseSource("device") || musicSource != "device") return
         if (!hasAudioPermission()) {
             sendScript("window.WRLD.permissionDenied();")
             return
@@ -697,6 +751,7 @@ class MainActivity : Activity() {
     }
 
     private fun loadInitialLibrary() {
+        if (!playerSetup.complete) return
         if (musicSource == "cloud") loadCloudLibrary()
         else if (hasAudioPermission()) loadLibrary() else requestAudioPermission()
     }
@@ -793,7 +848,22 @@ class MainActivity : Activity() {
         cloudCollections = JSONObject().put("liked", JSONArray()).put("playlists", JSONArray())
             .put("history", JSONArray()).put("listeningMs", 0L)
         lastCloudPlayedId = ""
-        if (wasCloud) NativeBridge().setMusicSource("device") else sendCloudConfig()
+        if (wasCloud && playerSetup.canUseSource("device")) {
+            NativeBridge().setMusicSource("device")
+        } else {
+            // Cloud-only users return to Google sign-in, never to a permission
+            // prompt for a local player they did not choose.
+            if (wasCloud) {
+                ++cloudRequestVersion
+                stopCloudDurations()
+                resetCloudMetadata()
+                sendSongs(emptyList())
+                sendPlayerState()
+                sendCollections()
+                sendHistory()
+            }
+            sendCloudConfig()
+        }
         metadataExecutor.execute {
             try { CloudGateway.signOutGoogle(token) }
             catch (_: Exception) { /* local session was already securely cleared */ }
@@ -836,13 +906,19 @@ class MainActivity : Activity() {
         if (changed) { sendSongs(emptyList(), loading = true); sendPlayerState() }
         sendCollections()
         sendHistory()
-        loadCloudLibrary()
+        if (playerSetup.complete) loadCloudLibrary()
     }
 
     inner class NativeBridge {
         @JavascriptInterface fun connectToCloud() { runOnUiThread { setMusicSource("cloud") } }
         @JavascriptInterface fun signInGoogle() { runOnUiThread { startGoogleSignIn() } }
         @JavascriptInterface fun signOutGoogle() { runOnUiThread { this@MainActivity.signOutGoogle() } }
+        @JavascriptInterface fun completeOnboarding(enableLocal: Boolean) {
+            runOnUiThread { finishPlayerSetup(enableLocal) }
+        }
+        @JavascriptInterface fun setLocalPlayerEnabled(enabled: Boolean) {
+            runOnUiThread { setLocalPlayerAvailability(enabled) }
+        }
         @JavascriptInterface fun setSortMenuVisible(visible: Boolean) {
             runOnUiThread { if (!isDestroyed) updateSortMenuBack(visible) }
         }
@@ -857,7 +933,7 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun setMusicSource(value: String) {
             runOnUiThread {
-                if (value != "device" && value != "cloud") return@runOnUiThread
+                if (!playerSetup.canUseSource(value)) return@runOnUiThread
                 if (musicSource == value) {
                     if (value == "cloud") {
                         if (CloudSecrets.read(this@MainActivity).isBlank()) startGoogleSignIn()
@@ -956,6 +1032,7 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun requestLibrary() {
             runOnUiThread {
+                if (!playerSetup.canUseSource(musicSource)) return@runOnUiThread
                 if (musicSource == "cloud") loadCloudLibrary()
                 else if (hasAudioPermission()) loadLibrary() else requestAudioPermission()
             }
