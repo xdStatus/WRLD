@@ -36,9 +36,9 @@ class CloudCollectionTests(unittest.TestCase):
     def test_conflict_rebases_on_latest(self):
         state = {"revision":0, "data":BASE.copy()}
         attempts = []
-        def fetch():
+        def fetch(token="test-token"):
             return {"revision":state["revision"], "data":state["data"]}
-        def save(revision, data):
+        def save(revision, data, token="test-token"):
             attempts.append(revision)
             if len(attempts)==1:
                 state["revision"]=1
@@ -47,7 +47,7 @@ class CloudCollectionTests(unittest.TestCase):
             state["revision"]+=1
             state["data"]=data
             return {"revision":state["revision"], "data":data}
-        with patch.object(cc,"fetch_saved",side_effect=fetch),patch.object(cc,"save_saved",side_effect=save):
+        with patch.object(cc,"_read_token",return_value="test-token"),patch.object(cc,"fetch_saved",side_effect=fetch),patch.object(cc,"save_saved",side_effect=save):
             result=cc.change({"action":"like", "track_id":TRACK, "enabled":True})
         self.assertEqual(attempts,[0,1])
         self.assertEqual(result["history"],[TRACK])

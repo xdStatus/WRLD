@@ -21,6 +21,8 @@ from http.server import ThreadingHTTPServer
 from player import Handler, CONFIG_DIR, rebuild
 from app_version import APP_VERSION
 import update_support
+from desktop_layout import calculate_layout, monitor_work_area, enable_dpi_awareness
+from desktop_setup import get_setup, change_setup
 
 HOST = '127.0.0.1'
 PREFERRED_PORT = 18765  # Keeps saved browser UI preferences on a stable local origin
@@ -54,13 +56,14 @@ def alert_error(exc: BaseException):
     print(message, file=sys.stderr)
 
 
-def create_server() -> ThreadingHTTPServer:
+def create_server(native_mode=False) -> ThreadingHTTPServer:
     # Bind locally only. If an older copy is open, choose an unused port.
     try:
         server = ThreadingHTTPServer((HOST, PREFERRED_PORT), Handler)
     except OSError:
         server = ThreadingHTTPServer((HOST, 0), Handler)
     server.daemon_threads = True
+    server.wrld_native = native_mode
     return server
 
 
@@ -104,6 +107,9 @@ class NativeAPI:
     def __init__(self):
         self._window_maximized = False
         self._always_on_top = False
+        self._expanded = False
+        self._display_signature = None
+        self._resize_lock = threading.RLock()
 
     def choose_folder(self) -> str:
         import webview
@@ -117,9 +123,83 @@ class NativeAPI:
         from cloud_backend import cloud_status
         return cloud_status()
 
-    def configure_cloud(self, token):
-        from cloud_backend import set_token
-        return set_token(token)
+    def setup_info(self):
+        from cloud_backend import cloud_status
+        return {**get_setup(), **cloud_status()}
+
+    def sign_in_google(self, link_existing=False):
+        from desktop_auth import sign_in
+        return sign_in(bool(link_existing))
+
+    def sign_out_google(self):
+        from cloud_backend import sign_out
+        sign_out()
+        return self.setup_info()
+
+    def finish_setup(self, enable_local):
+        from cloud_backend import cloud_status
+        if not cloud_status().get('profile'):
+            raise ValueError('Sign in with Google first.')
+        change_setup(complete=True, localEnabled=bool(enable_local))
+        return self.setup_info()
+
+    def set_local_enabled(self, enabled):
+        if not get_setup()['complete']:
+            raise ValueError('Complete setup first.')
+        change_setup(localEnabled=bool(enabled))
+        return self.setup_info()
+
+    def prefetch_cloud(self, ids):
+        from cloud_backend import prefetch_tracks
+        prefetch_tracks(ids)
+        return True
+
+    def display_layout(self, apply=False):
+        from dataclasses import asdict
+        with self._resize_lock:
+            hwnd=self._hwnd()
+            if not hwnd: return {}
+            work,dpi=monitor_work_area(hwnd)
+            scale=get_setup().get('scale',1.0)
+            layout=calculate_layout(work,dpi,scale,self._expanded)
+            signature=(work,dpi,scale,self._expanded)
+            if apply or self._display_signature!=signature:
+                if self._move_to(hwnd,layout,False): self._display_signature=signature
+            return asdict(layout)
+
+    def set_display_scale(self, value):
+        change_setup(scale=min(1.25,max(.8,float(value))))
+        return self.display_layout(True)
+
+    @staticmethod
+    def _hwnd():
+        import ctypes
+        from ctypes import wintypes
+        user32=ctypes.windll.user32
+        user32.FindWindowW.restype=wintypes.HWND
+        user32.FindWindowW.argtypes=(wintypes.LPCWSTR,wintypes.LPCWSTR)
+        return user32.FindWindowW(None,'WRLD')
+
+    @staticmethod
+    def _move_to(hwnd, layout, animate):
+        import ctypes, time
+        from ctypes import wintypes
+        u=ctypes.windll.user32
+        u.GetWindowRect.argtypes=(wintypes.HWND,ctypes.POINTER(wintypes.RECT))
+        u.MoveWindow.argtypes=(wintypes.HWND,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_int,wintypes.BOOL)
+        u.IsIconic.argtypes=(wintypes.HWND,)
+        if u.IsIconic(hwnd): return False
+        rect=wintypes.RECT()
+        if not u.GetWindowRect(hwnd,ctypes.byref(rect)): return False
+        start=rect.right-rect.left
+        steps=12 if animate else 1
+        for step in range(1,steps+1):
+            progress=step/steps
+            eased=progress*progress*(3-2*progress)
+            width=round(start+(layout.width-start)*eased)
+            if not u.MoveWindow(hwnd,layout.x,layout.y,width,layout.height,True): return False
+            if step<steps: time.sleep(.016)
+        return True
 
     def version_info(self):
         return {'version': APP_VERSION, 'repository': update_support.current_repo()}
@@ -140,50 +220,17 @@ class NativeAPI:
         return result
 
     def set_visualizer_expanded(self, expanded):
-        """Resize at x=0 without ever changing the window's topmost state.
-
-        Windows MoveWindow changes only position/size, unlike toggling
-        HWND_TOPMOST or calling pywebview resize during a topmost transition.
-        """
-        import ctypes
-        from ctypes import wintypes
-        import time
-        import webview
-        if not webview.windows:
-            return False
-        user32 = ctypes.windll.user32
-        user32.FindWindowW.restype = wintypes.HWND
-        user32.FindWindowW.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR)
-        user32.GetWindowRect.restype = wintypes.BOOL
-        user32.GetWindowRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
-        user32.MoveWindow.restype = wintypes.BOOL
-        user32.MoveWindow.argtypes = (
-            wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
-            ctypes.c_int, wintypes.BOOL
-        )
-        hwnd = user32.FindWindowW(None, 'WRLD')
-        if not hwnd:
-            return False
-        rect = wintypes.RECT()
-        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
-            return False
-        target = 800 if expanded else 400
-        start = rect.right - rect.left
-        height = rect.bottom - rect.top
-        if start == target and rect.left == 0 and rect.top == 0:
+        """Animate the monitor-relative width without changing the topmost state."""
+        with self._resize_lock:
+            hwnd=self._hwnd()
+            if not hwnd: return False
+            work,dpi=monitor_work_area(hwnd)
+            scale=get_setup().get('scale',1.0)
+            layout=calculate_layout(work,dpi,scale,bool(expanded))
+            if not self._move_to(hwnd,layout,True): return False
+            self._expanded=bool(expanded)
+            self._display_signature=(work,dpi,scale,self._expanded)
             return True
-        steps = 12
-        for step in range(1, steps + 1):
-            progress = step / steps
-            eased = progress * progress * (3 - 2 * progress)
-            width = round(start + (target - start) * eased)
-            # MoveWindow preserves HWND_TOPMOST / HWND_NOTOPMOST, and does not
-            # activate, minimize, maximize, or recreate the native WebView.
-            if not user32.MoveWindow(hwnd, 0, 0, width, height, True):
-                return False
-            if step < steps:
-                time.sleep(0.016)
-        return True
 
     def set_always_on_top(self, enabled):
         """Toggle topmost status without moving/resizing the frameless window."""
@@ -250,38 +297,29 @@ class NativeAPI:
 def run_desktop() -> None:
     if sys.platform != 'win32':
         raise RuntimeError('The Windows native build must be run on Windows.')
-    # Always reuse the existing library scanner and persistent collections folder.
-    rebuild()
-    server = create_server()
+    enable_dpi_awareness()
+    setup = get_setup()  # detect migration before creating scanner/cache state
+    server = create_server(native_mode=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True,
                               name='WRLD-local-music-server')
     thread.start()
-    address = f'http://{HOST}:{server.server_port}/'
+    address = f'http://{HOST}:{server.server_port}/?native=1'
     try:
         import webview
         # Restrict native drag initiation to the explicit top header regions.
         # Content controls, track rows, sliders and canvas must not move the app.
         webview.settings['DRAG_REGION_DIRECT_TARGET_ONLY'] = True
-        # Use a standard Windows frame so every edge/corner can resize the window.
-        # Size the initial window to the available desktop work area (excluding taskbar).
         import ctypes
         from ctypes import wintypes
-        work_area = wintypes.RECT()
-        if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(work_area), 0):
-            available_width = work_area.right - work_area.left
-            available_height = work_area.bottom - work_area.top
-        else:
-            available_width = ctypes.windll.user32.GetSystemMetrics(0)
-            available_height = ctypes.windll.user32.GetSystemMetrics(1)
-        # Portrait window sized for a 2560x1080 display (400px slim, 800px expanded).
-        # Use the full requested 1080px height, not the taskbar-reduced work area.
-        window_width = min(400, max(400, available_width - 20))
-        window_height = 1080
+        work,dpi=monitor_work_area()
+        layout=calculate_layout(work,dpi,setup.get('scale',1.0))
+        api=NativeAPI()
         window = webview.create_window(
-            'WRLD', address, js_api=NativeAPI(), width=window_width, height=window_height,
-            min_size=(400, 480), resizable=True, frameless=True,
-            easy_drag=False, shadow=False,
-            background_color='#050505', text_select=False, zoomable=False,
+            'WRLD', address, js_api=api,
+            width=round(layout.width*96/dpi), height=round(layout.height*96/dpi),
+            min_size=(280, 420), resizable=True, frameless=True,
+            easy_drag=False, shadow=False, background_color='#050505',
+            text_select=False, zoomable=False,
         )
 
         def enforce_portrait_window():
@@ -289,7 +327,7 @@ def run_desktop() -> None:
             # square, but DWM otherwise clips the frameless window and lets
             # desktop pixels peek through at its top and left edges.
             try:
-                hwnd = ctypes.windll.user32.FindWindowW(None, 'WRLD')
+                hwnd = api._hwnd()
                 if hwnd:
                     dwm_corner_preference = ctypes.c_int(1)  # DWMWCP_DONOTROUND
                     ctypes.windll.dwmapi.DwmSetWindowAttribute(
@@ -300,8 +338,7 @@ def run_desktop() -> None:
                 # Older Windows versions do not expose this DWM setting.
                 pass
             # Keep the native frame flush with the primary screen's top-left.
-            window.resize(window_width, window_height)
-            window.move(0, 0)
+            api.display_layout(True)
         # Use the built-in Windows WebView2 renderer — no browser process window.
         # Keep UI preferences such as repeat mode and volume between launches.
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)

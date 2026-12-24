@@ -1,0 +1,22 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const html=fs.readFileSync('web/index.html','utf8'),js=html.split('<script>')[1].split('</script>')[0];
+new vm.Script(js);
+const code=js.slice(js.indexOf('class RollingPool{'),js.indexOf('function heartSVG()'));
+const ids=Array.from({length:900},(_,i)=>'song'+i),liked=new Set(ids.slice(0,13));
+const state={rolling:null,playOrder:[],playIndex:-1,currentId:null,liked,tracks:ids.map(id=>({id})),settings:{luckEnabled:true,luckMultiplier:10},cloudSource:'local'};
+const noop=()=>{},dock={classList:{add:noop,remove:noop}};
+const run=new Function('state','trackById','renderQueue','toast','$','setTimeout','playTrack','nativeUI','account',code+';return {RollingPool,refillRolling,playNext,shuffleAll};');
+const q=run(state,id=>ids.includes(id),noop,noop,()=>dock,noop,(id,preserve,index)=>{state.playIndex=index??0;state.currentId=id;q.refillRolling()},()=>null,{});
+let seed=97431;const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
+let favorite=0;for(let i=0;i<10000;i++){const p=new q.RollingPool(ids);if(liked.has(p.take(liked,.25,random)))favorite++}
+assert.ok(favorite>2350&&favorite<2650, String(favorite));
+const pool=new q.RollingPool(ids);const drawn=new Set();for(let i=0;i<ids.length;i++){const id=pool.take(liked,.25,random);assert.ok(id&&!drawn.has(id));drawn.add(id)}assert.equal(pool.take(liked,.25,random),null);
+q.shuffleAll();assert.equal(state.playOrder.length,11);
+const manual=ids.find(id=>!state.playOrder.includes(id));
+const previousTail=state.playOrder.at(-1);q.playNext(manual);
+assert.equal(state.playOrder[1],manual);assert.equal(state.playOrder.length,11);assert.equal(state.rolling.postponed[0],previousTail);
+state.playIndex++;q.refillRolling();assert.equal(state.playOrder.length,12);assert.equal(state.playOrder.at(-1),previousTail);
+assert.match(html,/id="setupLogin"/);assert.match(html,/The entire Juice WRLD discography/);
+assert.doesNotMatch(html,/id="cloudAccessKey"|id="settingsRescan"|probeCloudDurations/);
+assert.match(html,/const ROW_HEIGHT=60/);assert.match(html,/var\(--wrld-column/);
+console.log('Windows rolling probability, 900-track no-repeat pass, ten upcoming tracks, priority insertion, deferred tail and setup contract passed.');

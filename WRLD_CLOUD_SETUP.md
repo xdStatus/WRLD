@@ -35,3 +35,27 @@ durations in milliseconds when available.
 
 ## Automatic backend metadata (v2.0.21)
 Upload the audio object normally to the private R2 bucket; there is no second upload, metadata form, or phone indexing. On Workers Paid, optional Cloudflare R2 object-created notifications can feed the `wrld-media-index` Queue with `wrld-cloud` as its consumer (batch size 1). A one-minute Cron Trigger (`* * * * *`) also backfills older objects and resumes bounded frame counting. The backend retains valid shared lengths and processes new or replaced versions. The Android app reads the catalog and silently refreshes metadata while visible; it never probes cloud audio for metadata or uploads a second duration record. Unrecognized or damaged files remain unknown rather than displaying a guessed length. Existing owner and guest profile tables are unaffected.
+
+## Windows Google sign-in and monitor-relative layout
+The Windows build uses the same Google identity challenge and profile APIs as Android.
+In the existing **Web application** OAuth client, add **Authorized JavaScript origins**
+`http://localhost` and `http://localhost:18766`. The native app starts a temporary
+loopback-only sign-in receiver on port 18766 and opens the user's normal browser.
+No Google client secret, owner key entry, device approval, or invitation is needed.
+The user chooses a Google account in the browser; the existing Worker verifies the
+signed ID token and one-time nonce. WRLD saves the returned session with Windows
+DPAPI. The receiver closes after the attempt. Cloud music and collections are
+available only after authorization. Link an existing legacy profile explicitly
+before switching accounts if you need to preserve that profile relationship.
+
+New installations require Google sign-in and then choose whether to enable the local
+player. Existing installations retain their local collections and source preference.
+The cloud catalog supplies shared metadata; Windows never scans cloud audio for
+durations. Cloud playback uses a bounded 500 MiB private range-block cache keyed by
+session and object revision. Local playback and local collections do not use WRLD Cloud.
+
+Desktop widths are calculated from the current monitor's work area and DPI; the
+collapsed width is approximately 400/1080 of the available height, with a usable
+minimum and a fit limit, and expanded mode doubles it. Settings offers an 80–125%
+window scale. The taskbar is respected and native topmost/minimize behavior is retained.
+The old particle intro remains available only as a manual preview, not a startup screen.

@@ -1,0 +1,85 @@
+/* Runs the real desktop HTML with a fake native bridge and synthetic metadata.
+   No live Google login, protected music, or remote audio request. */
+const {chromium}=require('playwright'), fs=require('node:fs'),assert=require('node:assert/strict');
+const html=fs.readFileSync('web/index.html','utf8');
+const cloud=Array.from({length:900},(_,i)=>({id:'r2_'+i.toString(16).padStart(24,'0'),title:'Song '+String(i).padStart(4,'0'),artist:'Test artist',format:'MP3',duration:150,bytes:1000,relative:'test'+i,modified:i}));
+const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',duration:123,format:'MP3',relative:'local'}];
+(async()=>{
+ const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+ const page=await browser.newPage({viewport:{width:400,height:1040}});
+ const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+ await page.addInitScript(()=>{
+  const account={complete:false,localEnabled:false,configured:false,profile:null,scale:1};
+  let paused=true;
+  Object.defineProperty(HTMLMediaElement.prototype,'paused',{configurable:true,get(){return paused}});
+  HTMLMediaElement.prototype.play=function(){paused=false;this.dispatchEvent(new Event('play'));return Promise.resolve()};
+  HTMLMediaElement.prototype.pause=function(){paused=true;this.dispatchEvent(new Event('pause'))};
+  HTMLMediaElement.prototype.load=function(){};
+  window.pywebview={api:{
+    setup_info:async()=>({...account}),sign_in_google:async()=>{Object.assign(account,{configured:true,profile:{name:'Sample Listener',email:'sample@example.test'}});return account},
+    finish_setup:async enable=>{Object.assign(account,{complete:true,localEnabled:enable});return {...account}},
+    sign_out_google:async()=>{Object.assign(account,{configured:false,profile:null});return {...account}},
+    set_local_enabled:async enable=>{account.localEnabled=enable;return {...account}},
+    display_layout:async()=>({css_column:400}),set_display_scale:async scale=>({css_column:400*scale}),
+    set_visualizer_expanded:async()=>true,set_always_on_top:async enabled=>({success:true,enabled}),
+    window_action:async()=>true,prefetch_cloud:async()=>true,check_for_updates:async()=>({available:false,message:'Current'}),
+    version_info:async()=>({version:'test',repository:'test/test'})
+  }};
+ });
+ let calls=[];
+ await page.route('http://wrld.test/**',async route=>{
+  const p=new URL(route.request().url()).pathname;calls.push(p);
+  if(p==='/')return route.fulfill({contentType:'text/html',body:html});
+  if(p==='/api/cloud/tracks')return route.fulfill({json:{tracks:cloud,count:cloud.length,folder:'WRLD Cloud',folder_exists:true}});
+  if(p==='/api/tracks'||p==='/api/rescan')return route.fulfill({json:{tracks:local,count:local.length,folder:'Device',folder_exists:true}});
+  if(p==='/api/cloud/collections'||p==='/api/cloud/collection-action')return route.fulfill({json:{liked:cloud.slice(0,100).map(x=>x.id),playlists:[],history:[]}});
+  if(p==='/api/collections'||p==='/api/collection-action')return route.fulfill({json:{liked:[],playlists:[],history:[]}});
+  return route.fulfill({status:404,body:''});
+ });
+ await page.goto('http://wrld.test/?native=1');
+ await page.locator('#setupLogin').waitFor({state:'visible'});
+ assert.equal(await page.locator('#wrldIntro').count(),0);
+ assert.equal(calls.filter(x=>x.startsWith('/api/')).length,0);
+ const center=await page.locator('#setupLogin').evaluate(el=>{const a=el.querySelector('h1').getBoundingClientRect(),b=el.querySelector('.setup-center p').getBoundingClientRect();return Math.abs(a.x+a.width/2-b.x-b.width/2)});
+ assert.ok(center<1);
+ await page.locator('#setupSignIn').click();await page.locator('#setupSources').waitFor({state:'visible'});
+ await page.locator('#setupLocal').check();await page.locator('#setupContinue').click();
+ await page.waitForFunction(()=>document.getElementById('countText').textContent.includes('900'));
+ assert.ok(await page.locator('#songList .song').count()<45);
+ assert.equal(calls.filter(x=>x==='/api/tracks'||x==='/api/rescan').length,0);
+ await page.locator('#settingsGear').click();await page.locator('#luckEnabled').check();
+ await page.locator('#luckMultiplier').evaluate(el=>{el.value='10';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))});
+ assert.equal(await page.locator('#luckLabel').textContent(),'10× · 25%');
+ assert.equal(await page.locator('#wrldIntro').count(),0);
+ await page.locator('#settingsGear').click();await page.locator('#shuffleAllBtn').click();
+ await page.locator('#openQueueButton').click();
+ await page.waitForFunction(()=>document.getElementById('queueMeta').textContent.includes('10 upcoming'));
+ assert.equal(await page.locator('#queueList .queue-row').count(),11);
+ await page.locator('#queueClose').click();
+ await page.locator('#songList [data-more]').first().click();await page.locator('[data-option="next"]').click();
+ await page.locator('#openQueueButton').click();
+ assert.equal(await page.locator('#queueList .queue-row').count(),11);
+ await page.locator('#queueClose').click();
+ const tile=await page.locator('#songList .song').first().boundingBox();
+ const target=await page.locator('#playerDock').boundingBox();
+ await page.mouse.move(tile.x+55,tile.y+15);await page.mouse.down();
+ await page.mouse.move(target.x+target.width/2,target.y+20,{steps:12});
+ assert.equal(await page.locator('.song-drag-ghost').count(),1);
+ assert.equal(await page.locator('#playerDock.drag-target').count(),1);
+ await page.mouse.up();assert.equal(await page.locator('.song-drag-ghost').count(),0);
+ await page.locator('#sortTrigger').click();await page.locator('#sortPopover [data-sort="duration"]').click();
+ await page.locator('#settingsGear').click();await page.locator('#sourceLocal').click();
+ await page.waitForFunction(()=>document.getElementById('countText').textContent.includes('1 SONG')||document.getElementById('cloudConnectionStatus').textContent.includes('Local'));
+ await page.locator('#settingsGear').click();await page.locator('#songList .song').filter({hasText:'Offline test track'}).waitFor();
+ assert.equal(await page.locator('#playerTitle').textContent(),'Choose a track');
+ const before=calls.filter(x=>x.startsWith('/cloud/media/')).length;
+ await page.locator('#songList .song').first().click();
+ assert.equal(calls.filter(x=>x.startsWith('/cloud/media/')).length,before);
+ await page.setViewportSize({width:800,height:1040});await page.locator('#visualizerExpandTab').click();
+ await page.waitForFunction(()=>document.body.classList.contains('wrld-reactive-revealed'));
+ const layout=await page.locator('.app').boundingBox();assert.ok(Math.abs(layout.width-400)<3,JSON.stringify(layout));
+ await page.screenshot({path:'wrld-desktop-smoke.png'});
+ assert.deepEqual(errors,[]);
+ console.log('Desktop WebView smoke: first run, optional sources, virtual rows, luck settings, rolling queue, Play Next, sort, offline switch, and expanded layout passed.');
+ await browser.close();
+})().catch(e=>{console.error(e);process.exit(1)});

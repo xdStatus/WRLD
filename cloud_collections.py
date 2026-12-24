@@ -7,6 +7,7 @@ changes.
 import re
 import uuid
 from cloud_sync import fetch_saved, save_saved, CloudSyncConflict
+from cloud_backend import _read_token
 
 CLOUD_ID = re.compile(r"^r2_[0-9a-f]{24}$")
 
@@ -80,11 +81,14 @@ def _change(data, request):
 
 
 def change(request):
+    token=_read_token()
+    if not token: raise ValueError("Connect to WRLD Cloud first.")
     for _ in range(4):
-        current = fetch_saved()
+        current = fetch_saved(token)
         changed, result = _change(current["data"], request)
         try:
-            saved = save_saved(current["revision"], changed)
+            if token!=_read_token(): raise ValueError("Cloud account changed.")
+            saved = save_saved(current["revision"], changed, token)
             return {**saved["data"], **result}
         except CloudSyncConflict:
             continue

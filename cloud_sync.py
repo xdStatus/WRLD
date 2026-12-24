@@ -84,10 +84,10 @@ def save(access_key, revision, collections):
         raise ValueError("Collections must be a dictionary")
     return _request("PUT", access_key, {"revision": revision, "data": collections})
 
-def fetch_saved():
+def fetch_saved(token=None):
     """Fetch with the existing DPAPI-protected cloud key."""
-    return fetch(_read_token())
+    return fetch(_read_token() if token is None else token)
 
 
-def save_saved(revision, collections):
-    return save(_read_token(), revision, collections)
+def save_saved(revision, collections, token=None):
+    return save(_read_token() if token is None else token, revision, collections)

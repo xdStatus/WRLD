@@ -32,7 +32,7 @@ class CloudBackendTests(unittest.TestCase):
         self.assertEqual(found["count"],1)
         self.assertEqual(found["tracks"][0]["title"],"My Song")
         self.assertNotIn("f"*64,str(found))
-        self.assertEqual(cloud_backend._remote_tracks[found["tracks"][0]["id"]],
+        self.assertEqual(cloud_backend._remote_tracks[found["tracks"][0]["id"]]["path"],
                          "/api/stream/My%20Song.mp3")
     def test_redirects_disabled(self):
         self.assertIsNone(cloud_backend._BlockRedirects().redirect_request(

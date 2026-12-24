@@ -865,8 +865,8 @@ body.wrld-settings-open #settingsPanel.hidden{display:none!important}
 
 /* One continuous 800px night sky is painted from launch, then revealed.
    Do not rescale or recreate its stars as the native window widens. */
-#starfield{left:0;right:auto;width:800px!important;height:100vh!important}
-.space-haze{left:0;right:auto;width:800px;height:100vh}
+#starfield{left:0;right:auto;width:calc(var(--wrld-column,400px)*2)!important;height:100vh!important}
+.space-haze{left:0;right:auto;width:calc(var(--wrld-column,400px)*2);height:100vh}
 @media(max-width:900px){
   /* Match the expanded player's 215px height in the slim layout. */
   body:not(.wrld-settings-open) #playerDock{
@@ -881,7 +881,7 @@ body.wrld-settings-open #settingsPanel.hidden{display:none!important}
 /* Small vertical progress-like handle. Its invisible 25x64 hit target stays
    reachable against the left music column in both window widths. */
 .visualizer-expand-tab{
- position:fixed;z-index:30;top:50%;left:375px;transform:translateY(-50%);
+ position:fixed;z-index:30;top:50%;left:calc(var(--wrld-column,400px) - 25px);transform:translateY(-50%);
  width:25px;height:72px;padding:0;display:grid;place-items:center;
  border:0;border-radius:0;background:transparent;box-shadow:none;
  color:rgba(255,255,255,.92);cursor:pointer;
@@ -895,9 +895,9 @@ body.wrld-settings-open #settingsPanel.hidden{display:none!important}
  transition:height .3s cubic-bezier(.22,1,.36,1),box-shadow .25s ease;
 }
 .visualizer-expand-tab:hover span{height:47px;box-shadow:0 0 14px rgba(255,255,255,.42)}
-body.wrld-reactive-expanded .visualizer-expand-tab{left:375px}
+body.wrld-reactive-expanded .visualizer-expand-tab{left:calc(var(--wrld-column,400px) - 25px)}
 .wrld-reactive-panel{
- display:flex;flex-direction:column;position:fixed;left:400px;top:0;bottom:0;width:400px;
+ display:flex;flex-direction:column;position:fixed;left:var(--wrld-column,400px);top:0;bottom:0;width:var(--wrld-column,400px);
  z-index:2;padding:18px 12px 18px 16px;overflow:hidden;border-left:1px solid rgba(255,255,255,.16);
  /* Animate the entire right-side BLUE PANEL vertically, not its inner canvas.
     Clipping keeps Waveform and Spectrum at their true size throughout. */
@@ -921,8 +921,8 @@ body.wrld-reactive-expanded.wrld-reactive-revealed .wrld-reactive-panel{
 }
 
 .wrld-reactive-panel .visualizer-wrap{display:block;flex:1 1 auto;width:100%;height:100%;min-height:0;max-height:none}
-body.wrld-reactive-expanded .app{width:400px;min-width:400px;max-width:400px;margin-left:0;margin-right:0}
-body:not(.wrld-reactive-expanded) .app{max-width:400px}
+body.wrld-reactive-expanded .app{width:var(--wrld-column,400px);min-width:var(--wrld-column,400px);max-width:var(--wrld-column,400px);margin-left:0;margin-right:0}
+body:not(.wrld-reactive-expanded) .app{max-width:var(--wrld-column,400px)}
 body:not(.wrld-settings-open) .app{transition:none}
 /* Keep the entire library and header at 400px; only the bottom track player
    shares the full 800px window while expanded. */
@@ -944,7 +944,7 @@ body.wrld-player-wide:not(.wrld-settings-open) #playerDock .player-right .volume
 /* Keep the original 400px music column pinned to the left at every
    intermediate frame size. Auto-centering caused the collapse jump. */
 body:not(.wrld-settings-open) .app{
- width:400px!important;min-width:400px!important;max-width:400px!important;
+ width:var(--wrld-column,400px)!important;min-width:var(--wrld-column,400px)!important;max-width:var(--wrld-column,400px)!important;
  margin-left:0!important;margin-right:0!important;
 }
 /* Use the available portrait height for additional songs rather than
@@ -1060,7 +1060,7 @@ body:not(.wrld-settings-open) .side{flex-shrink:0}
    player: WebView2 otherwise clips fixed descendants of backdrop-filter. */
 body:not(.wrld-settings-open) #queueDrawer.queue-drawer{
  position:fixed;left:12px;right:auto;bottom:225px;top:auto;
- width:min(376px,calc(100vw - 24px));max-height:calc(100vh - 260px);
+ width:min(calc(var(--wrld-column,400px) - 24px),calc(100vw - 24px));max-height:calc(100vh - 260px);
  z-index:42;display:grid;grid-template-rows:1fr;
  background:radial-gradient(circle at 50% 30%,rgba(31,31,31,.96),rgba(9,9,9,.98) 85%);
  border:1px solid rgba(255,255,255,.19);border-radius:15px;
@@ -1076,7 +1076,7 @@ body.wrld-queue-open:not(.wrld-settings-open) #queueDrawer.queue-drawer{
 /* Expanded queue appears over the right-hand Audio Reactive frame, never
    below the player controls or outside the native viewport. */
 body.wrld-reactive-expanded:not(.wrld-settings-open) #queueDrawer.queue-drawer{
- left:402px;right:6px;bottom:calc(var(--wrld-player-reserve,264px) + 14px);
+ left:calc(var(--wrld-column,400px) + 2px);right:6px;bottom:calc(var(--wrld-player-reserve,264px) + 14px);
  width:auto;max-height:calc(100vh - var(--wrld-player-reserve,264px) - 26px);
 }
 body.wrld-reactive-expanded:not(.wrld-settings-open) #queueDrawer .queue-list{
@@ -1128,16 +1128,75 @@ body.wrld-settings-open .visualizer-expand-tab,body.wrld-settings-open .wrld-rea
 body.wrld-settings-open.wrld-reactive-expanded .app{width:100%;max-width:none}
 @media(prefers-reduced-motion:reduce){.visualizer-expand-tab,.visualizer-expand-tab span,.wrld-reactive-panel,body:not(.wrld-settings-open) .app{transition:none!important}}
 
+
+/* Desktop feature parity. Geometry is computed by the native monitor policy. */
+:root{--wrld-column:400px;--row-height:60px}
+[hidden]{display:none!important}
+body:not(.wrld-ready) .app,body:not(.wrld-ready) .visualizer-expand-tab,body:not(.wrld-ready) .wrld-reactive-panel,body:not(.wrld-ready) #queueDrawer{display:none!important}
+#desktopSetup{position:fixed;z-index:45;inset:0;width:min(100vw,var(--wrld-column));margin:0 auto;padding:20px;overflow:auto;color:#f4f4f4}
+.setup-stage{min-height:100%;display:flex;flex-direction:column;gap:12px;text-align:center}
+.setup-center{margin:auto 0;text-align:center}
+.setup-center h1{font-size:26px;letter-spacing:-.035em;margin:0 0 8px}
+.setup-center p{max-width:285px;margin:0 auto;color:#aaa;line-height:1.55;font-size:13px}
+.setup-wordmark{font-size:36px;font-weight:700;letter-spacing:.25em;padding-left:.25em;margin-bottom:36px;text-shadow:0 0 18px #ffffff35}
+.setup-primary{border:1px solid #ddd;border-radius:11px;background:#eee;color:#111;min-height:50px;font-size:14px;font-weight:650;cursor:pointer}
+.setup-primary:disabled{opacity:.5}
+.setup-stage>small,.setup-status{font-size:11px;color:#aaa;line-height:1.45;margin:0;text-align:center}
+.setup-source-header{display:flex;align-items:center;justify-content:space-between;letter-spacing:.18em;font-weight:650}
+.setup-source-header button{font-size:11px;color:#aaa;border:0;background:none;letter-spacing:0}
+.setup-source{display:flex;align-items:center;text-align:left;gap:12px;padding:20px 2px;border-bottom:1px solid #ffffff20}
+.setup-source>div{flex:1;min-width:0}.setup-source strong,.setup-source small{display:block}.setup-source small{margin-top:5px;color:#aaa;font-size:11px}
+.green,.luck-indicator,.queue-liked{color:#4ade80}
+.luck-indicator{font-size:10px;font-weight:700;background:#4ade8010;border:1px solid #4ade8055;padding:3px 5px;border-radius:6px;white-space:nowrap}
+ .library-nav{flex-wrap:nowrap;column-gap:9px;row-gap:0}.desktop-shuffle-row{display:flex;align-items:center;gap:8px;margin:0 0 9px;flex:none}.desktop-shuffle-row .shuffle-all-btn{margin-left:0}body.wrld-settings-open .desktop-shuffle-row{display:none}
+.desktop-profile{display:flex;align-items:center;gap:10px;padding:13px;min-width:0}
+.desktop-profile>span:last-child{min-width:0;overflow-wrap:anywhere}.desktop-profile strong,.desktop-profile small{display:block}.desktop-profile small{color:#a5a5a5;margin-top:4px;font-size:11px}
+.profile-avatar{width:34px;height:34px;display:grid;place-items:center;border-radius:50%;background:#ffffff14;border:1px solid #ffffff25;font-size:12px;flex:none}
+.settings-duration small{display:block;font-size:11px;color:#aaa;line-height:1.45;padding-top:6px}
+.settings-panel .cloud-source-switch button{min-width:0;flex:1 1 0}#sourceLocal[hidden]+#sourceCloud{flex:1 1 100%}
+#sortTrigger{padding:7px 9px;border-radius:8px;border:1px solid #ffffff24;background:#ffffff08;color:#ddd;font-size:11px}
+.desktop-sort-popover{position:fixed;z-index:80;width:210px;max-width:calc(100vw - 16px);padding:6px;border:1px solid #ffffff24;border-radius:12px;background:#151515;box-shadow:0 10px 36px #000a}
+.desktop-sort-popover button{width:100%;display:flex;justify-content:space-between;align-items:center;min-height:37px;padding:8px;text-align:left;border:0;border-radius:7px;background:transparent;color:#ccc;font-size:12px}
+.desktop-sort-popover button:hover{background:#ffffff12}.desktop-sort-popover button[aria-checked=true]{color:#fff;background:#ffffff0b}.desktop-sort-popover .sort-direction{border-top:1px solid #ffffff18;margin-top:4px}
+body:not(.wrld-settings-open) .app{height:100vh!important;min-height:0!important;display:flex!important;flex-direction:column;overflow:hidden;padding-bottom:var(--wrld-player-reserve)!important}
+body:not(.wrld-settings-open){--wrld-player-reserve:228px}
+body.wrld-reactive-expanded:not(.wrld-settings-open){--wrld-player-reserve:264px}
+body:not(.wrld-settings-open) .topbar{flex:0 0 auto}
+body:not(.wrld-settings-open) .main{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden;gap:10px}
+body:not(.wrld-settings-open) .library{height:auto!important;min-height:0;flex:1 1 auto;overflow:hidden;width:100%;max-width:none}
+body:not(.wrld-settings-open) .side{display:flex!important;flex:0 0 auto;min-height:0;width:100%;max-width:none;gap:0}
+body.wrld-reactive-expanded:not(.wrld-settings-open) .wrld-reactive-panel{bottom:var(--wrld-player-reserve)!important}
+body.wrld-settings-open .app{width:min(100vw,var(--wrld-column));min-width:0;max-width:none}
+body.wrld-settings-open.wrld-reactive-expanded .app{width:100vw}
+.song-list .song{height:var(--row-height);min-height:var(--row-height);max-height:var(--row-height);flex:none;content-visibility:visible;grid-template-columns:32px minmax(0,1fr) 34px 24px 24px!important;gap:5px!important;padding:6px 10px 6px 3px!important}
+.song-list .song-art{width:30px;height:30px}.song-list .song-format{display:block;min-width:0;width:34px}.song-list .song-tool{width:24px;min-width:0;padding:0}
+.song-list .song-title,.song-list .song-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.queue-liked{width:15px;height:15px;display:inline-flex;margin-left:6px;vertical-align:middle}.queue-liked svg{fill:currentColor;stroke:currentColor;width:15px;height:15px}
+.song-dragging{opacity:.45}
+.song-drag-ghost{position:fixed;z-index:1100;pointer-events:none;left:0;top:0;width:min(230px,calc(100vw - 32px));will-change:transform;padding:12px 20px;border:1px solid #ffffff35;border-radius:2px;background:linear-gradient(132deg,#383838,#242424 32%,#171717 77%,#101010);box-shadow:inset 0 1px 0 #ffffff1e,0 8px 24px #0009;text-align:center;color:white;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.song-drag-ghost::before,.song-drag-ghost::after{content:"";position:absolute;width:13px;height:13px;border:solid #eee;border-width:0;filter:drop-shadow(0 0 3px #fff7)}
+.song-drag-ghost::before{left:0;top:0;border-left-width:1px;border-top-width:1px}.song-drag-ghost::after{right:0;bottom:0;border-right-width:1px;border-bottom-width:1px}
+.song-drag-ghost.is-over{border-color:#ffffff80;box-shadow:0 0 16px #ffffff35,0 8px 24px #000b}
+.queue-magnetic-wave{position:absolute;inset:0 0 auto;height:38px;pointer-events:none;opacity:0;overflow:hidden;background:linear-gradient(180deg,#ffffff35,transparent 70%),radial-gradient(ellipse 60% 28px at 50% 0,#ffffff40,transparent 80%);transition:opacity .18s ease;transform-origin:top}
+#playerDock.drag-ready .queue-magnetic-wave{opacity:var(--queue-attraction,0)}#playerDock.drag-target .queue-magnetic-wave{opacity:1;animation:queue-attract 1s ease-in-out infinite}
+#playerDock.queue-landed .queue-magnetic-wave{animation:queue-land .55s ease-out}
+#playerDock.drag-ready .queue-grip{opacity:1}
+#queueDrawer.drag-target .queue-meta{color:#ddd;text-shadow:0 0 12px #fff7}#queueDrawer.drag-target::before{content:'';position:absolute;inset:0 0 auto;height:18px;pointer-events:none;background:linear-gradient(180deg,#ffffff35,transparent);animation:queue-attract 1s ease-in-out infinite}
+@keyframes queue-attract{0%,100%{transform:scaleY(.6)}50%{transform:scaleY(1.2)}}
+@keyframes queue-land{0%{opacity:1;transform:scaleY(1.4)}100%{opacity:0;transform:scaleY(.2)}}
+@media(max-height:750px){body:not(.wrld-settings-open){--wrld-player-reserve:164px}body.wrld-reactive-expanded:not(.wrld-settings-open){--wrld-player-reserve:180px}body:not(.wrld-settings-open) #playerDock.player.glass{height:154px!important;min-height:154px!important;padding:10px 13px!important}body:not(.wrld-settings-open) #queueDrawer.queue-drawer{bottom:164px;max-height:calc(100vh - 184px)}body.wrld-reactive-expanded:not(.wrld-settings-open) #queueDrawer.queue-drawer{bottom:calc(var(--wrld-player-reserve) + 6px)}body:not(.wrld-settings-open) .side .now-playing-top{padding-bottom:5px}.setup-wordmark{margin-bottom:24px}}
+@media(prefers-reduced-motion:reduce){.queue-magnetic-wave{animation:none!important}.song-drag-ghost{transition:none!important}}
+
 </style>
 </head>
 <body>
-<div id="wrldIntro" class="wrld-intro" role="status" aria-label="WRLD Magicule launch">
+<template id="wrldIntroTemplate"><div id="wrldIntro" class="wrld-intro" role="status" aria-label="WRLD Magicule launch">
   <div id="introVeil" class="intro-veil" aria-hidden="true"></div>
   <canvas id="introParticleCanvas" class="intro-particles" aria-hidden="true"></canvas>
   <div id="introLogo" class="intro-logo" aria-hidden="true">
     <div id="introLettering" class="intro-lettering"><span class="intro-letter">W</span><span class="intro-letter">R</span><span class="intro-letter">L</span><span class="intro-letter">D</span></div>
   </div>
-</div>
+</div></template>
 <canvas id="starfield" aria-hidden="true"></canvas>
 <div class="space-haze" aria-hidden="true"></div>
 <button id="visualizerExpandTab" class="visualizer-expand-tab" type="button" aria-label="Expand audio reactive visualizer" aria-expanded="false" aria-controls="reactivePanel" title="Expand audio reactive"><span aria-hidden="true"></span></button>
@@ -1153,6 +1212,10 @@ body.wrld-settings-open.wrld-reactive-expanded .app{width:100%;max-width:none}
         </div>
       </div>
 </aside>
+<section id="desktopSetup" hidden aria-label="WRLD setup">
+ <div id="setupLogin" class="setup-stage" hidden><div class="setup-center"><div class="setup-wordmark">WRLD</div><h1>Welcome to WRLD.</h1><p>Sign in to keep your likes, playlists and listening history with your account.</p></div><button class="setup-primary" id="setupSignIn">G&nbsp; Continue with Google</button><small>Sign in once to get started.</small><p class="setup-status" id="setupStatus" role="status"></p></div>
+ <div id="setupSources" class="setup-stage" hidden><div class="setup-source-header">WRLD <button id="setupChangeAccount">Change account</button></div><div class="setup-center"><h1>Music sources</h1><p>Choose how you listen.</p><div class="setup-source"><span>☁</span><div><strong>WRLD Cloud</strong><small>The entire Juice WRLD discography</small></div><span class="green">✓</span></div><label class="setup-source"><span>▣</span><div><strong>Local player</strong><small>Optional · Music on your computer</small></div><input id="setupLocal" type="checkbox" class="settings-toggle"></label></div><button id="setupContinue" class="setup-primary">Let's go →</button><small>Change local player availability later in Settings.</small></div>
+</section>
 <div class="app">
   <header class="topbar glass">
     <div class="window-drag-strip" aria-hidden="true"></div>
@@ -1181,9 +1244,9 @@ body.wrld-settings-open.wrld-reactive-expanded .app{width:100%;max-width:none}
         <button class="collection-tab" id="tabLiked" role="tab" aria-selected="false" data-view="liked">Liked <span class="tiny-counter" id="likedNavCount"></span></button>
         <button class="collection-tab" id="tabPlaylists" role="tab" aria-selected="false" data-view="playlists">Playlists</button>
         <button class="collection-tab" id="tabHistory" role="tab" aria-selected="false" data-view="history">History</button>
-        <button class="shuffle-all-btn" id="shuffleAllBtn" type="button" aria-label="Shuffle all songs" title="Shuffle every song on your computer">Shuffle All</button>
         <span class="tab-indicator" id="tabIndicator" aria-hidden="true"></span>
       </div>
+      <div class="desktop-shuffle-row"><button class="shuffle-all-btn" id="shuffleAllBtn" type="button" aria-label="Shuffle all songs" title="Shuffle every song in this library">Shuffle All</button><span id="luckIndicator" class="luck-indicator" hidden></span></div>
       <div class="library-stage" id="libraryStage">
       <div class="library-head">
         <div>
@@ -1194,7 +1257,7 @@ body.wrld-settings-open.wrld-reactive-expanded .app{width:100%;max-width:none}
         <div class="meta">
           <button class="playlist-manage hidden" id="renamePlaylistBtn" title="Rename playlist" type="button">Rename</button>
           <button class="playlist-manage hidden" id="deletePlaylistBtn" title="Delete playlist" type="button">Delete</button>
-          <div id="sortControl" class="sort-tools"><label class="sort-control"><span>Sort</span><select id="sortSelect" aria-label="Sort songs"><option value="title">Title</option><option value="duration">Length</option><option value="added">Date added</option><option value="artist">Artist</option><option value="format">File type</option></select></label><button id="sortReverse" type="button" class="sort-flip" title="Reverse sorting direction" aria-label="Reverse sorting direction"><span class="sort-flip-arrow" aria-hidden="true">↓</span></button></div>
+          <div id="sortControl" class="sort-tools"><button type="button" id="sortTrigger" aria-expanded="false" aria-haspopup="menu">Sort ↕</button><select id="sortSelect" hidden aria-label="Sort songs"><option value="title">Title</option><option value="duration">Length</option><option value="added">Date added</option><option value="artist">Artist</option><option value="format">Format</option></select><button type="button" id="sortReverse" hidden aria-label="Reverse sort direction">↕</button></div>
 <span id="countText">0 songs</span>
           <span id="formatText">Local audio only</span>
         </div>
@@ -1202,46 +1265,37 @@ body.wrld-settings-open.wrld-reactive-expanded .app{width:100%;max-width:none}
       <div class="playlist-grid hidden" id="playlistGrid" aria-label="Your playlists"></div>
       <div class="library-list-layout" id="libraryListLayout"><nav id="alphabetRail" class="alphabet-rail" aria-label="Jump to letter"></nav><div class="list-wrap" id="listWrap">
         <div class="song-list" id="songList"></div>
-        <div class="empty hidden" id="emptyState">No songs found. Rescan or choose a different folder.</div>
+        <div class="empty hidden" id="emptyState">No songs found. Choose a music folder in Settings.</div>
       </div></div>
       <div class="settings-panel hidden" id="settingsPanel" aria-label="Playback and general settings">
-        <div class="settings-heading">Playback</div>
+        <div class="settings-heading">Profile</div><div class="settings-card" id="profileCard"><div id="profileIdentity" class="desktop-profile" hidden><span id="profileAvatar" class="profile-avatar"></span><span><strong id="profileName"></strong><small id="profileEmail"></small></span></div><button class="settings-button" id="profileSignIn">Sign in with Google <span>›</span></button><button class="settings-button" id="profileLink" hidden>Link existing cloud profile <span>›</span></button><button class="settings-button" id="profileSignOut" hidden>Sign out <span>›</span></button></div>
+<div class="settings-heading">Playback</div>
         <div class="settings-card">
           <label class="settings-row"><span class="settings-copy"><strong>Fade in</strong><small>Gradually raise volume at the beginning of each song.</small></span><input type="checkbox" class="settings-toggle" id="settingFadeIn" data-setting="fadeIn"></label>
           <label class="settings-row"><span class="settings-copy"><strong>Fade out</strong><small>Gradually lower volume near the end of each song.</small></span><input type="checkbox" class="settings-toggle" id="settingFadeOut" data-setting="fadeOut"></label>
           <div class="settings-duration"><div class="settings-duration-top"><strong>Fade duration</strong><output id="fadeDurationLabel">2.0 s</output></div><input id="fadeDuration" type="range" min="500" max="5000" step="500" value="2000" aria-label="Fade duration"></div>
           <label class="settings-row"><span class="settings-copy"><strong>Gapless playback</strong><small>No added pause when the audio format and player allow it.</small></span><input type="checkbox" class="settings-toggle" id="settingGapless" data-setting="gapless" checked></label>
         </div>
-        <div class="settings-heading">Music source</div>
+                 <div class="settings-heading">Shuffle luck</div>
+         <div class="settings-card"><label class="settings-row"><span class="settings-copy"><strong>Luck modifier</strong><small>Increase the chance each new shuffled song is liked.</small></span><input id="luckEnabled" class="settings-toggle" type="checkbox"></label><div class="settings-duration"><div class="settings-duration-top"><strong>Favorite multiplier</strong><output id="luckLabel">1× · 2.5%</output></div><input id="luckMultiplier" type="range" min="1" max="10" step="1" value="1"><small>10× means a 25% chance per new track. The queue keeps ten upcoming songs and refills as you listen.</small></div></div>
+         <div class="settings-heading">Music source</div>
+         <div class="settings-card"><div class="cloud-source-switch"><button id="sourceLocal" type="button">On this computer</button><button id="sourceCloud" type="button">WRLD Cloud</button></div><div class="cloud-config"><small id="cloudConnectionStatus" aria-live="polite">Sign in with Google to connect.</small></div><label class="settings-row"><span class="settings-copy"><strong>Local player</strong><small>Play music stored on your computer.</small></span><input id="localPlayerToggle" class="settings-toggle" type="checkbox"></label></div>
+         <div class="settings-heading">Display</div>
+         <div class="settings-card"><div class="settings-duration"><div class="settings-duration-top"><strong>Window scale</strong><output id="displayScaleLabel">100%</output></div><input type="range" id="displayScale" min="80" max="125" step="5" value="100"><small>Automatically sized to the current monitor.</small></div></div>
+<div class="settings-heading">Library</div>
         <div class="settings-card">
-          <div class="cloud-source-switch"><button id="sourceLocal" type="button">On this computer</button><button id="sourceCloud" type="button">WRLD Cloud</button></div>
-          <div class="cloud-config is-local">
-            <label>Cloudflare Worker: https://wrld-cloud.zaavangonzaless.workers.dev</label>
-            <small id="cloudConnectionStatus" aria-live="polite">Cloud is not connected.</small>
-            <div id="cloudKeyEditor" class="cloud-key-editor hidden">
-              <label for="cloudAccessKey">Private access key (encrypted for your Windows account)</label>
-              <input id="cloudAccessKey" type="password" autocomplete="new-password" placeholder="Paste WRLD_ACCESS_TOKEN">
-              <button type="button" id="cloudConnect">Save key &amp; connect</button>
-            </div>
-            <button type="button" id="cloudChangeKey" class="cloud-change-key hidden">Change access key</button>
-            
-          </div>
-        </div>
-        <div class="settings-heading">Library</div>
-        <div class="settings-card">
-          <button type="button" id="settingsRescan" class="settings-button">Rescan music library <span>↻</span></button>
           <button type="button" id="changeFolderBtn" class="settings-button">Change music folder <span>↗</span></button>
         </div>
         <div class="settings-heading">Launch animation</div>
         <div class="settings-card singularity-settings">
           <div class="singularity-settings-title">Magicule Singularity</div>
-          <p class="singularity-settings-description">300 white magicules gather from beyond the window, subtly grow and breathe in the shape of WRLD, then glide to the top-left where the logo glows into view. Each launch is a new constellation.</p>
+          <p class="singularity-settings-description">300 white magicules gather from beyond the window, subtly grow and breathe in the shape of WRLD, then glide to the top-left where the logo glows into view. Optional preview — WRLD opens directly to your library.</p>
           <button type="button" id="replayIntro" title="Replay Magicule Singularity">Preview Magicule Singularity <span aria-hidden="true">✦</span></button>
         </div>
         <div class="settings-heading">Listening time</div>
         <div class="settings-card wrld-listening-card"><strong>Total listening time on this PC</strong><output id="desktopListeningTime">0 min</output></div>
         <div class="settings-heading">About</div>
-        <div class="settings-card"><div class="settings-about"><strong>WRLD</strong><small id="desktopVersion">WRLD Windows</small><p>Local and Cloudflare R2 music player powered by Windows WebView2. Cloud songs stream securely from your private Worker; likes, playlists and preferences stay on this computer.</p></div><button type="button" class="settings-button" id="settingsUpdates" title="Check for WRLD updates">Check for updates <span id="updateDot" hidden>●</span></button></div>
+        <div class="settings-card"><div class="settings-about"><strong>WRLD</strong><small id="desktopVersion">WRLD Windows</small><p>Local and WRLD Cloud music player. Cloud likes, playlists and history follow your Google account.</p></div><button type="button" class="settings-button" id="settingsUpdates" title="Check for WRLD updates">Check for updates <span id="updateDot" hidden>●</span></button></div>
       </div>
       </div>
     </div>
@@ -1263,7 +1317,7 @@ body.wrld-settings-open.wrld-reactive-expanded .app{width:100%;max-width:none}
     </aside>
   </section>
 
-  <footer class="player glass" id="playerDock">
+  <footer class="player glass" id="playerDock"><div class="queue-magnetic-wave" aria-hidden="true"></div>
     <button type="button" class="player-left now-queue-trigger" id="openQueueButton" aria-label="Expand or collapse Up Next queue" aria-controls="queueDrawer" aria-expanded="false">
       <div class="mini-art" id="miniArt" aria-hidden="true"></div>
       <div class="player-text">
@@ -1294,9 +1348,10 @@ body.wrld-settings-open.wrld-reactive-expanded .app{width:100%;max-width:none}
         </div>
       </section>
       <div class="controls" role="group" aria-label="Music playback controls">
-        <button class="circle now-like" id="nowLikeBtn" type="button" aria-label="Like current song" title="Like current song" aria-pressed="false">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 5.2a5.7 5.7 0 0 0-8.1 0l-.7.7-.7-.7a5.7 5.7 0 0 0-8.1 8.1L12 22l8.8-8.7a5.7 5.7 0 0 0 0-8.1Z"/></svg>
-      </button>
+        <button type="button" class="circle repeat-toggle" id="repeatBtn" data-mode="off" aria-label="Repeat off" aria-pressed="false" title="Repeat off · Click for Repeat All">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3.5 20.5 7 17 10.5"/><path d="M3.5 10V8.5A3.5 3.5 0 0 1 7 5h13.5"/><path d="M7 20.5 3.5 17 7 13.5"/><path d="M20.5 14v1.5A3.5 3.5 0 0 1 17 19H3.5"/></svg>
+          <span class="repeat-one" aria-hidden="true">1</span>
+        </button>
         <button class="circle" id="prevBtn" aria-label="Previous song" title="Previous song">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 6l-9 6 9 6"/></svg>
         </button>
@@ -1306,10 +1361,9 @@ body.wrld-settings-open.wrld-reactive-expanded .app{width:100%;max-width:none}
         <button class="circle" id="nextBtn" aria-label="Next song" title="Next song">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M6 6l9 6-9 6"/></svg>
         </button>
-        <button type="button" class="circle repeat-toggle" id="repeatBtn" data-mode="off" aria-label="Repeat off" aria-pressed="false" title="Repeat off · Click for Repeat All">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3.5 20.5 7 17 10.5"/><path d="M3.5 10V8.5A3.5 3.5 0 0 1 7 5h13.5"/><path d="M7 20.5 3.5 17 7 13.5"/><path d="M20.5 14v1.5A3.5 3.5 0 0 1 17 19H3.5"/></svg>
-          <span class="repeat-one" aria-hidden="true">1</span>
-        </button>
+        <button class="circle now-like" id="nowLikeBtn" type="button" aria-label="Like current song" title="Like current song" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 5.2a5.7 5.7 0 0 0-8.1 0l-.7.7-.7-.7a5.7 5.7 0 0 0-8.1 8.1L12 22l8.8-8.7a5.7 5.7 0 0 0 0-8.1Z"/></svg>
+      </button>
       </div>
     </div>
 
@@ -1362,12 +1416,13 @@ body.wrld-settings-open.wrld-reactive-expanded .app{width:100%;max-width:none}
 </dialog>
 <audio id="audio" preload="metadata"></audio>
 
+<div id="sortPopover" class="desktop-sort-popover hidden" role="menu" aria-label="Sort songs"></div>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
 const audio = $('audio');
 /* WRLD Magicule Singularity: off-screen white energy physically charges each letter. */
-const wrldIntroMarkup=$('wrldIntro')?.outerHTML||'';
+const wrldIntroMarkup=$('wrldIntroTemplate')?.innerHTML||'';
 const MAGICULE_COUNT=300;
 const MAGICULE_PER_LETTER=[75,75,75,75];
 // Match Android's four-second Magicule Singularity timeline.
@@ -1682,30 +1737,27 @@ function replayWrldIntro(){
  catch(error){console.warn('WRLD singularity replay recovered',error);recoverWrldIntro(overlay)}
 }
 $('replayIntro').addEventListener('click',replayWrldIntro);
-try{startWrldIntro()}
-catch(error){console.warn('WRLD singularity launch recovered',error);recoverWrldIntro($('wrldIntro'))}
+// Startup is instant; the old animation is only available on explicit preview.
 let cloudConnected=false;
-let cloudKeyEditing=false;
+let account={complete:false,localEnabled:false,configured:false,legacy:false,profile:null,scale:1};
+let accountBusy=false,sourceEpoch=0,desktopInitialized=false,collectionSerial=0,collectionPending=0;
 function renderCloudKeyControls(){
- const cloudSelected=state.cloudSource==='cloud';
- $('cloudKeyEditor').classList.toggle('hidden',!cloudSelected||(cloudConnected&&!cloudKeyEditing));
- $('cloudChangeKey').classList.toggle('hidden',!cloudSelected||!cloudConnected);
- $('cloudChangeKey').textContent=cloudKeyEditing?'Cancel changing key':'Change access key';
+ const p=account.profile;
+ $('profileIdentity').hidden=!p;
+ $('profileName').textContent=p?.name||'Google account';$('profileEmail').textContent=p?.email||'';
+ $('profileAvatar').textContent=(p?.name||p?.email||'G').split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase();
+ $('profileSignIn').hidden=!!p;$('profileLink').hidden=!!p||!account.legacy;$('profileSignOut').hidden=!p;
+ $('profileSignIn').disabled=accountBusy;$('profileLink').disabled=accountBusy;$('profileSignOut').disabled=accountBusy;
+ $('sourceLocal').hidden=!account.localEnabled;$('localPlayerToggle').checked=account.localEnabled;
 }
 function setCloudConnectionStatus(message,mode='idle'){
- const node=$('cloudConnectionStatus');
- node.textContent=message;
- node.classList.toggle('is-connected',mode==='connected');
- node.classList.toggle('is-error',mode==='error');
- if(state.cloudSource==='cloud'){
-   cloudConnected=mode==='connected';
-   if(cloudConnected)cloudKeyEditing=false;
- }
+ const node=$('cloudConnectionStatus');node.textContent=message;
+ node.classList.toggle('is-connected',mode==='connected');node.classList.toggle('is-error',mode==='error');
+ if(state.cloudSource==='cloud')cloudConnected=mode==='connected';
  renderCloudKeyControls();
 }
-
 let trackIndex=new Map();
-const state = {cloudSource:'local',tracks:[], filtered:[], currentId:null, playOrder:[], folder:'', query:'', volume:0.10, view:'all', activePlaylist:null, liked:new Set(), playlists:[], collectionsReady:false, repeatMode:'off',sort:'title',sortReversed:false,history:[],settings:{fadeIn:false,fadeOut:false,gapless:true,fadeDurationMs:2000}};
+const state = {cloudSource:'local',tracks:[], filtered:[], currentId:null, playOrder:[],playIndex:-1,rolling:null, folder:'', query:'', volume:0.10, view:'all', activePlaylist:null, liked:new Set(), playlists:[], collectionsReady:false, repeatMode:'off',sort:'title',sortReversed:false,history:[],settings:{fadeIn:false,fadeOut:false,gapless:true,fadeDurationMs:2000,luckEnabled:false,luckMultiplier:1}};
 try{const saved=localStorage.getItem('wrld-repeat-mode');if(['off','all','one'].includes(saved))state.repeatMode=saved}catch{}
 try{
  const saved=localStorage.getItem('wrld-sort');
@@ -1721,7 +1773,8 @@ try{
 try{
  const saved=JSON.parse(localStorage.getItem('wrld-desktop-settings-v1')||'{}');
  if(saved&&typeof saved==='object'){
-  for(const key of ['fadeIn','fadeOut','gapless'])if(typeof saved[key]==='boolean')state.settings[key]=saved[key];
+  for(const key of ['fadeIn','fadeOut','gapless','luckEnabled'])if(typeof saved[key]==='boolean')state.settings[key]=saved[key];
+  if(Number.isInteger(saved.luckMultiplier)&&saved.luckMultiplier>=1&&saved.luckMultiplier<=10)state.settings.luckMultiplier=saved.luckMultiplier;
   if(Number.isFinite(saved.fadeDurationMs)&&saved.fadeDurationMs>=500&&saved.fadeDurationMs<=5000)state.settings.fadeDurationMs=saved.fadeDurationMs;
  }
 }catch{}
@@ -1732,7 +1785,7 @@ function refreshSortDirection(){
  const labels={title:['A–Z','Z–A'],duration:['Shortest first','Longest first'],added:['Newest first','Oldest first'],artist:['A–Z','Z–A'],format:['A–Z','Z–A']};
  const label=labels[state.sort][Number(state.sortReversed)],button=$('sortReverse');
  button.classList.toggle('is-reversed',state.sortReversed);
- button.title='Sort: '+label;button.setAttribute('aria-label','Sort: '+label+'. Reverse direction');
+ button.title='Sort: '+label;button.setAttribute('aria-label','Sort: '+label+'. Reverse direction');$('sortTrigger').title='Sort: '+label;
 }
 function saveSortDirection(){
  try{localStorage.setItem('wrld-sort',state.sort);localStorage.setItem('wrld-sort-reversed',String(state.sortReversed))}catch{}
@@ -1770,7 +1823,10 @@ function observeSongArtwork(){
  const arts=$('songList').querySelectorAll('.song-art');
  function showArt(art){
   if(art.firstElementChild)return;
-  art.innerHTML=constellationArtwork(art.dataset.trackId||'wrld');
+  const key=art.dataset.trackId||'wrld';
+  let svg=artCache.get(key);if(svg){artCache.delete(key)}else{svg=constellationArtwork(key)}
+  artCache.set(key,svg);while(artCache.size>128)artCache.delete(artCache.keys().next().value);
+  art.innerHTML=svg;
   art.classList.toggle('constellation-playing',
    !document.hidden&&!audio.paused&&art.dataset.trackId===state.currentId);
  }
@@ -1804,7 +1860,7 @@ function syncTrackUI(){
   $('nowArtist').textContent=t?.artist||'Pick a song from your library';
   setArt($('miniArt'),t);
   updateDesktopConstellations();
-  const playing=!!t&&!audio.paused;
+  const playing=!!t&&(!audio.paused||playIntent);
   $('playBtn').classList.toggle('is-pause',playing);
   $('playerDock').classList.toggle('is-playing',playing);
   $('playBtn').setAttribute('aria-label',playing?'Pause':'Play');
@@ -1826,90 +1882,25 @@ async function post(url,payload={}){
  const data=await response.json().catch(()=>({}));
  if(!response.ok)throw new Error(data.error||'Request failed');return data;
 }
-// Cloud tracks may lack duration metadata in the R2 listing. Cache audio
-// metadata by stable object identifier and size, using bounded probes.
-const cloudDurationCacheKey='wrld-cloud-duration-v1';
-let cloudDurationCache={};
-try{
- const saved=JSON.parse(localStorage.getItem(cloudDurationCacheKey)||'{}');
- if(saved&&typeof saved==='object'&&!Array.isArray(saved))cloudDurationCache=saved;
-}catch{}
-function hydrateCloudDurations(tracks){
- for(const t of tracks){
-   const cached=cloudDurationCache[t.id];
-   if(cached&&cached.bytes===t.bytes&&Number.isFinite(cached.duration)&&cached.duration>0)t.duration=cached.duration;
- }
-}
-function rememberCloudDuration(track,seconds){
- if(!track||!track.id?.startsWith('r2_')||!Number.isFinite(seconds)||seconds<=0)return;
- if(Math.abs((track.duration||0)-seconds)<0.4)return;
- track.duration=seconds;
- cloudDurationCache[track.id]={bytes:track.bytes,duration:seconds};
- try{localStorage.setItem(cloudDurationCacheKey,JSON.stringify(cloudDurationCache))}catch{}
- if(state.view!=='settings')applyFilter();
-}
-function rememberPlayingDuration(){
- const track=trackById(state.currentId);
- if(track?.id?.startsWith('r2_'))rememberCloudDuration(track,audio.duration);
-}
-let cloudProbeGeneration=0;
-async function probeCloudDurations(tracks){
- const generation=++cloudProbeGeneration;
- // Cap background requests; subsequent playback caches other durations.
- const pending=tracks.filter(t=>t.id?.startsWith('r2_')&&!(t.duration>0)).slice(0,30);
- for(const track of pending){
-   if(generation!==cloudProbeGeneration||state.cloudSource!=='cloud')return;
-   await new Promise(resolve=>{
-     const probe=document.createElement('audio');
-     let finished=false;
-     const finish=()=>{
-       if(finished)return;
-       finished=true;
-       clearTimeout(timeout);
-       probe.removeAttribute('src');
-       probe.load();
-       resolve();
-     };
-     const timeout=setTimeout(finish,6000);
-     probe.preload='metadata';
-     probe.addEventListener('loadedmetadata',()=>{
-       if(generation===cloudProbeGeneration)rememberCloudDuration(track,probe.duration);
-       finish();
-     },{once:true});
-     probe.addEventListener('error',finish,{once:true});
-     probe.src='/cloud/media/'+encodeURIComponent(track.id);
-     probe.load();
-   });
- }
-}
-async function loadTracks(){
+async function loadTracks(silent=false){
+ const epoch=sourceEpoch,cloud=state.cloudSource==='cloud';
+ if(cloud&&!account.configured)return;
  try{
-   const cloud=state.cloudSource==='cloud';
-   const response=await fetch(cloud?'/api/cloud/tracks':'/api/tracks',{cache:'no-store'});
-   if(!response.ok){
-     let message=cloud?'Could not reach WRLD Cloud':'Could not scan the music folder';
-     try{const issue=await response.json();message=issue.error||message}catch{}
-     throw new Error(message);
-   }
-   const data=await response.json();
-   state.tracks=Array.isArray(data.tracks)?data.tracks:[];
-    if(cloud)hydrateCloudDurations(state.tracks);
-   trackIndex=new Map(state.tracks.map(t=>[t.id,t]));
-   state.folder=data.folder||'';
-   $('folderText').textContent=state.folder?`Folder: ${state.folder}`:'Choose a folder to begin';
-   $('countText').textContent=`${state.tracks.length} SONGS`;
-   if(state.currentId&&!trackById(state.currentId)){
-     audio.pause();audio.removeAttribute('src');audio.load();state.currentId=null;state.playOrder=[];
-   }
-   applyFilter();syncTrackUI();
-    if(cloud)probeCloudDurations(state.tracks);
-   if(!data.folder_exists&&!cloud)toast('Choose a music folder to begin');
-   setCloudConnectionStatus(cloud?'Connected · '+state.tracks.length+' cloud songs':'Local music selected',cloud?'connected':'idle');
- }catch(e){
-   toast(e.message||'Failed to load library');
-   setCloudConnectionStatus(e.message||'Could not load WRLD Cloud','error');
- }
+  const response=await fetch(cloud?'/api/cloud/tracks':'/api/tracks',{cache:'no-store'});
+  const data=await response.json();
+  if(epoch!==sourceEpoch)return;
+  if(!response.ok)throw new Error(data.error||'Could not load library');
+  const incoming=Array.isArray(data.tracks)?data.tracks:[];
+  const changed=JSON.stringify(incoming)!==JSON.stringify(state.tracks);
+  state.tracks=incoming;trackIndex=new Map(incoming.map(t=>[t.id,t]));
+  state.folder=data.folder||'';
+  if(state.currentId&&!trackById(state.currentId))resetPlayback();
+  if(changed||!silent){const offset=$('listWrap').scrollTop;applyFilter();if(silent){$('listWrap').scrollTop=offset;renderVirtualRows(true)}syncTrackUI();}
+  setCloudConnectionStatus(cloud?'Connected · '+incoming.length+' songs':'Local music selected',cloud?'connected':'idle');
+  if(!data.folder_exists&&!cloud&&!silent)toast('Choose a music folder to begin');
+ }catch(e){if(epoch===sourceEpoch&&!silent){toast(e.message||'Failed to load library');setCloudConnectionStatus(e.message,'error')}}
 }
+setInterval(()=>{if(desktopInitialized&&!document.hidden&&state.cloudSource==='cloud'&&account.configured){loadTracks(true);fetchCollections(true)}},45000);
 function activePlaylist(){return state.playlists.find(p=>p.id===state.activePlaylist)||null}
 const reducedMotion=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 let viewTransitionTimer=0,viewTransitionSequence=0;
@@ -1939,40 +1930,19 @@ function moveCollectionIndicator(initial=false){
 // Tab navigation starts at the beginning unless the current song exists in
 // the destination view; then center that song before the row animations run.
 function positionDesktopTabScroll(view){
- const listScroller=$('listWrap');
- const playlistScroller=$('playlistGrid');
- const settingsScroller=$('settingsPanel');
- const list=$('songList');
- // Stop an old alphabet animation and reset scroll synchronously.
- cancelAlphabetJump();
- if(listScroller)listScroller.scrollTop=0;
- if(playlistScroller)playlistScroller.scrollTop=0;
- if(settingsScroller)settingsScroller.scrollTop=0;
- // The previous tab may have needed extra top spacing to center its song.
- // Reset that spacing when entering any other view.
- list.style.paddingTop='0px';
- if(view==='settings'||view==='playlists'||!state.currentId||!listScroller)return;
- const selected=Array.from(list.children).find(row=>row.dataset.id===state.currentId);
- if(!selected)return;
- // Without padding, the first/last few tracks cannot reach the middle:
- // the browser clamps scrollTop at the top or bottom of the list.
- const halfRoom=Math.max(0,(listScroller.clientHeight-selected.getBoundingClientRect().height)/2);
- list.style.paddingTop=halfRoom+'px';
- const existingBottom=parseFloat(list.style.paddingBottom)||0;
- list.style.paddingBottom=Math.max(existingBottom,halfRoom)+'px';
- // Measure after applying the centering space; use the scroll viewport's
- // actual geometry, not the page/window height or a guessed row index.
- const viewport=listScroller.getBoundingClientRect();
- const song=selected.getBoundingClientRect();
- const destination=listScroller.scrollTop+(song.top+song.height/2)-(viewport.top+viewport.height/2);
- listScroller.scrollTop=Math.max(0,Math.min(destination,listScroller.scrollHeight-listScroller.clientHeight));
+ cancelAlphabetJump();$('playlistGrid').scrollTop=0;$('settingsPanel').scrollTop=0;
+ const scroller=$('listWrap');virtualTop=0;scroller.scrollTop=0;
+ if(view==='settings'||view==='playlists')return;
+ const index=state.filtered.findIndex(t=>t.id===state.currentId);
+ if(index>=0){virtualTop=Math.max(0,(scroller.clientHeight-ROW_HEIGHT)/2);renderVirtualRows(true);scroller.scrollTop=index*ROW_HEIGHT;}
+ renderVirtualRows(true);
 }
 function setView(view,playlistId=null){
  const nextPlaylist=view==='playlist'?playlistId:null;
  const previous=state.view;
  const changed=view!==previous||state.activePlaylist!==nextPlaylist;
  ++viewTransitionSequence;
- clearDesktopTransition();
+ endDesktopDrag();clearDesktopTransition();
  if(viewTransitionTimer){clearTimeout(viewTransitionTimer);viewTransitionTimer=0}
  const stage=$('libraryStage');
  const stageRect=stage.getBoundingClientRect();
@@ -1983,7 +1953,7 @@ function setView(view,playlistId=null){
  // Snapshot only the rows currently in the visible scroll viewport. Never
  // clone the entire library panel: its old opaque background hid all new rows.
  let rowOverlay=null;
- if(changed&&!reducedMotion&&previous!=='settings'&&oldScroller){
+ if(changed&&!reducedMotion&&previous!=='settings'&&view!=='settings'&&oldScroller){
   const bounds=oldScroller.getBoundingClientRect();
   const clippedTop=Math.max(bounds.top,stageRect.top);
   const clippedBottom=Math.min(bounds.bottom,stageRect.bottom);
@@ -2013,7 +1983,7 @@ function setView(view,playlistId=null){
   if(!copied)rowOverlay=null;
  }
  let headerSnapshot=null;
- if(changed&&!reducedMotion&&oldHead&&oldRect){
+ if(changed&&!reducedMotion&&previous!=='settings'&&view!=='settings'&&oldHead&&oldRect){
   headerSnapshot=oldHead.cloneNode(true);
   headerSnapshot.removeAttribute('id');
   headerSnapshot.querySelectorAll('[id]').forEach(node=>node.removeAttribute('id'));
@@ -2025,12 +1995,12 @@ function setView(view,playlistId=null){
  state.view=view;state.activePlaylist=nextPlaylist;
  document.body.classList.toggle('wrld-settings-open',view==='settings');
  state.query=$('search').value;
- closeTrackMenu();
+ closeTrackMenu();closeSortPopover();
  updateCollectionNav();
  moveCollectionIndicator();
  applyFilter();
  if(changed)positionDesktopTabScroll(view);
- if(!changed||reducedMotion||!stage.animate)return;
+ if(!changed||reducedMotion||!stage.animate||view==='settings'||previous==='settings')return;
  const sequence=viewTransitionSequence;
  const before=tabOrder.indexOf(previous==='playlist'?'playlists':previous);
  const after=tabOrder.indexOf(view==='playlist'?'playlists':view);
@@ -2146,12 +2116,11 @@ function jumpToLetter(letter){
   $('sortSelect').value='title';saveSortDirection();applyFilter();
  }
  const index=state.filtered.findIndex(startsWithLetter);
- const scroller=$('listWrap'),list=$('songList'),row=list.children[index];
- if(!row)return;
+ const scroller=$('listWrap'),list=$('songList');
  // offsetTop is relative to the song-list container, unlike viewport rects,
  // so animation and changing scroll positions cannot affect the destination.
  // An end spacer lets even Z align with the top of the viewport.
- const destination=()=>Math.max(0,Math.min(row.offsetTop,scroller.scrollHeight-scroller.clientHeight));
+ const destination=()=>Math.max(0,Math.min(virtualTop+index*ROW_HEIGHT,scroller.scrollHeight-scroller.clientHeight));
  const from=scroller.scrollTop,target=destination(),distance=target-from;
  for(const b of alphabetRail.children)b.classList.toggle('is-current',b.dataset.letter===letter);
  if(reducedMotion||Math.abs(distance)<1){
@@ -2181,6 +2150,34 @@ function jumpToLetter(letter){
 $('listWrap').addEventListener('wheel',cancelAlphabetJump,{passive:true});
 $('listWrap').addEventListener('touchstart',cancelAlphabetJump,{passive:true});
 
+const ROW_HEIGHT=60;
+let virtualTop=0,virtualFrame=0,virtualRange='';
+const artCache=new Map();
+function renderVirtualRows(force=false){
+ if(state.view==='settings'||state.view==='playlists')return;
+ const list=$('songList'),scroller=$('listWrap'),count=state.filtered.length;
+ const maxOffset=Math.max(0,count*ROW_HEIGHT+virtualTop+scroller.clientHeight);
+ const first=Math.max(0,Math.min(Math.max(0,count-1),Math.floor((Math.min(scroller.scrollTop,maxOffset)-virtualTop)/ROW_HEIGHT)-6));
+ const last=Math.min(count,first+Math.ceil(Math.max(1,scroller.clientHeight)/ROW_HEIGHT)+13);
+ const tail=state.sort==='title'&&!state.sortReversed&&['all','liked'].includes(state.view)?scroller.clientHeight:virtualTop;
+ const range=first+':'+last+':'+count;
+ if(!force&&range===virtualRange)return;
+ virtualRange=range;
+ const frag=document.createDocumentFragment();
+ for(let i=first;i<last;i++){
+  const t=state.filtered[i],liked=state.liked.has(t.id),row=document.createElement('div');
+  row.className='song'+(t.id===state.currentId?' playing':'');row.dataset.id=t.id;row.title=t.title;
+  row.innerHTML=`<div class="song-art" data-track-id="${clean(t.id)}"></div><div class="song-info"><div class="song-title">${clean(t.title)}</div><div class="song-sub">${clean(t.artist||'Juice WRLD')} · ${clean(t.format||'Audio')}</div></div><div class="song-format" title="Song length">${Number.isFinite(t.duration)&&t.duration>0?fmt(t.duration):''}</div><button class="song-tool like-action ${liked?'is-liked':''}" data-like="${clean(t.id)}" type="button" aria-label="${liked?'Unlike':'Like'} ${clean(t.title)}" aria-pressed="${liked}">${heartSVG()}</button><button class="song-tool add-action" data-more="${clean(t.id)}" type="button" aria-label="Song options for ${clean(t.title)}">${moreSVG()}</button>`;
+  frag.appendChild(row);
+ }
+ list.style.paddingTop=(virtualTop+first*ROW_HEIGHT)+'px';
+ list.style.paddingBottom=((count-last)*ROW_HEIGHT+Math.max(0,tail))+'px';
+ list.replaceChildren(frag);
+    observeSongArtwork();
+}
+function scheduleVirtualRows(){if(!virtualFrame)virtualFrame=requestAnimationFrame(()=>{virtualFrame=0;renderVirtualRows()})}
+$('listWrap').addEventListener('scroll',scheduleVirtualRows,{passive:true});
+window.addEventListener('resize',()=>renderVirtualRows(true),{passive:true});
 function applyFilter(){
   const q=state.query.trim().toLowerCase();
   const matches=t=>!q||[t.title,t.artist,t.album,t.relative].join(' ').toLowerCase().includes(q);
@@ -2195,14 +2192,14 @@ function applyFilter(){
   $('sortControl').classList.toggle('hidden',settingsView||state.view==='history'||state.view==='playlist'||gridView);
   const list=$('songList');
   // A fresh render invalidates any centering spacer from the previous view.
-  list.style.paddingTop='0px';
+  virtualTop=0;virtualRange='';
   $('libraryTitle').textContent=settingsView?'Settings':state.view==='history'?'Recently Played':state.view==='liked'?'Liked Songs':gridView?'Your Playlists':state.view==='playlist'?(playlist?.name||'Playlist'):'Library';
   $('folderText').textContent=settingsView?'Playback and general preferences':state.view==='history'?'Up to 50 recent songs':state.folder?'Folder: '+state.folder:'Choose a folder to begin';
   $('playlistGrid').classList.toggle('hidden',!gridView);
   $('libraryListLayout').classList.toggle('hidden',gridView||settingsView);
   alphabetRail.classList.toggle('hidden',state.view!=='all'&&state.view!=='liked');
   $('settingsPanel').classList.toggle('hidden',!settingsView);
-  $('countText').textContent=settingsView?'LOCAL':gridView?`${state.playlists.length} PLAYLIST${state.playlists.length===1?'':'S'}`:`${state.filtered.length} SONG${state.filtered.length===1?'':'S'}`;
+  $('countText').textContent=settingsView?'':gridView?`${state.playlists.length} PLAYLIST${state.playlists.length===1?'':'S'}`:`${state.filtered.length} SONG${state.filtered.length===1?'':'S'}`;
   if(settingsView){
     if(wrldSongArtObserver){wrldSongArtObserver.disconnect();wrldSongArtObserver=null}
     state.filtered=[];renderSettings();updateCollectionNav();return
@@ -2214,24 +2211,12 @@ function applyFilter(){
   else if(!state.filtered.length){
     if(wrldSongArtObserver){wrldSongArtObserver.disconnect();wrldSongArtObserver=null}
     list.replaceChildren();$('emptyState').classList.remove('hidden');
-    $('emptyState').textContent=state.view==='history'?'No recently played songs. Play a track to start your history.':state.view==='liked'?'No liked songs yet. Use the heart beside any song to save it.':state.view==='playlist'?'Nothing here yet. Add a song using its + menu.':q?'No matching songs. Try another search.':'No songs found. Rescan or choose a folder.';
+    $('emptyState').textContent=state.view==='history'?'No recently played songs. Play a track to start your history.':state.view==='liked'?'No liked songs yet. Use the heart beside any song to save it.':state.view==='playlist'?'Nothing here yet. Add a song using its + menu.':q?'No matching songs. Try another search.':'No songs found. Choose a music folder in Settings.';
   }else{
     $('emptyState').classList.add('hidden');
-    const frag=document.createDocumentFragment();
-    state.filtered.forEach((t,i)=>{
-      const row=document.createElement('div');
-      row.className='song'+(t.id===state.currentId?' playing':'');
-      row.dataset.id=t.id;
-      row.title=t.title;
-      const liked=state.liked.has(t.id);
-      row.innerHTML=`<div class="song-art" data-track-id="${clean(t.id)}"></div><div class="song-info"><div class="song-title">${clean(t.title)}</div><div class="song-sub">${clean(t.artist||'Juice WRLD')} · ${clean(t.format||'Audio')}</div></div><div class="song-format" title="Song length">${Number.isFinite(t.duration)&&t.duration>0?fmt(t.duration):'—'}</div><button class="song-tool like-action ${liked?'is-liked':''}" data-like="${clean(t.id)}" type="button" aria-label="${liked?'Unlike':'Like'} ${clean(t.title)}" aria-pressed="${liked}" title="${liked?'Remove from Liked Songs':'Like song'}">${heartSVG()}</button><button class="song-tool add-action" data-more="${clean(t.id)}" type="button" aria-label="Song options for ${clean(t.title)}" title="Add to playlist / options">${moreSVG()}</button>`;
-      frag.appendChild(row);
-    });
-    list.replaceChildren(frag);
-    observeSongArtwork();
+    renderVirtualRows(true);
   }
-  // Leave enough scrollable room to align even the final letter at the top.
-  list.style.paddingBottom=state.filtered.length&&state.sort==='title'&&!state.sortReversed&&(state.view==='all'||state.view==='liked')?Math.max(0,$('listWrap').clientHeight)+'px':'0px';
+  if(!state.filtered.length){list.style.paddingTop='0px';list.style.paddingBottom='0px';}
   state.highlightedId=state.currentId;
   updateAlphabetRail();
   updateCollectionNav();
@@ -2272,9 +2257,13 @@ function renderSettings(){
  $('settingGapless').checked=s.gapless;
  $('fadeDuration').value=String(s.fadeDurationMs);
  $('fadeDurationLabel').textContent=(s.fadeDurationMs/1000).toFixed(1)+' s';
+ $('luckEnabled').checked=s.luckEnabled; $('luckMultiplier').value=s.luckMultiplier;
+ $('luckLabel').textContent=s.luckMultiplier+'× · '+(s.luckMultiplier*2.5)+'%';
+ $('displayScale').value=Math.round((account.scale||1)*100);$('displayScaleLabel').textContent=$('displayScale').value+'%';
+ refreshLuck();
  $('sourceLocal').classList.toggle('active',state.cloudSource==='local');
  $('sourceCloud').classList.toggle('active',state.cloudSource==='cloud');
-  document.querySelector('.cloud-config').classList.toggle('is-local',state.cloudSource!=='cloud');
+  $('changeFolderBtn').disabled=!account.localEnabled||state.cloudSource!=='local';
   renderCloudKeyControls();
 }
 function saveAudioSettings(){
@@ -2285,8 +2274,9 @@ function recordPlayed(id){
  if(!trackById(id))return;
  state.history=[id,...state.history.filter(old=>old!==id)].slice(0,50);
  if(state.cloudSource==='cloud'){
+  const epoch=sourceEpoch;
   post('/api/cloud/collection-action',{action:'played',track_id:id}).then(data=>{
-   if(state.cloudSource==='cloud'&&Array.isArray(data.history)){
+   if(epoch===sourceEpoch&&state.cloudSource==='cloud'&&Array.isArray(data.history)){
     state.history=data.history;
     if(state.view==='history')applyFilter();
    }
@@ -2296,16 +2286,54 @@ function recordPlayed(id){
  }
  if(state.view==='history'&&viewTransitionTimer===0)applyFilter();
 }
+function refreshLuck(){
+ const e=$('luckIndicator');e.hidden=!state.settings.luckEnabled;e.textContent='Luck '+state.settings.luckMultiplier+'×';
+}
+refreshLuck();
+class RollingPool{
+ constructor(ids){this.remaining=[...new Set(ids)];this.postponed=[]}
+ take(liked,chance,random=Math.random){
+  if(this.postponed.length)return this.postponed.shift();
+  if(!this.remaining.length)return null;
+  let choices=this.remaining;
+  if(chance!==null){
+   const favorites=choices.filter(id=>liked.has(id)),regular=choices.filter(id=>!liked.has(id));
+   choices=!favorites.length?regular:!regular.length?favorites:random()<chance?favorites:regular;
+  }
+  const id=choices[Math.floor(random()*choices.length)];this.remove(id);return id;
+ }
+ remove(id){this.remaining=this.remaining.filter(x=>x!==id);this.postponed=this.postponed.filter(x=>x!==id)}
+ postpone(ids){this.postponed.unshift(...ids)}
+}
+function refillRolling(){
+ if(!state.rolling)return;
+ const boundary=state.playIndex+11;
+ if(state.playOrder.length>boundary)state.rolling.postpone(state.playOrder.splice(boundary));
+ while(state.playOrder.length<boundary){
+  const id=state.rolling.take(state.liked,state.settings.luckEnabled?state.settings.luckMultiplier*.025:null);
+  if(!id)break;if(trackById(id))state.playOrder.push(id);
+ }
+}
+function prefetchUpcoming(){
+ if(state.cloudSource==='cloud'&&account.configured&&state.playIndex>=0)
+  nativeUI()?.prefetch_cloud?.(state.playOrder.slice(state.playIndex+1,state.playIndex+3)).catch(()=>{});
+}
 function shuffleAll(){
  const ids=state.tracks.map(t=>t.id);
  if(!ids.length){toast('No songs to shuffle');return}
- for(let i=ids.length-1;i>0;i--){
-  const j=Math.floor(Math.random()*(i+1));
-  [ids[i],ids[j]]=[ids[j],ids[i]];
- }
- state.playOrder=ids;
- playTrack(ids[0],true);
- toast('Shuffling '+ids.length+' songs');
+ state.rolling=new RollingPool(ids);state.playIndex=-1;state.playOrder=[];
+ const id=state.rolling.take(state.liked,state.settings.luckEnabled?state.settings.luckMultiplier*.025:null);
+ state.playOrder.push(id);playTrack(id,true,0);toast('Shuffling '+ids.length+' songs');
+}
+function playNext(id){
+ if(!trackById(id))return;
+ if(state.playIndex<0||!state.currentId){playTrack(id);return}
+ const next=state.playIndex+1;
+ state.playOrder=state.playOrder.filter((x,i)=>i<next||x!==id);
+ state.rolling?.remove(id);state.playOrder.splice(next,0,id);
+ refillRolling();renderQueue();prefetchUpcoming();toast('Added to Play Next');
+ const dock=$('playerDock');dock.classList.remove('queue-landed');void dock.offsetWidth;dock.classList.add('queue-landed');
+ setTimeout(()=>dock.classList.remove('queue-landed'),650);
 }
 function heartSVG(){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 5.2a5.7 5.7 0 0 0-8.1 0l-.7.7-.7-.7a5.7 5.7 0 0 0-8.1 8.1L12 22l8.8-8.7a5.7 5.7 0 0 0 0-8.1Z"/></svg>'}
 function moreSVG(){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>'}
@@ -2331,39 +2359,50 @@ function updateNowLike(){
   button.title=liked?'Unlike song':'Like song';
   button.disabled=!state.currentId;
 }
-async function playTrack(id, preserveOrder=false){
- const track=trackById(id);if(!track)return;
- if(id!==state.currentId){
-   const text=$('playerTitle').parentElement;
-   text.classList.remove('song-changed');void text.offsetWidth;text.classList.add('song-changed');
- }
- if(!preserveOrder)state.playOrder=state.filtered.map(t=>t.id);
- state.currentId=id;
- audio.src=(id.startsWith('r2_')?'/cloud/media/':'/media/')+encodeURIComponent(id);
- applyVolumeEnvelope();
- ensureAudioAnalysis();
- syncTrackUI();
- renderQueue();
- try{
-  await audio.play();
-  if(state.currentId===id)recordPlayed(id);
- }catch(e){toast('This file could not be played in the browser')}
+let playbackEpoch=0,playIntent=false,retryCount=0,retryTimer=0,retryPosition=0,stallTimer=0,stableTimer=0;
+function resetPlayback(){
+ ++playbackEpoch;playIntent=false;clearTimeout(retryTimer);retryTimer=0;clearTimeout(stallTimer);retryCount=0;retryPosition=0;
+ audio.pause();audio.removeAttribute('src');audio.load();
+ state.currentId=null;state.playIndex=-1;state.playOrder=[];state.rolling=null;
+ setQueueOpen(false);syncTrackUI();
+}
+async function playTrack(id,preserveOrder=false,index=null){
+ const track=trackById(id);if(!track||((state.cloudSource==='cloud')!==id.startsWith('r2_')))return;
+ ++playbackEpoch;const generation=playbackEpoch;clearTimeout(retryTimer);retryTimer=0;clearTimeout(stallTimer);retryCount=0;retryPosition=0;playIntent=true;
+ if(id!==state.currentId){const text=$('playerTitle').parentElement;text.classList.remove('song-changed');void text.offsetWidth;text.classList.add('song-changed')}
+ if(!preserveOrder){state.rolling=null;state.playOrder=state.filtered.map(t=>t.id);if(!state.playOrder.includes(id))state.playOrder.unshift(id);}
+ state.playIndex=index===null?state.playOrder.indexOf(id):index;
+ state.currentId=id;refillRolling();
+ audio.src=(state.cloudSource==='cloud'?'/cloud/media/':'/media/')+encodeURIComponent(id);
+ applyVolumeEnvelope();ensureAudioAnalysis();syncTrackUI();renderVirtualRows(true);renderQueue();prefetchUpcoming();
+ try{await audio.play();if(generation===playbackEpoch)recordPlayed(id)}
+ catch(e){if(generation===playbackEpoch){if(state.cloudSource==='cloud')retryCloudPlayback();else{playIntent=false;toast('This file could not be played')}}}
 }
 function togglePlay(){
  if(!state.currentId){if(state.filtered.length)playTrack(state.filtered[0].id);return}
- if(audio.paused){ensureAudioAnalysis();audio.play().catch(()=>toast('Could not resume audio'));}
- else audio.pause();
+ if(playIntent){playIntent=false;clearTimeout(retryTimer);retryTimer=0;clearTimeout(stallTimer);audio.pause();syncTrackUI()}
+ else{playIntent=true;ensureAudioAnalysis();audio.play().catch(()=>{if(state.cloudSource==='cloud')retryCloudPlayback();else{playIntent=false;toast('Could not resume audio')}});syncTrackUI()}
 }
-function moveTrack(step, automatic=false){
- const order=state.playOrder.filter(id=>!!trackById(id));
- if(!order.length){if(!automatic&&state.filtered.length)playTrack(state.filtered[0].id);return}
- const i=order.indexOf(state.currentId);
- if(i<0){if(!automatic)playTrack(order[step<0?order.length-1:0],true);return}
- const candidate=i+step;
- // Manual skip wraps as before. Automatic playback stops at the list's end
- // unless Repeat All is selected.
- if(automatic&&(candidate<0||candidate>=order.length)&&state.repeatMode!=='all')return;
- playTrack(order[(candidate+order.length)%order.length],true);
+function moveTrack(step,automatic=false){
+ if(!state.playOrder.length){playIntent=false;if(!automatic&&state.filtered.length)playTrack(state.filtered[0].id);return}
+ let candidate=state.playIndex+step;
+ if(candidate>=state.playOrder.length&&state.rolling&&state.repeatMode==='all'){shuffleAll();return}
+ if(automatic&&(candidate<0||candidate>=state.playOrder.length)&&state.repeatMode!=='all'){playIntent=false;syncTrackUI();return}
+ if(state.rolling&&candidate>=state.playOrder.length){playIntent=false;syncTrackUI();return}
+ candidate=(candidate+state.playOrder.length)%state.playOrder.length;
+ const id=state.playOrder[candidate];if(trackById(id))playTrack(id,true,candidate);else{state.playOrder.splice(candidate,1);if(candidate<state.playIndex)state.playIndex--;refillRolling();if(state.playOrder.length)moveTrack(step,automatic)}
+}
+function retryCloudPlayback(){
+ if(state.cloudSource!=='cloud'||!state.currentId||!playIntent)return;
+ if(retryTimer)return;clearTimeout(stallTimer);
+ if(retryCount>=3){playIntent=false;syncTrackUI();toast('Cloud playback interrupted. Tap Play to retry.');return}
+ const epoch=playbackEpoch,id=state.currentId;retryPosition=Math.max(retryPosition,audio.currentTime||0);
+ $('playerSubtitle').textContent='Buffering · retrying…';
+ retryTimer=setTimeout(()=>{retryTimer=0;if(epoch!==playbackEpoch||!playIntent)return;retryCount++;
+  audio.src='/cloud/media/'+encodeURIComponent(id);
+  audio.addEventListener('loadedmetadata',()=>{if(epoch===playbackEpoch&&Number.isFinite(audio.duration))audio.currentTime=Math.min(retryPosition,audio.duration)},{once:true});
+  audio.play().catch(retryCloudPlayback);
+ },500*2**retryCount);
 }
 function renderRepeat(){
  const button=$('repeatBtn'), mode=state.repeatMode;
@@ -2400,7 +2439,7 @@ function setQueueOpen(value){
 }
 function renderQueue(){
  if(!queueOpen)return;
- const order=state.playOrder,index=order.indexOf(state.currentId);
+ const order=state.playOrder,index=state.playIndex;
  queueEntries=(index<0?(state.currentId?[{id:state.currentId,index:-1}]:[]):order.slice(index).map((id,n)=>({id,index:index+n}))).filter(item=>!!trackById(item.id));
  const upcoming=Math.max(0,queueEntries.length-1);
  $('queueMeta').textContent=upcoming+' upcoming song'+(upcoming===1?'':'s');
@@ -2415,7 +2454,7 @@ function appendQueueRows(){
   if(!track)continue;
   const row=document.createElement('div');
   row.className='queue-row'+(current?' is-current':'');
-  row.innerHTML='<button type="button" class="queue-track" '+(current?'disabled':'data-queue-jump="'+entry.index+'"')+' aria-label="Play '+clean(track.title)+'"><span class="queue-number">'+(current?'♫':i)+'</span><span class="queue-copy"><strong>'+clean(track.title)+'</strong><small>'+clean(track.artist||'Unknown artist')+(current?' · Now playing':'')+'</small></span></button>'+(current?'':'<button type="button" class="queue-remove" data-queue-remove="'+entry.index+'" aria-label="Remove '+clean(track.title)+' from queue">×</button>');
+  row.innerHTML='<button type="button" class="queue-track" '+(current?'disabled':'data-queue-jump="'+entry.index+'"')+' aria-label="Play '+clean(track.title)+'"><span class="queue-number">'+(current?'♫':i)+'</span><span class="queue-copy"><strong>'+clean(track.title)+'</strong><small>'+clean(track.artist||'Unknown artist')+(current?' · Now playing':'')+'</small></span>'+(state.liked.has(entry.id)?'<span class="queue-liked" aria-label="Liked song">'+heartSVG()+'</span>':'')+'</button>'+(current?'':'<button type="button" class="queue-remove" data-queue-remove="'+entry.index+'" aria-label="Remove '+clean(track.title)+' from queue">×</button>');
   frag.appendChild(row);
  }
  $('queueList').appendChild(frag);queueShown=end;
@@ -2432,9 +2471,9 @@ $('queueList').addEventListener('click',e=>{
  const index=Number(remove?remove.dataset.queueRemove:jump.dataset.queueJump);
  if(!Number.isInteger(index)||index<0||index>=state.playOrder.length)return;
  const id=state.playOrder[index];
- if(id===state.currentId)return;
- if(remove){state.playOrder.splice(index,1);renderQueue()}
- else if(id){playTrack(id,true);setQueueOpen(false)}
+ if(index===state.playIndex)return;
+ if(remove){state.playOrder.splice(index,1);refillRolling();renderQueue();prefetchUpcoming()}
+ else if(id){playTrack(id,true,index);setQueueOpen(false)}
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&queueOpen)setQueueOpen(false)});
 $('shuffleAllBtn').addEventListener('click',shuffleAll);
@@ -2449,54 +2488,110 @@ $('settingsPanel').addEventListener('change',e=>{
 $('fadeDuration').addEventListener('input',e=>{
  $('fadeDurationLabel').textContent=(Number(e.target.value)/1000).toFixed(1)+' s';
 });
-$('settingsRescan').addEventListener('click',async()=>{
- try{
-   if(state.cloudSource==='cloud')await loadTracks();
-   else{await post('/api/rescan');await loadTracks()}
-   toast('Library refreshed');
- }catch(e){toast(e.message)}
-});
-async function selectLibrarySource(source){
- ++cloudProbeGeneration;
- state.cloudSource=source;
- try{localStorage.setItem('wrld-library-source',source)}catch{}
- renderSettings();
- await loadTracks();
- await fetchCollections();
- if(source==='cloud')await fetchCloudHistory();
- else{
-  try{const saved=JSON.parse(localStorage.getItem('wrld-desktop-history-v1')||'[]');state.history=Array.isArray(saved)?saved.slice(0,50):[]}catch{state.history=[]}
-  if(state.view==='history')applyFilter();
- }
+$('luckEnabled').addEventListener('change',e=>{state.settings.luckEnabled=e.target.checked;saveAudioSettings();refreshLuck()});
+$('luckMultiplier').addEventListener('input',e=>{state.settings.luckMultiplier=Number(e.target.value);$('luckLabel').textContent=e.target.value+'× · '+(Number(e.target.value)*2.5)+'%';saveAudioSettings();refreshLuck()});
+$('displayScale').addEventListener('input',e=>{$('displayScaleLabel').textContent=e.target.value+'%'});
+$('displayScale').addEventListener('change',async e=>{try{account.scale=Number(e.target.value)/100;applyDisplayLayout(await nativeUI()?.set_display_scale(account.scale))}catch{toast('Could not resize window')}});
+function applyDisplayLayout(layout){
+ if(layout?.css_column){const value=Math.round(layout.css_column)+'px';if(document.documentElement.style.getPropertyValue('--wrld-column')!==value){document.documentElement.style.setProperty('--wrld-column',value);window.dispatchEvent(new Event('resize'))}}
 }
+let layoutBusy=false;
+async function syncDisplay(){
+ if(layoutBusy||reactiveResizeBusy||!nativeUI()?.display_layout)return;
+ layoutBusy=true;try{applyDisplayLayout(await nativeUI().display_layout())}catch{}finally{layoutBusy=false}
+}
+function renderSetup(){
+ const stage=!account.complete?(account.profile?'sources':'signin'):(!account.localEnabled&&!account.configured?'signin':'');
+ $('desktopSetup').hidden=!stage;$('setupLogin').hidden=stage!=='signin';$('setupSources').hidden=stage!=='sources';
+ document.body.classList.toggle('wrld-ready',!stage);
+ renderCloudKeyControls();
+ return stage;
+}
+function clearSourceState(){
+ endDesktopDrag();++sourceEpoch;resetPlayback();
+ state.tracks=[];trackIndex=new Map();state.filtered=[];state.liked=new Set();state.playlists=[];state.history=[];state.collectionsReady=false;state.activePlaylist=null;state.folder='';
+ artCache.clear();if(state.view==='playlist')state.view='all';
+ applyFilter();syncTrackUI();
+}
+async function selectLibrarySource(source,force=false){
+ if(!account.complete)return;
+ if(source==='local'&&!account.localEnabled)return;
+ if(source==='cloud'&&!account.configured){await doGoogle(false);return}
+ if(state.cloudSource===source&&!force)return;
+ clearSourceState();state.cloudSource=source;
+ try{localStorage.setItem('wrld-library-source',source)}catch{}
+ renderSettings();setCloudConnectionStatus(source==='cloud'?'Connecting to WRLD Cloud…':'Local music selected');
+ const epoch=sourceEpoch;
+ if(source==='local'){
+  try{await post('/api/rescan')}catch{}
+  if(epoch!==sourceEpoch)return;
+  try{const saved=JSON.parse(localStorage.getItem('wrld-desktop-history-v1')||'[]');state.history=Array.isArray(saved)?saved.slice(0,50):[]}catch{}
+ }
+ await Promise.all([loadTracks(),fetchCollections()]);
+ // The cloud collections snapshot includes history.
+}
+async function doGoogle(link=false){
+ if(accountBusy)return;
+ if(!nativeUI()?.sign_in_google){toast('Open WRLD for Windows to sign in.');return}
+ accountBusy=true;renderCloudKeyControls();$('setupSignIn').disabled=true;$('setupStatus').textContent='Complete sign-in in your browser…';
+ try{
+  if(state.cloudSource==='cloud')clearSourceState();
+  await nativeUI().sign_in_google(link);
+  account=await nativeUI().setup_info();$('setupStatus').textContent='';
+  if(!renderSetup())await selectLibrarySource('cloud',true);
+ }catch(e){$('setupStatus').textContent=String(e.message||e);toast(String(e.message||e));if(account.complete&&account.configured&&state.cloudSource==='cloud')await selectLibrarySource('cloud',true)}
+ finally{accountBusy=false;$('setupSignIn').disabled=false;renderCloudKeyControls()}
+}
+async function signOut(){
+ if(accountBusy)return;accountBusy=true;
+ try{if(state.cloudSource==='cloud')clearSourceState();account=await nativeUI().sign_out_google();if(!renderSetup())await selectLibrarySource('local',true)}
+ catch(e){toast(String(e.message||e))}finally{accountBusy=false;renderCloudKeyControls()}
+}
+$('setupSignIn').addEventListener('click',()=>doGoogle(false));
+$('profileSignIn').addEventListener('click',()=>doGoogle(false));
+$('profileLink').addEventListener('click',()=>doGoogle(true));
+$('profileSignOut').addEventListener('click',signOut);$('setupChangeAccount').addEventListener('click',signOut);
+$('setupContinue').addEventListener('click',async()=>{if(accountBusy)return;accountBusy=true;try{account=await nativeUI().finish_setup($('setupLocal').checked);renderSetup();await selectLibrarySource('cloud',true)}catch(e){toast(String(e.message||e))}finally{accountBusy=false}});
 $('sourceLocal').addEventListener('click',()=>selectLibrarySource('local'));
 $('sourceCloud').addEventListener('click',()=>selectLibrarySource('cloud'));
-$('cloudChangeKey').addEventListener('click',()=>{
- cloudKeyEditing=!cloudKeyEditing;
- $('cloudAccessKey').value='';
- renderCloudKeyControls();
- if(cloudKeyEditing)$('cloudAccessKey').focus();
+$('localPlayerToggle').addEventListener('change',async e=>{
+ try{account=await nativeUI().set_local_enabled(e.target.checked);renderCloudKeyControls();if(!account.localEnabled&&state.cloudSource==='local'){clearSourceState();if(account.configured)await selectLibrarySource('cloud',true);else renderSetup()}}
+ catch(error){toast(String(error.message||error));renderCloudKeyControls()}
 });
-$('cloudConnect').addEventListener('click',async()=>{
- const field=$('cloudAccessKey'),key=field.value.trim();
- field.value='';
- if(!key){toast('Paste the private WRLD_ACCESS_TOKEN first');return}
- const api=window.pywebview?.api;
- if(!api?.configure_cloud){toast('Install the latest Windows WRLD app to connect to Cloud');return}
- try{
-   const result=await api.configure_cloud(key);
-   setCloudConnectionStatus(result.configured?'Access key saved securely · Connecting...':'Could not save access key',result.configured?'idle':'error');
-   if(result.configured){
-     cloudKeyEditing=false;
-     await selectLibrarySource('cloud');
-   }
- }catch(e){
-   setCloudConnectionStatus('Access key could not be saved','error');
-   toast('Check the access key and try again');
- }
+async function initializeDesktop(){
+ if(desktopInitialized)return;desktopInitialized=true;
+ try{account=nativeUI()?.setup_info?await nativeUI().setup_info():{complete:true,localEnabled:true,configured:false,scale:1};await syncDisplay();
+  if(!renderSetup()){const source=state.cloudSource==='local'&&account.localEnabled?'local':account.configured?'cloud':account.localEnabled?'local':'cloud';await selectLibrarySource(source,true)}
+ }catch(e){toast(String(e.message||e));$('desktopSetup').hidden=false;$('setupLogin').hidden=false;$('setupStatus').textContent='Could not initialize WRLD. Restart the app.';}
+}
+let dragging=null,suppressSongClick=false;
+const songList=$('songList'),dock=$('playerDock');
+songList.addEventListener('pointerdown',e=>{
+ if(e.button!==0||e.target.closest('button'))return;
+ const row=e.target.closest('.song');if(!row)return;
+ dragging={id:row.dataset.id,row,x:e.clientX,y:e.clientY,pointer:e.pointerId,ghost:null,over:false};
 });
-
+window.addEventListener('pointermove',e=>{
+ const d=dragging;if(!d||e.pointerId!==d.pointer)return;
+ if(!d.ghost&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<8)return;
+ if(!d.ghost){const t=trackById(d.id);if(!t){dragging=null;return}d.ghost=document.createElement('div');d.ghost.className='song-drag-ghost';d.ghost.textContent=t.title;document.body.append(d.ghost);d.row.classList.add('song-dragging');dock.classList.add('drag-ready')}
+ e.preventDefault();const over=el=>{const r=el.getBoundingClientRect();return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top-24&&e.clientY<=r.bottom};
+ d.over=over(dock)||(queueOpen&&over($('queueDrawer')));
+ const distance=Math.max(0,dock.getBoundingClientRect().top-e.clientY);dock.style.setProperty('--queue-attraction',String(Math.max(0,1-distance/120)*.85));
+ d.ghost.style.transform=`translate3d(${Math.max(4,Math.min(innerWidth-d.ghost.offsetWidth-4,e.clientX-d.ghost.offsetWidth/2))}px,${e.clientY-25}px,0)`;
+ d.ghost.classList.toggle('is-over',d.over);dock.classList.toggle('drag-target',d.over);$('queueDrawer').classList.toggle('drag-target',d.over);
+},{passive:false});
+function endDesktopDrag(commit=false){
+ const d=dragging;dragging=null;if(!d)return;
+ if(d.ghost){suppressSongClick=true;setTimeout(()=>suppressSongClick=false,150);d.ghost.remove();d.row.classList.remove('song-dragging');if(commit&&d.over)playNext(d.id)}
+ dock.classList.remove('drag-ready','drag-target');dock.style.removeProperty('--queue-attraction');$('queueDrawer').classList.remove('drag-target');
+}
+window.addEventListener('pointerup',e=>{if(dragging?.pointer===e.pointerId)endDesktopDrag(true)});
+window.addEventListener('pointercancel',()=>endDesktopDrag());
+window.addEventListener('blur',()=>endDesktopDrag());
+document.addEventListener('keydown',e=>{if(e.key==='Escape')endDesktopDrag()});
 $('songList').addEventListener('click',e=>{
+  if(suppressSongClick){e.preventDefault();return}
   const like=e.target.closest('[data-like]');
   if(like){changeLike(like.dataset.like,!state.liked.has(like.dataset.like));return}
   const more=e.target.closest('[data-more]');
@@ -2504,7 +2599,19 @@ $('songList').addEventListener('click',e=>{
   const row=e.target.closest('.song');if(row)playTrack(row.dataset.id);
 });
 let searchDelay=0;
-$('search').addEventListener('input',e=>{state.query=e.target.value;clearTimeout(searchDelay);searchDelay=setTimeout(applyFilter,55)});
+$('search').addEventListener('input',e=>{state.query=e.target.value;clearTimeout(searchDelay);searchDelay=setTimeout(()=>{$('listWrap').scrollTop=0;applyFilter()},55)});
+function closeSortPopover(){$('sortPopover').classList.add('hidden');$('sortTrigger').setAttribute('aria-expanded','false')}
+function renderSortPopover(){
+ const menu=$('sortPopover'),btn=$('sortTrigger'),labels={title:'Title',duration:'Length',added:'Date added',artist:'Artist',format:'Format'};
+ menu.innerHTML=Object.entries(labels).map(([key,name])=>'<button role="menuitemradio" aria-checked="'+(state.sort===key)+'" data-sort="'+key+'">'+name+(state.sort===key?'<span>✓</span>':'')+'</button>').join('')+'<button class="sort-direction" data-direction="1" role="menuitem">'+(state.sortReversed?'Descending / reverse':'Ascending / default')+' <span>↕</span></button>';
+ menu.classList.remove('hidden');btn.setAttribute('aria-expanded','true');const r=btn.getBoundingClientRect();
+ menu.style.left=Math.max(8,Math.min(innerWidth-menu.offsetWidth-8,r.right-menu.offsetWidth))+'px';
+ menu.style.top=Math.max(8,Math.min(innerHeight-menu.offsetHeight-8,r.bottom+5))+'px';
+}
+$('sortTrigger').addEventListener('click',()=>{$('sortPopover').classList.contains('hidden')?renderSortPopover():closeSortPopover()});
+$('sortPopover').addEventListener('click',e=>{const sort=e.target.closest('[data-sort]'),dir=e.target.closest('[data-direction]');if(sort){$('sortSelect').value=sort.dataset.sort;$('sortSelect').dispatchEvent(new Event('change'));closeSortPopover()}else if(dir){$('sortReverse').click();renderSortPopover()}});
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#sortPopover,#sortTrigger'))closeSortPopover()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSortPopover()});
 $('sortSelect').addEventListener('change',e=>{
  cancelAlphabetJump();
  state.sort=e.target.value;
@@ -2539,28 +2646,36 @@ $('cancelFolderBtn').addEventListener('click',()=>{$('folderDialog').close()});
 // This preserves favorites/playlists across browser profiles, cache clears and port changes.
 async function fetchCloudHistory(){
  if(state.cloudSource!=='cloud')return;
+ const epoch=sourceEpoch;
  try{
   const response=await fetch('/api/cloud/collections',{cache:'no-store'});
   const data=await response.json();
   if(!response.ok)throw new Error(data.error||'Could not load cloud history');
-  if(state.cloudSource==='cloud'){
+  if(epoch===sourceEpoch&&state.cloudSource==='cloud'){
    state.history=Array.isArray(data.history)?data.history.slice(0,50):[];
    if(state.view==='history')applyFilter();
   }
  }catch(error){toast(error.message||'Could not load cloud history')}
 }
-async function fetchCollections(){
+async function fetchCollections(silent=false){
+  if(silent&&collectionPending)return;
+  const source=state.cloudSource,epoch=sourceEpoch,serial=collectionSerial;
   try{
-    const source=state.cloudSource;
     const response=await fetch(source==='cloud'?'/api/cloud/collections':'/api/collections',{cache:'no-store'});
     if(!response.ok)throw new Error('Could not load saved collections');
     const data=await response.json();
-    if(source!==state.cloudSource)return;
-    state.liked=new Set(data.liked||[]);
-    state.playlists=Array.isArray(data.playlists)?data.playlists:[];
-    state.collectionsReady=true;
-    applyFilter();updateNowLike();
-  }catch(error){toast(error.message||'Could not load playlists')}
+    if(epoch!==sourceEpoch||source!==state.cloudSource||serial!==collectionSerial)return;
+    const liked=new Set(data.liked||[]),playlists=Array.isArray(data.playlists)?data.playlists:[];
+    const history=source==='cloud'&&Array.isArray(data.history)?data.history.slice(0,50):state.history;
+    const likedChanged=liked.size!==state.liked.size||[...liked].some(id=>!state.liked.has(id));
+    const playlistsChanged=JSON.stringify(playlists)!==JSON.stringify(state.playlists);
+    const historyChanged=JSON.stringify(history)!==JSON.stringify(state.history);
+    const wasReady=state.collectionsReady;
+    state.liked=liked;state.playlists=playlists;state.history=history;state.collectionsReady=true;
+    if(!wasReady||(likedChanged&&state.view==='liked')||(playlistsChanged&&['playlist','playlists'].includes(state.view))||(historyChanged&&state.view==='history'))applyFilter();
+    else if(likedChanged)updateVisibleLikeButtons();
+    if(likedChanged||!wasReady){updateNowLike();renderQueue();}
+  }catch(error){if(epoch===sourceEpoch&&!silent)toast(error.message||'Could not load playlists')}
 }
 // Liking a song in All Songs should not rebuild the entire list. Replacing
 // its DOM rows shifts scroll anchoring and drops focus from the clicked heart.
@@ -2576,10 +2691,11 @@ function updateVisibleLikeButtons(){
  updateCollectionNav();
 }
 async function changeCollection(action,payload={}){
+  collectionPending++;collectionSerial++;
   try{
-    const source=state.cloudSource;
+    const source=state.cloudSource,epoch=sourceEpoch;
     const data=await post(source==='cloud'?'/api/cloud/collection-action':'/api/collection-action',{action,...payload});
-    if(source!==state.cloudSource)return null;
+    if(epoch!==sourceEpoch||source!==state.cloudSource)return null;
     state.liked=new Set(data.liked||[]);
     state.playlists=Array.isArray(data.playlists)?data.playlists:[];
     if(state.view==='playlist'&&!activePlaylist()){state.view='playlists';state.activePlaylist=null}
@@ -2587,9 +2703,10 @@ async function changeCollection(action,payload={}){
     // a heart is toggled on All Songs; only the like controls change.
     if(action==='like'&&state.view==='all')updateVisibleLikeButtons();
     else applyFilter();
-    updateNowLike();
+    updateNowLike();renderQueue();
     return data;
   }catch(error){toast(error.message||'Could not save collection');return null}
+  finally{collectionPending--;collectionSerial++}
 }
 async function changeLike(id,enabled){
   const t=trackById(id);if(!t)return;
@@ -2687,7 +2804,7 @@ function showTrackMenu(id,anchor){
   const menu=$('trackMenu');trackMenuId=id;
   const liked=state.liked.has(id);
   const playlist=activePlaylist();
-  menu.innerHTML=`<div class="track-menu-title">${clean(t.title)}</div><button data-option="like">${liked?'♡ Remove from Liked':'♡ Save to Liked'}</button><div class="track-menu-label">ADD TO PLAYLIST</div>${state.playlists.length?state.playlists.map(p=>`<button data-option="playlist" data-playlist-id="${clean(p.id)}">${p.ids.includes(id)?'✓':'+'} ${clean(p.name)} ${p.ids.includes(id)?'<span class="menu-secondary">Added</span>':''}</button>`).join(''):'<p class="menu-empty">No playlists yet</p>'}<button data-option="create">+ Create new playlist</button>${playlist?.ids.includes(id)?'<div class="track-menu-separator"></div><button data-option="remove">Remove from this playlist</button>':''}`;
+  menu.innerHTML=`<div class="track-menu-title">${clean(t.title)}</div><button data-option="next">Play next</button><button data-option="like">${liked?'♡ Remove from Liked':'♡ Save to Liked'}</button><div class="track-menu-label">ADD TO PLAYLIST</div>${state.playlists.length?state.playlists.map(p=>`<button data-option="playlist" data-playlist-id="${clean(p.id)}">${p.ids.includes(id)?'✓':'+'} ${clean(p.name)} ${p.ids.includes(id)?'<span class="menu-secondary">Added</span>':''}</button>`).join(''):'<p class="menu-empty">No playlists yet</p>'}<button data-option="create">+ Create new playlist</button>${playlist?.ids.includes(id)?'<div class="track-menu-separator"></div><button data-option="remove">Remove from this playlist</button>':''}`;
   menu.classList.remove('hidden');
   const rect=anchor.getBoundingClientRect();
   const menuW=244;
@@ -2700,6 +2817,7 @@ $('trackMenu').addEventListener('click',async e=>{
   const option=opt.dataset.option,id=trackMenuId;
   const playlistId=opt.dataset.playlistId;
   closeTrackMenu();if(!id)return;
+  if(option==='next')return playNext(id);
   if(option==='like')return changeLike(id,!state.liked.has(id));
   if(option==='create')return openPlaylistDialog('create',null,id);
   if(option==='playlist'){
@@ -2715,8 +2833,7 @@ $('trackMenu').addEventListener('click',async e=>{
 });
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#trackMenu,[data-more]'))closeTrackMenu()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeTrackMenu()});
-fetchCollections();
-if(state.cloudSource==='cloud')fetchCloudHistory();
+// Libraries and collections are loaded only after native setup and source selection.
 
 // The ColorOS-like seek track is a real HTML audio slider with a delicate illuminated head.
 // The white fill advances smoothly between native "timeupdate" events.
@@ -2729,7 +2846,7 @@ function displayProgress(value, timeValue){
   $('scrubTooltip').style.left='clamp(21px, '+percent+'%, calc(100% - 21px))';
   $('scrubTooltip').textContent=fmt(timeValue);
   $('currentTime').textContent=fmt(timeValue);
-  $('duration').textContent=Number.isFinite(audio.duration)&&audio.duration>0?fmt(audio.duration):'—';
+  $('duration').textContent=Number.isFinite(audio.duration)&&audio.duration>0?fmt(audio.duration):'0:00';
 }
 function updateProgress(){
   applyVolumeEnvelope();
@@ -2753,8 +2870,8 @@ audio.addEventListener('pause',stopProgress);
 audio.addEventListener('ended',stopProgress);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopProgress();else if(!audio.paused)startProgress()});
 audio.addEventListener('timeupdate',updateProgress);
-audio.addEventListener('loadedmetadata',()=>{rememberPlayingDuration();updateProgress()});
-audio.addEventListener('durationchange',()=>{rememberPlayingDuration();updateProgress()});
+audio.addEventListener('loadedmetadata',updateProgress);
+audio.addEventListener('durationchange',updateProgress);
 audio.addEventListener('seeking',updateProgress);
 audio.addEventListener('play',syncTrackUI);audio.addEventListener('pause',syncTrackUI);
 audio.addEventListener('ended',()=>{
@@ -2768,7 +2885,10 @@ audio.addEventListener('ended',()=>{
    setTimeout(()=>{if(state.currentId===finishedId)moveTrack(1,true)},400);
  }
 });
-audio.addEventListener('error',()=>{if(state.currentId)toast('Audio could not load; try rescanning')});
+audio.addEventListener('error',()=>{if(!state.currentId)return;if(state.cloudSource==='cloud'&&playIntent)retryCloudPlayback();else{playIntent=false;syncTrackUI();toast('Audio could not load')}});
+function showBuffering(){if(playIntent&&state.cloudSource==='cloud'){$('playerSubtitle').textContent='Buffering…';clearTimeout(stallTimer);const generation=playbackEpoch;stallTimer=setTimeout(()=>{if(generation===playbackEpoch&&playIntent)retryCloudPlayback()},8000);}}
+audio.addEventListener('waiting',showBuffering);audio.addEventListener('stalled',showBuffering);
+audio.addEventListener('playing',()=>{clearTimeout(stallTimer);clearTimeout(stableTimer);const generation=playbackEpoch;stableTimer=setTimeout(()=>{if(generation===playbackEpoch&&playIntent&&!audio.paused){retryCount=0;retryPosition=0}},5000);syncTrackUI()});
 function seekAt(percent){
   if(!(Number.isFinite(audio.duration)&&audio.duration>0))return;
   const time=audio.duration*(Math.max(0,Math.min(100,percent))/100);
@@ -3062,7 +3182,7 @@ function initStarfield(){
    // The backdrop always occupies the complete 800px expanded world, even
    // when the native frame initially reveals only its leftmost 400px.
    // A change in window width must not reseed or redraw the star positions.
-   const sceneWidth=800;
+   const sceneWidth=Math.max(1,(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--wrld-column"))||400)*2);
    const sceneHeight=Math.max(1,window.innerHeight);
    const nextDpr=Math.min(1.45,Math.max(1,window.devicePixelRatio||1));
    if(stars.length&&width===sceneWidth&&height===sceneHeight&&dpr===nextDpr)return;
@@ -3213,7 +3333,7 @@ function initStarfield(){
  window.__wrldStarStatus=()=>({frames:starsDrawn,numberOfStars:stars.length,firstStarX:stars[0]?.x,direction:'right-to-left',twinkling:twinkleCount,targetFPS:STAR_FPS});
  window.__wrldCometStatus=()=>({triggered:cometCount,active:giantComets.length});
 }
-initStarfield();loadTracks();updateProgress();updateVisualizerLabels();
+initStarfield();updateProgress();updateVisualizerLabels();
 
 // WRLD desktop bridge and release update controls. Optional in ordinary browser mode.
 const nativeUI = () => window.pywebview?.api;
@@ -3355,11 +3475,15 @@ function connectNativeChrome(){
   document.addEventListener('keydown', e=>{
     if(e.key==='F11'){e.preventDefault();api.window_action('fullscreen')}
   });
+  initializeDesktop();
+  window.addEventListener('focus',()=>{syncDisplay();if(desktopInitialized&&state.cloudSource==='cloud'&&account.configured)fetchCollections(true)});
+  window.addEventListener('resize',()=>{clearTimeout(window.wrldResizeTimer);window.wrldResizeTimer=setTimeout(syncDisplay,180)},{passive:true});
+  setInterval(()=>{if(!document.hidden)syncDisplay()},2000);
   // Check in the background once the app is open, without interrupting music.
   setTimeout(()=>checkForUpdates(true),5000);
 }
 if(nativeUI()?.window_action)connectNativeChrome();
-else window.addEventListener('pywebviewready',connectNativeChrome,{once:true});
+else {window.addEventListener('pywebviewready',connectNativeChrome,{once:true});if(!new URLSearchParams(location.search).has('native'))initializeDesktop();}
 
 window.__wrldControlsStatus=()=>({currentTrack:state.currentId,playing:!audio.paused,muted:audio.muted,volume:audio.volume,progress:audio.currentTime,seekWidth:$('seekFill').style.width,scrubbing});
 </script>

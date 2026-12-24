@@ -366,13 +366,28 @@ class Handler(BaseHTTPRequestHandler):
     def json_out(self, status, obj):
         self.send_bytes(status, json.dumps(obj, ensure_ascii=False).encode('utf-8'), 'application/json; charset=utf-8')
 
+    def source_allowed(self,path):
+        if not getattr(self.server,"wrld_native",False): return True
+        local=path in ("/api/tracks","/api/collections","/api/collection-action","/api/rescan","/api/change-folder","/api/browse-folder") or path.startswith(("/media/","/api/art/"))
+        cloud=path.startswith(("/api/cloud/","/cloud/media/"))
+        if not local and not cloud:return True
+        from desktop_setup import get_setup
+        setup=get_setup()
+        if not setup["complete"]:return False
+        if local:return setup["localEnabled"]
+        from cloud_backend import cloud_status
+        return cloud_status()["configured"]
+
     def do_HEAD(self):
         self.do_GET()
 
     def do_GET(self):
+        if self.headers.get('Host') not in (f'127.0.0.1:{self.server.server_port}',f'localhost:{self.server.server_port}'):
+            return self.json_out(403, {'error':'Invalid local host.'})
         if self.headers.get('Sec-Fetch-Site') not in (None, 'none', 'same-origin'):
             return self.json_out(403, {'error': 'Only the local player can request these files.'})
         path = unquote(urlsplit(self.path).path)
+        if not self.source_allowed(path):return self.json_out(403,{'error':'Music source is not enabled.'})
         if path in ('/', '/index.html'):
             return self.serve_static('index.html', 'text/html; charset=utf-8')
         if path == '/favicon.svg':
@@ -388,6 +403,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith('/cloud/media/'):
             return self.stream_cloud(path.rsplit('/', 1)[-1])
         if path == '/api/tracks':
+            if root_dir is None: rebuild()
             return self.json_out(200, public_tracks())
         if path == '/api/collections':
             with lock:
@@ -416,12 +432,15 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_bytes(200, (WEB_DIR / name).read_bytes(), content_type)
 
     def do_POST(self):
+        if self.headers.get('Host') not in (f'127.0.0.1:{self.server.server_port}',f'localhost:{self.server.server_port}'):
+            return self.json_out(403, {'error':'Invalid local host.'})
         origin = self.headers.get('Origin')
         if origin and origin != f'http://127.0.0.1:{self.server.server_port}':
             return self.json_out(403, {'error': 'External websites cannot control this player.'})
         if self.headers.get('Sec-Fetch-Site') not in (None, 'none', 'same-origin'):
             return self.json_out(403, {'error': 'External websites cannot control this player.'})
         path = urlsplit(self.path).path
+        if not self.source_allowed(path):return self.json_out(403,{'error':'Music source is not enabled.'})
         try:
             n = int(self.headers.get('Content-Length', '0'))
             if n > 4096:
@@ -477,30 +496,43 @@ class Handler(BaseHTTPRequestHandler):
         return self.json_out(404, {'error': 'Not found'})
 
     def stream_cloud(self, track_id):
-        from cloud_backend import CloudError, open_stream
+        from cloud_backend import stream_snapshot, read_block, _read_token
+        from desktop_stream import parse_range, BLOCK
         try:
-            remote = open_stream(track_id, range_header=self.headers.get('Range', ''),
-                                 method=self.command)
-        except CloudError as exc:
-            return self.json_out(502, {'error': str(exc)})
-        with remote:
-            self.send_response(remote.status)
-            for key in ('Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges'):
-                if remote.headers.get(key):
-                    self.send_header(key, remote.headers[key])
-            self.send_header('Cache-Control', 'private, no-store')
-            self.send_header('X-Content-Type-Options', 'nosniff')
-            self.end_headers()
-            if self.command == 'HEAD':
-                return
-            try:
-                while True:
-                    chunk = remote.read(131072)
-                    if not chunk:
-                        break
-                    self.wfile.write(chunk)
-            except (BrokenPipeError, ConnectionResetError, OSError):
-                pass
+            token,item=stream_snapshot(track_id)
+        except Exception:
+            return self.json_out(502, {'error':'Cloud song unavailable.'})
+        size=item["size"]
+        try: start,end,partial=parse_range(self.headers.get("Range",""),size)
+        except ValueError:
+            self.send_response(416);self.send_header("Content-Range",f"bytes */{size}")
+            self.send_header("Content-Length","0");self.end_headers();return
+        first=None
+        if self.command!="HEAD":
+            try: first=read_block(token,item,start)
+            except Exception: return self.json_out(502,{'error':'Cloud playback temporarily unavailable.'})
+        self.send_response(206 if partial else 200)
+        self.send_header("Content-Type",MEDIA_MIME.get(item["format"],"application/octet-stream"))
+        self.send_header("Content-Length",str(end-start+1))
+        self.send_header("Accept-Ranges","bytes")
+        if partial:self.send_header("Content-Range",f"bytes {start}-{end}/{size}")
+        self.send_header("Cache-Control","private, no-store")
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.end_headers()
+        if self.command=="HEAD":return
+        try:
+            pos=start
+            while pos<=end:
+                if token!=_read_token():break
+                data=first if first is not None else read_block(token,item,pos)
+                first=None
+                offset=pos%BLOCK
+                chunk=data[offset:offset+min(end-pos+1,len(data)-offset)]
+                if not chunk:break
+                self.wfile.write(chunk);pos+=len(chunk)
+        except Exception:
+            # Truncated range deliberately closes; the player resumes with a bounded retry.
+            self.close_connection=True
 
     def stream_track(self, track_id):
         with lock:

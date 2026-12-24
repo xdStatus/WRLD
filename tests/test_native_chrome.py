@@ -13,8 +13,8 @@ class NativeChromeContractTests(unittest.TestCase):
     def test_frameless_window_stays_left_and_cannot_be_dragged(self):
         self.assertIn('frameless=True', NATIVE)
         self.assertIn('easy_drag=False', NATIVE)
-        self.assertIn("window.move(0, 0)", NATIVE)
-        self.assertIn('user32.MoveWindow(hwnd, 0, 0, width, height, True)', NATIVE)
+        self.assertIn("api.display_layout(True)", NATIVE)
+        self.assertIn('u.MoveWindow(hwnd,layout.x,layout.y,width,layout.height,True)', NATIVE)
         self.assertNotIn('pywebview-drag-region', MARKUP)
         self.assertIn('class="window-drag-strip" aria-hidden="true"', MARKUP)
         self.assertIn('pointer-events:none!important', HTML)
@@ -34,10 +34,10 @@ class NativeChromeContractTests(unittest.TestCase):
         self.assertIn('0, 0, 0, 0, 0x0013', NATIVE)
 
     def test_topmost_preserved_during_audio_reactive_resize(self):
-        self.assertIn('user32.MoveWindow(', NATIVE)
-        self.assertIn('user32.GetWindowRect(', NATIVE)
-        self.assertIn('start = rect.right - rect.left', NATIVE)
-        self.assertIn('if not user32.MoveWindow(hwnd, 0, 0, width, height, True):', NATIVE)
+        self.assertIn('u.MoveWindow(', NATIVE)
+        self.assertIn('u.GetWindowRect(', NATIVE)
+        self.assertIn('start=rect.right-rect.left', NATIVE)
+        self.assertIn('if not u.MoveWindow(hwnd,layout.x,layout.y,width,layout.height,True):', NATIVE)
         resize_method = NATIVE.split('def set_visualizer_expanded(self, expanded):', 1)[1].split('def set_always_on_top(', 1)[0]
         self.assertNotIn('set_always_on_top(', resize_method)
         self.assertNotIn('win.resize(', resize_method)
@@ -50,7 +50,7 @@ class NativeChromeContractTests(unittest.TestCase):
         self.assertIn('DWMWCP_DONOTROUND', NATIVE)
         self.assertIn('DwmSetWindowAttribute(', NATIVE)
         self.assertIn('hwnd, 33, ctypes.byref(dwm_corner_preference)', NATIVE)
-        self.assertIn('window.move(0, 0)', NATIVE)
+        self.assertIn('api.display_layout(True)', NATIVE)
 
     def test_frameless_header_minimize_button(self):
         # Legacy Windows title-bar chrome stays absent, but the slim WRLD
@@ -70,15 +70,15 @@ class NativeChromeContractTests(unittest.TestCase):
 
     def test_audio_visualizer_expands_into_right_panel(self):
         self.assertIn('def set_visualizer_expanded(self, expanded):', NATIVE)
-        self.assertIn('target = 800 if expanded else 400', NATIVE)
-        self.assertIn('user32.MoveWindow(hwnd, 0, 0, width, height, True)', NATIVE)
-        self.assertIn('time.sleep(0.016)', NATIVE)
+        self.assertIn('calculate_layout(work,dpi,scale,bool(expanded))', NATIVE)
+        self.assertIn('u.MoveWindow(hwnd,layout.x,layout.y,width,layout.height,True)', NATIVE)
+        self.assertIn('time.sleep(.016)', NATIVE)
         self.assertIn('id="visualizerExpandTab"', MARKUP)
         self.assertIn('id="reactivePanel"', MARKUP)
         self.assertEqual(MARKUP.count('id="visualizerWrap"'), 1)
         self.assertIn('body.wrld-reactive-expanded .wrld-reactive-panel{', HTML)
-        self.assertIn('left:400px;top:0;bottom:0;width:400px', HTML)
-        self.assertIn('body.wrld-reactive-expanded .app{width:400px', HTML)
+        self.assertIn('left:var(--wrld-column,400px);top:0;bottom:0;width:var(--wrld-column,400px)', HTML)
+        self.assertIn('body.wrld-reactive-expanded .app{width:var(--wrld-column,400px)', HTML)
         self.assertIn('body.wrld-player-wide:not(.wrld-settings-open) #playerDock{', HTML)
         self.assertIn('body.wrld-reactive-expanded:not(.wrld-settings-open) .wrld-reactive-panel{bottom:245px}', HTML)
         self.assertIn('body:not(.wrld-settings-open) .app{', HTML)
@@ -87,12 +87,12 @@ class NativeChromeContractTests(unittest.TestCase):
         self.assertIn('position:fixed;z-index:6;left:12px;right:12px;bottom:5px;', HTML)
         self.assertIn('height:215px;min-height:215px;padding:23px 13px', HTML)
         self.assertIn('height:215px;min-height:215px;padding:23px 22px', HTML)
-        self.assertIn('#starfield{left:0;right:auto;width:800px!important', HTML)
-        self.assertIn('const sceneWidth=800;', HTML)
+        self.assertIn('#starfield{left:0;right:auto;width:calc(var(--wrld-column,400px)*2)!important', HTML)
+        self.assertIn('const sceneWidth=Math.max(1,', HTML)
         self.assertIn('if(stars.length&&width===sceneWidth&&height===sceneHeight&&dpr===nextDpr)return;', HTML)
         self.assertIn('const centerShape=.14+.86*', HTML)
         self.assertIn("ctx.shadowColor='rgba(255,255,255,.70)'", HTML)
-        self.assertIn('steps = 12', NATIVE)
+        self.assertIn('steps=12 if animate else 1', NATIVE)
         self.assertIn('wrld-reactive-revealed', HTML)
         self.assertIn('clip-path:inset(50% 0 50% 0);', HTML)
         self.assertIn('clip-path .75s cubic-bezier(.22,1,.36,1)', HTML)
@@ -179,7 +179,7 @@ class NativeChromeContractTests(unittest.TestCase):
         self.assertIn('body:not(.wrld-settings-open) #queueDrawer.queue-drawer{', HTML)
         self.assertIn('position:fixed;left:12px;right:auto;bottom:225px;top:auto;', HTML)
         self.assertIn('body.wrld-reactive-expanded:not(.wrld-settings-open) #queueDrawer.queue-drawer{', HTML)
-        self.assertIn('left:402px;right:6px;bottom:calc(var(--wrld-player-reserve,264px) + 14px);', HTML)
+        self.assertIn('left:calc(var(--wrld-column,400px) + 2px);right:6px;bottom:calc(var(--wrld-player-reserve,264px) + 14px);', HTML)
         self.assertIn('width:auto;max-height:calc(100vh - var(--wrld-player-reserve,264px) - 26px);', HTML)
         self.assertIn('max-height:min(38vh,410px);', HTML)
         self.assertIn('body.wrld-queue-open:not(.wrld-settings-open) #queueDrawer.queue-drawer{', HTML)
@@ -195,7 +195,7 @@ class NativeChromeContractTests(unittest.TestCase):
         self.assertIn("rootMargin:'350px 0px 350px 0px'", HTML)
         self.assertIn('else if(art.firstElementChild)art.replaceChildren();', HTML)
         self.assertIn('    observeSongArtwork();', HTML)
-        self.assertIn('art.innerHTML=constellationArtwork(art.dataset.trackId', HTML)
+        self.assertIn('art.innerHTML=svg;', HTML)
         self.assertNotIn('${constellationArtwork(t.id)}</div>', HTML)
 
     def test_offscreen_visual_effects_pause_without_quality_loss(self):
@@ -223,7 +223,7 @@ class NativeChromeContractTests(unittest.TestCase):
     def test_about_replay_uses_original_intro(self):
         self.assertIn('id="replayIntro"', MARKUP)
         self.assertIn('Preview Magicule Singularity', MARKUP)
-        self.assertIn("const wrldIntroMarkup=$('wrldIntro')?.outerHTML||'';", HTML)
+        self.assertIn("const wrldIntroMarkup=$('wrldIntroTemplate')?.innerHTML||'';", HTML)
         self.assertIn("document.body.insertAdjacentHTML('afterbegin',wrldIntroMarkup)", HTML)
         self.assertIn("$('replayIntro').addEventListener('click',replayWrldIntro)", HTML)
         self.assertIn("document.body.classList.remove('wrld-intro-running')", HTML)
