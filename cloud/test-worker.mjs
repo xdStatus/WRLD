@@ -186,7 +186,8 @@ env.GOOGLE_ANDROID_CLIENT_ID='123-android.apps.googleusercontent.com';
 const kp=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
 const jwk={...await crypto.subtle.exportKey('jwk',kp.publicKey),kid:'test-key',alg:'RS256',use:'sig'};
 const oldFetch=globalThis.fetch;
-globalThis.fetch=async url=>{assert.equal(url,'https://www.googleapis.com/oauth2/v3/certs');return Response.json({keys:[jwk]},{headers:{'Cache-Control':'max-age=600'}})};
+let keyFetches=0;
+globalThis.fetch=async (url,options)=>{keyFetches++;assert.equal(url,'https://www.googleapis.com/oauth2/v3/certs');assert.equal(options.redirect,'manual');return Response.json({keys:[jwk]},{headers:{'Cache-Control':'max-age=600'}})};
 const enc=v=>Buffer.from(JSON.stringify(v)).toString('base64url');
 const jwt=async(nonce,sub,overrides={})=>{
  const time=Math.floor(Date.now()/1000);
@@ -201,6 +202,7 @@ const google=async(path,body,token)=>{
 const challenge=async()=>{const c=await google('challenge');assert.equal(c.status,200);return c.body.nonce};
 const signin=async(sub,token,overrides={})=>{const nonce=await challenge();return google('signin',{nonce,idToken:await jwt(nonce,sub,overrides)},token)};
 const a=await signin('alice'),b=await signin('bob');
+assert.equal(keyFetches,1,'Google signing keys should be fetched once and reused');
 assert.equal(a.status,200);assert.equal(b.status,200);assert.equal(a.body.role,'guest');assert.match(a.body.token,/^gacct_[a-f0-9]{64}$/);
 assert.equal((await call('PUT','/api/sync',{revision:0,data:guestData},a.body.token)).status,200);
 assert.deepEqual((await call('GET','/api/sync',null,b.body.token)).body.data,empty);

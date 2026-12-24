@@ -74,21 +74,33 @@ const b64url=value=>{
  if(!/^[A-Za-z0-9_-]+$/.test(value))throw Error("Invalid encoding");
  return Uint8Array.from(atob(value.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-value.length%4)%4)),c=>c.charCodeAt(0));
 };
-async function googleKey(kid){
+async function refreshGoogleKeys(force=false){
  const now=Date.now();
- const lookup=()=>googleKeys.until>now?googleKeys.keys.find(k=>k.kid===kid):null;
- const cached=lookup();if(cached)return cached;
+ if(!force&&googleKeys.until>now&&googleKeys.keys.length)return true;
  if(!googleKeysLoading&&now-googleKeys.lastAttempt>=60_000){
   googleKeys.lastAttempt=now;
   googleKeysLoading=(async()=>{
-   const r=await fetch("https://www.googleapis.com/oauth2/v3/certs",{redirect:"error"});
-   if(!r.ok)throw Error("Google signing keys unavailable");
-   const value=await r.json();
-   const ttl=Math.max(60,Math.min(86400,Number(/max-age=(\d+)/.exec(r.headers.get("Cache-Control")||"")?.[1]||300)));
-   googleKeys={keys:Array.isArray(value.keys)?value.keys.filter(k=>k.kty==="RSA"&&(!k.alg||k.alg==="RS256")&&(!k.use||k.use==="sig")):[],until:Date.now()+ttl*1000,lastAttempt:now};
+   try{
+    // Manual redirect handling also works on older Worker compatibility dates.
+    // Accept only a successful response from the fixed Google HTTPS endpoint.
+    const r=await fetch("https://www.googleapis.com/oauth2/v3/certs",{redirect:"manual"});
+    if(!r.ok){console.warn("WRLD_GOOGLE_KEYS_HTTP:"+r.status);return;}
+    const value=await r.json();
+    const keys=Array.isArray(value.keys)?value.keys.filter(k=>k&&k.kty==="RSA"&&typeof k.kid==="string"&&typeof k.n==="string"&&typeof k.e==="string"&&(!k.alg||k.alg==="RS256")&&(!k.use||k.use==="sig")):[];
+    if(!keys.length){console.warn("WRLD_GOOGLE_KEYS_INVALID");return;}
+    const ttl=Math.max(60,Math.min(86400,Number(/max-age=(\d+)/.exec(r.headers.get("Cache-Control")||"")?.[1]||300)));
+    googleKeys={keys,until:Date.now()+ttl*1000,lastAttempt:now};
+    console.log("WRLD_GOOGLE_KEYS_READY");
+   }catch{console.warn("WRLD_GOOGLE_KEYS_FETCH_FAILED");}
   })().finally(()=>{googleKeysLoading=null});
  }
  if(googleKeysLoading)await googleKeysLoading;
+ return googleKeys.until>Date.now()&&googleKeys.keys.length>0;
+}
+async function googleKey(kid){
+ const lookup=()=>googleKeys.until>Date.now()?googleKeys.keys.find(k=>k.kid===kid):null;
+ const cached=lookup();if(cached)return cached;
+ if(!await refreshGoogleKeys(true))throw Error("Google signing keys unavailable");
  return lookup();
 }
 // Log only fixed diagnostic codes. Do not log JWTs, claims, email, subject,
@@ -131,6 +143,7 @@ async function googleAuth(request,env,path){
    await db.prepare("DELETE FROM wrld_google_challenges WHERE expires_at <= ?").bind(now).run();
    const count=await db.prepare("SELECT COUNT(*) AS total FROM wrld_google_challenges WHERE origin_hash=? AND expires_at>?").bind(origin,now).first();
    if(count.total>=60)return error("Too many sign-in attempts",429);
+   if(!await refreshGoogleKeys())return error("Google signing keys temporarily unavailable",503);
    const nonce=random(32);
    await db.prepare("INSERT INTO wrld_google_challenges (nonce_hash,origin_hash,expires_at) VALUES (?,?,?)").bind(await hash(nonce),origin,now+300000).run();
    return json({clientId:env.GOOGLE_WEB_CLIENT_ID,nonce});
