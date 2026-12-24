@@ -50,11 +50,127 @@ async function body(request,limit){
   return JSON.parse(text+decoder.decode());
  }finally{reader.releaseLock()}
 }
+// Google Sign-In: public OAuth client IDs only; no client secret or owner key is
+// provided to the app. Google subjects, not email addresses, identify profiles.
+const GOOGLE_SESSION=/^gacct_[a-f0-9]{64}$/;
+const OAUTH_ID=/^[a-zA-Z0-9_-]{1,160}\.apps\.googleusercontent\.com$/;
+const googleSchema=new WeakSet();
+async function ensureGoogle(db){
+ if(googleSchema.has(db))return;
+ await ensure(db);
+ await db.batch([
+  db.prepare("CREATE TABLE IF NOT EXISTS wrld_google_accounts (subject_hash TEXT PRIMARY KEY, profile_id TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL, email TEXT NOT NULL, updated_at INTEGER NOT NULL)"),
+  db.prepare("CREATE TABLE IF NOT EXISTS wrld_google_sessions (token_hash TEXT PRIMARY KEY, subject_hash TEXT NOT NULL, expires_at INTEGER NOT NULL)"),
+  db.prepare("CREATE TABLE IF NOT EXISTS wrld_google_challenges (nonce_hash TEXT PRIMARY KEY, origin_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER)"),
+  db.prepare("CREATE INDEX IF NOT EXISTS wrld_google_challenges_origin ON wrld_google_challenges (origin_hash, expires_at)"),
+  db.prepare("CREATE INDEX IF NOT EXISTS wrld_google_sessions_expiry ON wrld_google_sessions (expires_at)")
+ ]);
+ googleSchema.add(db);
+}
+function googleEnabled(env){return OAUTH_ID.test(env.GOOGLE_WEB_CLIENT_ID||"")&&OAUTH_ID.test(env.GOOGLE_ANDROID_CLIENT_ID||"")&&!!env.SYNC_DB}
+let googleKeys={keys:[],until:0,lastAttempt:0};
+let googleKeysLoading=null;
+const b64url=value=>{
+ if(!/^[A-Za-z0-9_-]+$/.test(value))throw Error("Invalid encoding");
+ return Uint8Array.from(atob(value.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-value.length%4)%4)),c=>c.charCodeAt(0));
+};
+async function googleKey(kid){
+ const now=Date.now();
+ const lookup=()=>googleKeys.until>now?googleKeys.keys.find(k=>k.kid===kid):null;
+ const cached=lookup();if(cached)return cached;
+ if(!googleKeysLoading&&now-googleKeys.lastAttempt>=60_000){
+  googleKeys.lastAttempt=now;
+  googleKeysLoading=(async()=>{
+   const r=await fetch("https://www.googleapis.com/oauth2/v3/certs",{redirect:"error"});
+   if(!r.ok)throw Error("Google signing keys unavailable");
+   const value=await r.json();
+   const ttl=Math.max(60,Math.min(86400,Number(/max-age=(\d+)/.exec(r.headers.get("Cache-Control")||"")?.[1]||300)));
+   googleKeys={keys:Array.isArray(value.keys)?value.keys.filter(k=>k.kty==="RSA"&&k.alg==="RS256"&&k.use==="sig"):[],until:Date.now()+ttl*1000,lastAttempt:now};
+  })().finally(()=>{googleKeysLoading=null});
+ }
+ if(googleKeysLoading)await googleKeysLoading;
+ return lookup();
+}
+async function verifiedGoogle(token,nonce,env){
+ if(typeof token!=="string"||token.length>12000)return null;
+ try{
+  const parts=token.split(".");if(parts.length!==3)return null;
+  const decode=s=>JSON.parse(new TextDecoder().decode(b64url(s)));
+  const [header,claims]=parts.slice(0,2).map(decode),now=Math.floor(Date.now()/1000);
+  if(header.alg!=="RS256"||typeof header.kid!=="string"||header.kid.length>200||
+   !["accounts.google.com","https://accounts.google.com"].includes(claims.iss)||
+   claims.aud!==env.GOOGLE_WEB_CLIENT_ID||(claims.azp!==undefined&&![env.GOOGLE_WEB_CLIENT_ID,env.GOOGLE_ANDROID_CLIENT_ID].includes(claims.azp))||
+   !Number.isSafeInteger(claims.exp)||claims.exp<=now||!Number.isSafeInteger(claims.iat)||claims.iat>now+60||claims.iat<now-600||
+   claims.nonce!==nonce||typeof claims.sub!=="string"||!claims.sub||claims.sub.length>255||
+   claims.email_verified!==true||typeof claims.email!=="string"||!claims.email||claims.email.length>320)return null;
+  const jwk=await googleKey(header.kid);if(!jwk)return null;
+  const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
+  if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,b64url(parts[2]),new TextEncoder().encode(parts[0]+"."+parts[1])))return null;
+  return {subject:await hash("google:"+claims.sub),email:claims.email,name:typeof claims.name==="string"?claims.name.slice(0,200):""};
+ }catch{return null}
+}
+async function googleAuth(request,env,path){
+ if(!googleEnabled(env))return error("Google Sign-In is not configured yet",503);
+ if(request.method!=="POST")return error("Method not allowed",405);
+ try{
+  const db=env.SYNC_DB,now=Date.now();await ensureGoogle(db);
+  if(path==="/api/auth/google/challenge"){
+   const origin=await hash(request.headers.get("CF-Connecting-IP")||"unknown");
+   await db.prepare("DELETE FROM wrld_google_challenges WHERE expires_at <= ?").bind(now).run();
+   const count=await db.prepare("SELECT COUNT(*) AS total FROM wrld_google_challenges WHERE origin_hash=? AND expires_at>?").bind(origin,now).first();
+   if(count.total>=60)return error("Too many sign-in attempts",429);
+   const nonce=random(32);
+   await db.prepare("INSERT INTO wrld_google_challenges (nonce_hash,origin_hash,expires_at) VALUES (?,?,?)").bind(await hash(nonce),origin,now+300000).run();
+   return json({clientId:env.GOOGLE_WEB_CLIENT_ID,nonce});
+  }
+  let incoming;try{incoming=await body(request,16000)}catch{return error("Invalid sign-in",400)}
+  if(!CODE.test(incoming?.nonce||""))return error("Invalid sign-in",400);
+  const nonceHash=await hash(incoming.nonce);
+  const challenge=await db.prepare("SELECT expires_at,consumed_at FROM wrld_google_challenges WHERE nonce_hash=?").bind(nonceHash).first();
+  if(!challenge||challenge.expires_at<=now||challenge.consumed_at!==null)return error("Sign-in expired; try again",410);
+  const account=await verifiedGoogle(incoming.idToken,incoming.nonce,env);
+  if(!account)return error("Google identity could not be verified",401);
+  const consumed=await db.prepare("UPDATE wrld_google_challenges SET consumed_at=? WHERE nonce_hash=? AND consumed_at IS NULL AND expires_at>?").bind(Date.now(),nonceHash,Date.now()).run();
+  if(consumed.meta.changes!==1)return error("Sign-in expired; try again",410);
+  // Only a currently authenticated legacy credential may link an existing
+  // profile. Unique constraints protect against conflicting/racing links.
+  let legacy=null;
+  if(request.headers.has("Authorization")){
+   const token=(request.headers.get("Authorization")||"").slice(7);
+   if(GOOGLE_SESSION.test(token))return error("Sign out before switching accounts",409);
+   legacy=await auth(request,env);
+   if(!legacy)return error("Existing connection could not be verified",401);
+  }
+  const existing=await db.prepare("SELECT profile_id FROM wrld_google_accounts WHERE subject_hash=?").bind(account.subject).first();
+  if(legacy&&existing&&existing.profile_id!==legacy.profile)return error("Google account is already linked to another profile",409);
+  const profile=existing?.profile_id||legacy?.profile||random(16);
+  await db.prepare("INSERT OR IGNORE INTO wrld_google_accounts (subject_hash,profile_id,display_name,email,updated_at) VALUES (?,?,?,?,?)").bind(account.subject,profile,account.name,account.email,now).run();
+  const linked=await db.prepare("SELECT profile_id FROM wrld_google_accounts WHERE subject_hash=?").bind(account.subject).first();
+  if(!linked||(legacy&&linked.profile_id!==legacy.profile))return error("Profile is already linked to another Google account",409);
+  // If a simultaneous new-account sign-in won, use its existing profile.
+  const token="gacct_"+random(32);
+  await db.batch([
+   db.prepare("UPDATE wrld_google_accounts SET display_name=?,email=?,updated_at=? WHERE subject_hash=?").bind(account.name,account.email,now,account.subject),
+   db.prepare("DELETE FROM wrld_google_sessions WHERE expires_at<=?").bind(now),
+   db.prepare("INSERT INTO wrld_google_sessions (token_hash,subject_hash,expires_at) VALUES (?,?,?)").bind(await hash(token),account.subject,now+180*86400000)
+  ]);
+  return json({token,name:account.name,email:account.email,role:linked.profile_id==="owner"?"owner":"guest"});
+ }catch{return error("Google sign-in service unavailable",503)}
+}
+
 async function auth(request,env){
  const value=request.headers.get("Authorization")||"";
  if(value===`Bearer ${env.WRLD_ACCESS_TOKEN}`)return {owner:true,profile:"owner"};
  const token=value.startsWith("Bearer ")?value.slice(7):"";
- if(!GUEST.test(token)||!env.SYNC_DB)return null;
+ if(!env.SYNC_DB)return null;
+ if(GOOGLE_SESSION.test(token)){
+  try{
+   await ensureGoogle(env.SYNC_DB);
+   const row=await env.SYNC_DB.prepare("SELECT a.profile_id FROM wrld_google_sessions s JOIN wrld_google_accounts a ON a.subject_hash=s.subject_hash WHERE s.token_hash=? AND s.expires_at>?").bind(await hash(token),Date.now()).first();
+   return row&&(row.profile_id==="owner"||PROFILE.test(row.profile_id))?{owner:row.profile_id==="owner",profile:row.profile_id}:null;
+  }catch{return null}
+ }
+ if(!GUEST.test(token))return null;
  try{
   const row=await env.SYNC_DB.prepare("SELECT profile_id FROM wrld_guests WHERE token_hash = ? AND revoked_at IS NULL").bind(await hash(token)).first();
   return row&&PROFILE.test(row.profile_id)?{owner:false,profile:row.profile_id}:null;
@@ -524,6 +640,13 @@ export default {
    const code=url.pathname.slice(6);
    if(!CODE.test(code))return error("Invalid invitation",404);
    return new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Join WRLD</title><style>body{background:#101012;color:#eee;font:16px system-ui;padding:36px;line-height:1.5}a{display:inline-block;background:#eee;color:#111;padding:12px 22px;border-radius:9px;text-decoration:none;font-weight:600}</style><h1>Join WRLD</h1><p>Install WRLD, then open your private invitation. The invitation is one-time and expires after 48 hours.</p><a href="wrld://join/'+code+'">Open WRLD</a>',{headers:{...publicHeaders,"Content-Type":"text/html; charset=utf-8"}});
+  }
+  if(url.pathname==="/api/auth/google/challenge"||url.pathname==="/api/auth/google/signin")return googleAuth(request,env,url.pathname);
+  if(url.pathname==="/api/auth/google/logout"){
+   if(method!=="POST")return error("Method not allowed",405);
+   const token=(request.headers.get("Authorization")||"").slice(7);
+   if(!GOOGLE_SESSION.test(token)||!env.SYNC_DB)return error("Unauthorized",401);
+   try{await ensureGoogle(env.SYNC_DB);await env.SYNC_DB.prepare("DELETE FROM wrld_google_sessions WHERE token_hash=?").bind(await hash(token)).run();return json({signedOut:true})}catch{return error("Sign-out service unavailable",503)}
   }
   if(url.pathname==="/api/invite/redeem")return redeem(request,env);
   if(url.pathname==="/api/connect")return connectDevice(request,env);

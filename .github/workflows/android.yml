@@ -54,9 +54,9 @@ jobs:
         run: node android/scripts/test-source-parity.js
       - name: Test cloud duration UI and indexing bounds
         run: node android/scripts/test-cloud-durations.js
-      - name: Test cloud Worker storage and device approvals
+      - name: Test cloud Worker storage and Google profile isolation
         run: node cloud/test-worker.mjs
-      - name: Test settings, cloud access, and owner recovery
+      - name: Test settings and Google Sign-In integration
         run: node android/scripts/test-cloud-access.js
       - name: Test Android direct startup and playback features
         run: node android/scripts/test-intro.js
@@ -147,18 +147,21 @@ jobs:
             exit 1
           fi
           echo "Release APK signature verified against pinned certificate."
+          # Public certificate fingerprint required for the Android OAuth client.
+          SHA1="$("$SIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-1 digest: //p' | head -n 1)"
+          echo "WRLD public OAuth signing SHA-1: $SHA1"
 
       - name: Prepare APK and checksum
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p android/dist
-          cp android/app/build/outputs/apk/release/app-release.apk android/dist/WRLD-Android-v2.0.23.apk
+          cp android/app/build/outputs/apk/release/app-release.apk android/dist/WRLD-Android-v2.0.24.apk
           cd android/dist
-          sha256sum WRLD-Android-v2.0.23.apk > WRLD-Android-v2.0.23.apk.sha256
+          sha256sum WRLD-Android-v2.0.24.apk > WRLD-Android-v2.0.24.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: WRLD-Android-v2.0.23
+          name: WRLD-Android-v2.0.24
           path: android/dist/*
           if-no-files-found: error
       - name: Publish permanently signed Android beta
@@ -168,7 +171,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="android-v2.0.23"
+          TAG="android-v2.0.24"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "::error::$TAG already exists. Refusing to overwrite an existing signed release."
             exit 1
@@ -176,7 +179,7 @@ jobs:
           # Target the current default branch rather than an older workflow-changing
           # commit. GitHub's workflow-file protection can reject release/tag
           # creation with 403 even when the Actions token has Contents: write.
-          gh release create "$TAG" android/dist/WRLD-Android-v2.0.23.apk android/dist/WRLD-Android-v2.0.23.apk.sha256 \
-            --target main --title "WRLD Android v2.0.23" \
-            --notes "Android v2.0.23: Simplifies cloud settings: connected owners see only Connection requests for device management; owner recovery is hidden under Advanced and appears only on unconfigured devices or rejected owner credentials. Existing connections and cloud metadata are unchanged."
+          gh release create "$TAG" android/dist/WRLD-Android-v2.0.24.apk android/dist/WRLD-Android-v2.0.24.apk.sha256 \
+            --target main --title "WRLD Android v2.0.24" \
+            --notes "Android v2.0.24: Adds Google Sign-In and separate synchronized profiles without invitations or manual device approval. Existing cloud profiles can link their Google account without losing their collections. Local playback is unchanged."
 

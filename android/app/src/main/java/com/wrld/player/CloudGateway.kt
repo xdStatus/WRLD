@@ -9,7 +9,7 @@ internal object CloudGateway {
     private val guestPattern = Regex("guest_[a-f0-9]{64}")
     private val profilePattern = Regex("[a-f0-9]{32}")
     private fun request(endpoint: String, method: String, token: String?, body: JSONObject? = null): JSONObject {
-        require(endpoint in setOf("/api/connect", "/api/connect/requests", "/api/connect/decision", "/api/invites/revoke"))
+        require(endpoint in setOf("/api/connect", "/api/connect/requests", "/api/connect/decision", "/api/invites/revoke", "/api/auth/google/challenge", "/api/auth/google/signin", "/api/auth/google/logout"))
         val connection = URL(CloudLibrary.BASE_URL + endpoint).openConnection() as HttpsURLConnection
         connection.connectTimeout = 7000
         connection.readTimeout = 12000
@@ -27,7 +27,9 @@ internal object CloudGateway {
             if (status !in 200..299) throw IllegalStateException(when (status) {
                 401, 403 -> "Cloud access rejected."
                 404, 405 -> "This cloud feature has not been deployed yet."
-                409, 410 -> "This request is no longer pending."
+                409 -> "This Google account or existing profile is already linked."
+                410 -> "Sign-in expired. Please try again."
+                503 -> "Google Sign-In or WRLD Cloud is not available yet."
                 429 -> "Too many connection requests. Try again later."
                 else -> "Cloud request unavailable (HTTP $status)."
             })
@@ -45,6 +47,11 @@ internal object CloudGateway {
             return JSONObject(String(bytes, Charsets.UTF_8))
         } finally { connection.disconnect() }
     }
+    fun googleChallenge(): JSONObject = request("/api/auth/google/challenge", "POST", null)
+    fun signInGoogle(idToken: String, nonce: String, legacy: String?): JSONObject =
+        request("/api/auth/google/signin", "POST", legacy, JSONObject().put("idToken", idToken).put("nonce", nonce))
+    fun signOutGoogle(token: String) { request("/api/auth/google/logout", "POST", token) }
+
     data class Connection(val status: String, val deviceCode: String = "")
 
     fun connect(credential: String, label: String?, create: Boolean): Connection {

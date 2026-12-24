@@ -76,7 +76,7 @@ object CloudLibrary {
                 ))
             }
             return Catalog(results, data.optBoolean("durationStore", false),
-                data.optString("accessRole", if (accessToken.startsWith("guest_")) "guest" else "owner"),
+                data.optString("accessRole", if (accessToken.startsWith("guest_") || accessToken.startsWith("gacct_")) "guest" else "owner"),
                 data.optBoolean("connectionRequests", false))
         } finally {
             connection.disconnect()

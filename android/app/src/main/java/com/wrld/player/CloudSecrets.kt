@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
+import org.json.JSONObject
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.spec.GCMParameterSpec
@@ -44,7 +45,30 @@ object CloudSecrets {
             .apply()
     }
 
-    fun read(context: Context): String = readSlot(context, CIPHERTEXT, NONCE)
+    fun read(context: Context): String {
+        val raw = readSlot(context, CIPHERTEXT, NONCE)
+        return if (raw.startsWith("{")) try { JSONObject(raw).optString("token") } catch (_: Exception) { "" } else raw
+    }
+
+    fun saveGoogle(context: Context, session: JSONObject) {
+        require(session.optString("token").matches(Regex("gacct_[a-f0-9]{64}")))
+        require(session.optString("role") in setOf("owner", "guest"))
+        write(context, JSONObject().put("token", session.getString("token"))
+            .put("name", session.optString("name")).put("email", session.getString("email"))
+            .put("role", session.getString("role")).toString(), CIPHERTEXT, NONCE)
+    }
+
+    fun googleProfile(context: Context): JSONObject? = try {
+        val raw = JSONObject(readSlot(context, CIPHERTEXT, NONCE))
+        if (!raw.optString("token").matches(Regex("gacct_[a-f0-9]{64}"))) null
+        else JSONObject().put("name", raw.optString("name")).put("email", raw.optString("email")).put("role", raw.optString("role"))
+    } catch (_: Exception) { null }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove(CIPHERTEXT).remove(NONCE).apply()
+        clearPendingConnection(context)
+    }
 
     private fun readSlot(context: Context, cipherSlot: String, nonceSlot: String): String {
         return try {

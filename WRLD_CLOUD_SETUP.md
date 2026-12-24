@@ -5,13 +5,19 @@ Keep the bucket private and retain the Worker bindings `MUSIC_BUCKET` (R2),
 `SYNC_DB` (D1), and secret `WRLD_ACCESS_TOKEN`. Never place the owner secret
 in the APK, GitHub, or an invitation.
 
-## Android v2.0.22
-- Existing owner and guest credentials stay encrypted on the device. A fresh owner device can use advanced owner setup if necessary.
-- A new guest taps **Connect to WRLD Cloud**. Android generates an encrypted random credential; no token or link is entered.
-- The owner opens Settings → Connection requests, verifies the requesting device/model and matching device code, then taps Approve. The guest automatically checks status while the cloud source is open; no separate step is required.
-- Requests expire after 48 hours. Pending and declined devices cannot authenticate to the library. Guest profiles have separate likes, playlists, history, and listening time. The owner can revoke any guest without changing the owner key.
-- Existing invited guests remain supported, while v2.0.22 no longer creates or opens invitation links.
-- Local playback remains offline, and catalog durations are indexed by the cloud.
+## Android v2.0.24 — Google account profiles (requires OAuth setup)
+- New users tap **Connect to WRLD Cloud** and choose a Google account. No invitations, manual device approvals, or typed owner keys are required.
+- Each Google account gets a separate cloud profile with its own likes, playlists and history. Logging in on a second Android device restores that profile.
+- On a device with a previously authorized WRLD connection, use **Settings → Profile → Link Google account** before signing out. The account is linked to the exact existing profile; the database rejects attempts to link conflicting profiles. The owner's current Windows and Android legacy connections continue working.
+- Sign out clears the phone's encrypted Google session and takes the app back to its offline device library; it does not delete cloud collections.
+- The new API is disabled until both Google client IDs are configured, and no legacy credentials are changed by rollout. Google access is open to any verified Google account by the library owner's choice; do not distribute the APK or library access beyond authorized listeners.
+- Local playback stays offline. Google authentication requires Internet and a compatible Google credential provider.
+
+### One-time Google OAuth configuration
+1. Open [Google Auth Platform](https://console.cloud.google.com/auth/overview), create or select the WRLD project, and configure external audience, branding and support email. Publish the consent configuration to production so users need not be added as test users individually. Only identity scopes are needed; no Gmail or other Google account data.
+2. Under **Clients**, create a Web application OAuth client and an Android OAuth client in the same Google project. For the Android client use package name `com.wrld.player` and the SHA-1 of WRLD's permanent release signing certificate (shown as `WRLD public OAuth signing SHA-1` in the verified APK CI step). Debug or temporary-key APKs require their own Android OAuth client and cannot validate the release configuration.
+3. Add the two **public** client IDs to the existing Cloudflare Worker variables `GOOGLE_WEB_CLIENT_ID` and `GOOGLE_ANDROID_CLIENT_ID`. No Google client secret is needed in the Worker or APK.
+4. Deploy the new Worker with existing bindings intact. Test connection on a permanently signed APK, including owner linking, fresh accounts, sign-out, two-device persistence and offline local playback, before publishing an update.
 
 ## Deploy the Worker
 In Cloudflare, open the existing `wrld-cloud` Worker, replace its source with
@@ -20,7 +26,7 @@ The Worker creates supplemental tables automatically when first used; it does
 not replace or delete the existing owner `sync_state` table. Verify an
 unauthenticated request to `/api/tracks` still returns 401. An authenticated
 owner catalog should report `durationStore: true` and `connectionRequests: true`.
-Run `node cloud/test-worker.mjs` with Node 24+ to exercise the API locally.
+Run `node cloud/test-worker.mjs` with Node 24+ to exercise the API locally, including Google signature and profile-isolation tests with synthetic identities.
 
 The initial shared metadata index needs to populate before every duration is
 available on a fresh installation. Only authorized library files are used.

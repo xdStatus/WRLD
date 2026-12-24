@@ -177,3 +177,50 @@ assert.equal((await call("GET","/api/tracks")).body.tracks.find(t=>t.id===wav.ke
 assert.deepEqual((await call("GET","/api/sync")).body.data,data);
 assert.equal((await call("GET","/api/tracks",null,"wrong")).status,401);
 console.log("Backend upload events, old-library backfill, exact resumable frame counting, revision invalidation and no repeat media reads passed.");
+
+// Synthetic Google ID tokens only: verify actual RSA signatures, one-time nonces,
+// audience/issuer, owner migration, cross-device persistence and guest isolation.
+assert.equal((await call('POST','/api/auth/google/challenge',null,'')).status,503);
+env.GOOGLE_WEB_CLIENT_ID='123-demo.apps.googleusercontent.com';
+env.GOOGLE_ANDROID_CLIENT_ID='123-android.apps.googleusercontent.com';
+const kp=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
+const jwk={...await crypto.subtle.exportKey('jwk',kp.publicKey),kid:'test-key',alg:'RS256',use:'sig'};
+const oldFetch=globalThis.fetch;
+globalThis.fetch=async url=>{assert.equal(url,'https://www.googleapis.com/oauth2/v3/certs');return Response.json({keys:[jwk]},{headers:{'Cache-Control':'max-age=600'}})};
+const enc=v=>Buffer.from(JSON.stringify(v)).toString('base64url');
+const jwt=async(nonce,sub,overrides={})=>{
+ const time=Math.floor(Date.now()/1000);
+ const plain=enc({alg:'RS256',kid:jwk.kid})+'.'+enc({iss:'https://accounts.google.com',aud:env.GOOGLE_WEB_CLIENT_ID,azp:env.GOOGLE_ANDROID_CLIENT_ID,sub,nonce,iat:time,exp:time+3600,email:sub+'@example.test',email_verified:true,name:'Test '+sub,...overrides});
+ return plain+'.'+Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',kp.privateKey,new TextEncoder().encode(plain))).toString('base64url');
+};
+// No Authorization header for fresh accounts.
+const google=async(path,body,token)=>{
+ const r=await worker.fetch(new Request('https://wrld.test/api/auth/google/'+path,{method:'POST',headers:{...(token?{Authorization:'Bearer '+token}:{}),'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),env);
+ return {status:r.status,body:await r.json()};
+};
+const challenge=async()=>{const c=await google('challenge');assert.equal(c.status,200);return c.body.nonce};
+const signin=async(sub,token,overrides={})=>{const nonce=await challenge();return google('signin',{nonce,idToken:await jwt(nonce,sub,overrides)},token)};
+const a=await signin('alice'),b=await signin('bob');
+assert.equal(a.status,200);assert.equal(b.status,200);assert.equal(a.body.role,'guest');assert.match(a.body.token,/^gacct_[a-f0-9]{64}$/);
+assert.equal((await call('PUT','/api/sync',{revision:0,data:guestData},a.body.token)).status,200);
+assert.deepEqual((await call('GET','/api/sync',null,b.body.token)).body.data,empty);
+const second=await signin('alice');
+assert.notEqual(second.body.token,a.body.token);
+assert.deepEqual((await call('GET','/api/sync',null,second.body.token)).body.data,guestData);
+assert.equal((await call('GET','/api/connect/requests',null,a.body.token)).status,403);
+const ownerGoogle=await signin('owner','test-secret');assert.equal(ownerGoogle.body.role,'owner');
+assert.deepEqual((await call('GET','/api/sync',null,ownerGoogle.body.token)).body.data,data);
+assert.equal((await signin('alice','test-secret')).status,409);
+assert.equal((await signin('different-owner','test-secret')).status,409);
+assert.equal((await signin('evil',null,{aud:'other-client'})).status,401);
+assert.equal((await signin('evil',null,{email_verified:false})).status,401);
+assert.equal((await signin('evil',null,{iss:'https://evil.test'})).status,401);
+const nonce=await challenge(),idToken=await jwt(nonce,'replay');
+assert.equal((await google('signin',{nonce,idToken:idToken.slice(0,-10)+'AAAAAAAAAA'})).status,401);
+assert.equal((await google('signin',{nonce,idToken})).status,200);
+assert.equal((await google('signin',{nonce,idToken})).status,410);
+await google('logout',null,a.body.token);
+assert.equal((await call('GET','/api/sync',null,a.body.token)).status,401);
+assert.deepEqual((await call('GET','/api/sync',null,second.body.token)).body.data,guestData);
+globalThis.fetch=oldFetch;
+console.log('Google account profiles: real signature verification, owner linking, private sync across devices, invalid credentials, replay and logout passed.');

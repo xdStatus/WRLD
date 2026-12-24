@@ -4,6 +4,17 @@ import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
 import androidx.work.WorkManager
+import androidx.credentials.CredentialManager
+import androidx.credentials.CredentialManagerCallback
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetCredentialResponse
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.exceptions.ClearCredentialException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
@@ -43,8 +54,6 @@ class MainActivity : Activity() {
     private val metadataExecutor = Executors.newSingleThreadExecutor()
     private var cloudDurationStore = false
     private var cloudConnectionSupport = false
-    private var connectionInFlight = false
-    private val connectionTick = Runnable { pollCloudConnection(create = false) }
     private val executor = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
     private val cloudMetadataTick = Runnable { refreshCloudMetadata() }
@@ -214,7 +223,6 @@ class MainActivity : Activity() {
         if (queueOpened) sendQueue()
         refreshPlayerTick()
         scheduleCloudMetadataRefresh(immediate = true)
-        if (webReady && musicSource == "cloud" && CloudSecrets.read(this).isBlank()) pollCloudConnection(create = false)
     }
 
     override fun onPause() {
@@ -222,7 +230,6 @@ class MainActivity : Activity() {
         stopCloudDurations()
         updateSortMenuBack(false)
         handler.removeCallbacks(tick)
-        handler.removeCallbacks(connectionTick)
         sendScript("window.WRLD.setUiActive(false);")
         web.onPause()
         super.onPause()
@@ -453,11 +460,14 @@ class MainActivity : Activity() {
 
     private fun sendCloudConfig() {
         val key = CloudSecrets.read(this)
+        val profile = CloudSecrets.googleProfile(this)
         sendScript("window.WRLD.receiveCloudConfig(" + JSONObject()
             .put("source", musicSource)
             .put("url", CloudLibrary.BASE_URL)
             .put("configured", key.isNotBlank())
-            .put("role", if (key.startsWith("guest_")) "guest" else if (key.isNotBlank()) "owner" else "")
+            .put("role", profile?.optString("role") ?: if (key.startsWith("guest_") || key.startsWith("gacct_")) "guest" else if (key.isNotBlank()) "owner" else "")
+            .put("profile", profile ?: JSONObject.NULL)
+            .put("signingIn", googleSignInBusy)
             .put("connectionSupport", cloudConnectionSupport)
             .toString() + ");")
     }
@@ -578,7 +588,7 @@ class MainActivity : Activity() {
         val token = CloudSecrets.read(this)
         if (token.isBlank()) {
             sendSongs(emptyList())
-            pollCloudConnection(create = false)
+            sendScript("window.WRLD.receiveCloudStatus(\"Sign in with Google to connect to WRLD Cloud.\");")
             return
         }
         sendScript("window.WRLD.receiveCloudStatus(" +
@@ -687,75 +697,116 @@ class MainActivity : Activity() {
         else if (hasAudioPermission()) loadLibrary() else requestAudioPermission()
     }
 
-    private fun connectionStatus(message: String, state: String = "idle", code: String = "") {
-        sendScript("window.WRLD.receiveConnectionRequest(" + JSONObject()
-            .put("state", state).put("message", message).put("deviceCode", code).toString() + ");")
-    }
+    private var googleSignInBusy = false
+    private var googleCancel: android.os.CancellationSignal? = null
 
-    // Poll only while this source is visible. The encrypted request survives an app restart.
-    // POST is called only when a user taps Connect; GET can never create a request.
-    private fun pollCloudConnection(create: Boolean) {
-        handler.removeCallbacks(connectionTick)
-        if (isDestroyed || !webReady || musicSource != "cloud" || CloudSecrets.read(this).isNotBlank() || connectionInFlight) return
-        val pending = try {
-            if (create) CloudSecrets.pendingConnection(this) else CloudSecrets.readPendingConnection(this)
-        } catch (_: Exception) {
-            connectionStatus("Could not securely prepare a connection. Tap Connect to retry.", "error")
-            return
+    private fun startGoogleSignIn() {
+        if (googleSignInBusy || isDestroyed || isFinishing) return
+        val previous = CloudSecrets.read(this)
+        if (previous.startsWith("gacct_")) return
+        googleSignInBusy = true
+        sendCloudConfig()
+        val signal = android.os.CancellationSignal()
+        googleCancel = signal
+        fun finish(message: String? = null) {
+            if (isDestroyed || isFinishing || googleCancel !== signal) return
+            googleSignInBusy = false
+            googleCancel = null
+            sendCloudConfig()
+            if (message != null) showError(message)
         }
-        if (pending.isBlank()) {
-            connectionStatus("Tap Connect to WRLD Cloud to request access.")
-            return
-        }
-        connectionInFlight = true
-        if (create) connectionStatus("Requesting access…", "requesting")
-        val label = (Build.MANUFACTURER + " " + Build.MODEL).trim().take(80).ifBlank { "Android device" }
         metadataExecutor.execute {
             try {
-                val result = CloudGateway.connect(pending, label, create)
+                val challenge = CloudGateway.googleChallenge()
+                val clientId = challenge.getString("clientId")
+                val nonce = challenge.getString("nonce")
+                require(clientId.endsWith(".apps.googleusercontent.com") && nonce.matches(Regex("[a-f0-9]{64}")))
                 runOnUiThread {
-                    connectionInFlight = false
-                    if (isDestroyed || isFinishing || musicSource != "cloud" ||
-                        CloudSecrets.read(this).isNotBlank() || CloudSecrets.readPendingConnection(this) != pending) return@runOnUiThread
-                    when (result.status) {
-                        "approved" -> try {
-                            connectCloudCredential(pending)
-                            CloudSecrets.clearPendingConnection(this)
-                        } catch (_: Exception) {
-                            connectionStatus("Could not securely save access. Tap Connect to retry.", "error")
-                        }
-                        "pending" -> {
-                            connectionStatus("Waiting for owner approval", "pending", result.deviceCode)
-                            if (uiActive) handler.postDelayed(connectionTick, 15_000L)
-                        }
-                        "not_requested" -> connectionStatus("Tap Connect to send your request.", "error")
-                        else -> {
-                            CloudSecrets.clearPendingConnection(this)
-                            val reason = when (result.status) {
-                                "declined" -> "Connection declined."
-                                "expired" -> "Connection request expired."
-                                else -> "Connection access was revoked."
-                            }
-                            connectionStatus("$reason Tap Connect to request access again.", "error")
-                        }
-                    }
+                    if (isDestroyed || isFinishing || signal.isCanceled) return@runOnUiThread
+                    try {
+                        val option = GetSignInWithGoogleOption.Builder(clientId).setNonce(nonce).build()
+                        val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
+                        CredentialManager.create(this).getCredentialAsync(
+                            this, request, signal, androidx.core.content.ContextCompat.getMainExecutor(this),
+                            object : CredentialManagerCallback<GetCredentialResponse, GetCredentialException> {
+                                override fun onResult(result: GetCredentialResponse) {
+                                    if (signal.isCanceled || isDestroyed || isFinishing) return
+                                    try {
+                                        val credential = result.credential
+                                        require(credential is CustomCredential &&
+                                            credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)
+                                        val idToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
+                                        metadataExecutor.execute {
+                                            try {
+                                                val session = CloudGateway.signInGoogle(idToken, nonce, previous.takeIf { it.isNotBlank() })
+                                                runOnUiThread {
+                                                    if (signal.isCanceled || isDestroyed || isFinishing) return@runOnUiThread
+                                                    if (CloudSecrets.read(this@MainActivity) != previous) {
+                                                        finish("Connection changed. Please try again.")
+                                                        return@runOnUiThread
+                                                    }
+                                                    try {
+                                                        connectCloudCredential(session.getString("token"), session)
+                                                        CloudSecrets.clearPendingConnection(this@MainActivity)
+                                                        finish()
+                                                    } catch (_: Exception) { finish("Could not securely save your Google session.") }
+                                                }
+                                            } catch (error: Exception) {
+                                                runOnUiThread { finish(error.message ?: "Google sign-in failed.") }
+                                            }
+                                        }
+                                    } catch (_: Exception) { finish("Google sign-in failed. Please try again.") }
+                                }
+                                override fun onError(e: GetCredentialException) {
+                                    finish(if (e is GetCredentialCancellationException) null else "Google sign-in unavailable. Please try again.")
+                                }
+                            })
+                    } catch (_: Exception) { finish("Could not open Google Sign-In.") }
                 }
             } catch (error: Exception) {
-                runOnUiThread {
-                    connectionInFlight = false
-                    if (isDestroyed || musicSource != "cloud" || CloudSecrets.read(this).isNotBlank() ||
-                        CloudSecrets.readPendingConnection(this) != pending) return@runOnUiThread
-                    connectionStatus(error.message ?: "Cloud unavailable. Tap Connect to try again.", "error")
-                    if (uiActive) handler.postDelayed(connectionTick, 30_000L)
-                }
+                runOnUiThread { finish(error.message ?: "WRLD Cloud sign-in unavailable.") }
             }
         }
     }
 
-    private fun connectCloudCredential(value: String) {
+    private fun signOutGoogle() {
+        val token = CloudSecrets.read(this)
+        if (!token.startsWith("gacct_") || googleSignInBusy) return
+        // Stop cloud playback and invalidate all in-flight account UI responses.
+        // Device-local music/collections are not deleted or uploaded.
+        val wasCloud = musicSource == "cloud"
+        if (wasCloud) {
+            val serviceQueue = PlaybackService.rollingShuffle
+            if (serviceQueue != null) serviceQueue.clearPlayback() else {
+                controller?.stop()
+                controller?.clearMediaItems()
+            }
+        }
+        CloudSecrets.clear(this)
+        cloudSyncEpoch++
+        cloudSyncBusy = false
+        cloudCollectionsReady = false
+        cloudCollections = JSONObject().put("liked", JSONArray()).put("playlists", JSONArray())
+            .put("history", JSONArray()).put("listeningMs", 0L)
+        lastCloudPlayedId = ""
+        if (wasCloud) NativeBridge().setMusicSource("device") else sendCloudConfig()
+        metadataExecutor.execute {
+            try { CloudGateway.signOutGoogle(token) }
+            catch (_: Exception) { /* local session was already securely cleared */ }
+        }
+        try {
+            CredentialManager.create(this).clearCredentialStateAsync(
+                ClearCredentialStateRequest(), null, androidx.core.content.ContextCompat.getMainExecutor(this),
+                object : CredentialManagerCallback<Void?, ClearCredentialException> {
+                    override fun onResult(result: Void?) {}
+                    override fun onError(e: ClearCredentialException) {}
+                })
+        } catch (_: Exception) { /* the local account is already signed out */ }
+    }
+
+    private fun connectCloudCredential(value: String, google: JSONObject? = null) {
         val previous = CloudSecrets.read(this)
-        CloudSecrets.save(this, value)
-        handler.removeCallbacks(connectionTick)
+        if (google != null) CloudSecrets.saveGoogle(this, google) else CloudSecrets.save(this, value)
         val changed = previous != value || musicSource != "cloud"
         stopCloudDurations()
         resetCloudMetadata()
@@ -784,54 +835,10 @@ class MainActivity : Activity() {
         loadCloudLibrary()
     }
 
-    private fun ownerToken(): String = CloudSecrets.read(this).takeUnless { it.startsWith("guest_") }.orEmpty()
-
-    private fun refreshGuests() {
-        val token = ownerToken()
-        if (token.isBlank()) return
-        metadataExecutor.execute {
-            try {
-                val guests = CloudGateway.guests(token)
-                runOnUiThread {
-                    if (!isDestroyed && ownerToken() == token)
-                        sendScript("window.WRLD.receiveCloudGuests(" + guests.toString() + ");")
-                }
-            } catch (error: Exception) { showError(error.message ?: "Guest access unavailable.") }
-        }
-    }
-
     inner class NativeBridge {
-        @JavascriptInterface fun connectToCloud() {
-            runOnUiThread { setMusicSource("cloud") }
-        }
-        @JavascriptInterface fun decideCloudGuest(profile: String, approve: Boolean) {
-            runOnUiThread {
-                val token = ownerToken()
-                if (token.isBlank()) return@runOnUiThread
-                metadataExecutor.execute {
-                    try {
-                        CloudGateway.decide(token, profile, approve)
-                        runOnUiThread { if (!isDestroyed && ownerToken() == token) refreshGuests() }
-                    } catch (error: Exception) {
-                        showError(error.message ?: "Could not update the request.")
-                        runOnUiThread { if (!isDestroyed && ownerToken() == token) refreshGuests() }
-                    }
-                }
-            }
-        }
-        @JavascriptInterface fun requestCloudGuests() { runOnUiThread { refreshGuests() } }
-        @JavascriptInterface fun revokeCloudGuest(profile: String) {
-            runOnUiThread {
-                val token = ownerToken()
-                if (token.isBlank()) return@runOnUiThread
-                metadataExecutor.execute {
-                    try {
-                        CloudGateway.revoke(token, profile)
-                        runOnUiThread { if (!isDestroyed && ownerToken() == token) refreshGuests() }
-                    } catch (error: Exception) { showError(error.message ?: "Could not revoke access.") }
-                }
-            }
-        }
+        @JavascriptInterface fun connectToCloud() { runOnUiThread { setMusicSource("cloud") } }
+        @JavascriptInterface fun signInGoogle() { runOnUiThread { startGoogleSignIn() } }
+        @JavascriptInterface fun signOutGoogle() { runOnUiThread { this@MainActivity.signOutGoogle() } }
         @JavascriptInterface fun setSortMenuVisible(visible: Boolean) {
             runOnUiThread { if (!isDestroyed) updateSortMenuBack(visible) }
         }
@@ -849,12 +856,11 @@ class MainActivity : Activity() {
                 if (value != "device" && value != "cloud") return@runOnUiThread
                 if (musicSource == value) {
                     if (value == "cloud") {
-                        if (CloudSecrets.read(this@MainActivity).isBlank()) pollCloudConnection(create = true)
+                        if (CloudSecrets.read(this@MainActivity).isBlank()) startGoogleSignIn()
                         else if (songs.isEmpty()) loadCloudLibrary()
                     }
                     return@runOnUiThread
                 }
-                handler.removeCallbacks(connectionTick)
                 // A Media3 queue survives library switches. Clear it so a cloud
                 // stream cannot resume from the local library while offline.
                 val serviceQueue = PlaybackService.rollingShuffle
@@ -879,20 +885,13 @@ class MainActivity : Activity() {
                 if (value == "cloud") {
                     if (CloudSecrets.read(this@MainActivity).isBlank()) {
                         sendSongs(emptyList())
-                        pollCloudConnection(create = true)
+                        startGoogleSignIn()
                     } else loadCloudLibrary()
                 }
                 else if (hasAudioPermission()) {
                     if (localSongs.isNotEmpty()) sendSongs(localSongs, localSongsPayload ?: libraryPayload(localSongs))
                     else loadLibrary()
                 } else requestAudioPermission()
-            }
-        }
-
-        @JavascriptInterface fun setCloudToken(value: String) {
-            runOnUiThread {
-                try { connectCloudCredential(value.trim()); CloudSecrets.clearPendingConnection(this@MainActivity) }
-                catch (_: Exception) { showError("Could not securely save the owner key.") }
             }
         }
 
@@ -1230,8 +1229,9 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         updateSortMenuBack(false)
         webReady = false
+        googleCancel?.cancel()
+        googleCancel = null
         handler.removeCallbacks(tick)
-        handler.removeCallbacks(connectionTick)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         executor.shutdownNow()
         metadataExecutor.shutdownNow()
