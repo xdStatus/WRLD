@@ -150,7 +150,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:1px solid 
 .track-main{display:flex;flex-direction:column;gap:4px;min-width:0}
 .track-title{font-size:13px;font-weight:580;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .track-sub{font-size:11px;color:#898989;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.track-length{font-size:11px;color:#a6a6a6;font-variant-numeric:tabular-nums}
+.track-length{font-size:11px;color:#a6a6a6;font-variant-numeric:tabular-nums;min-width:29px;text-align:right}
 .icon-btn{width:30px;height:34px;padding:5px;display:grid;place-items:center;opacity:.72}
 .icon-btn svg{width:18px;height:18px;stroke:#ddd;stroke-width:1.8;fill:none}
 .icon-btn.liked{opacity:1}
@@ -401,7 +401,7 @@ input[type=range]{accent-color:#eee;cursor:pointer}
 "use strict";
 const el=function(id){return document.getElementById(id)};
 const call=function(method){try{if(!window.WRLDNative)return;var args=Array.prototype.slice.call(arguments,1);return window.WRLDNative[method].apply(window.WRLDNative,args)}catch(error){notice("Android connection unavailable");}};
-const app={songs:[],map:new Map(),liked:new Set(),playlists:[],history:[],cloud:{source:"device",url:"https://wrld-cloud.zaavangonzaless.workers.dev",configured:false,status:"Enter your access key to connect."},settings:{fadeIn:false,fadeOut:false,gapless:true,fadeDurationMs:2000},view:"all",playlistId:"",query:"",sort:"title",sortReversed:false,visible:[],displayed:0,player:{id:"",playing:false,position:0,duration:0,volume:0.1,repeat:"off"},menuSong:"",permission:false,libraryLoading:true,version:"2.0.17",listeningMs:0,updates:{state:"idle",latest:"",message:"Not checked yet."}};
+const app={songs:[],map:new Map(),liked:new Set(),playlists:[],history:[],cloud:{source:"device",url:"https://wrld-cloud.zaavangonzaless.workers.dev",configured:false,status:"Enter your access key to connect."},settings:{fadeIn:false,fadeOut:false,gapless:true,fadeDurationMs:2000},view:"all",playlistId:"",query:"",sort:"title",sortReversed:false,visible:[],displayed:0,player:{id:"",playing:false,position:0,duration:0,volume:0.1,repeat:"off"},menuSong:"",permission:false,libraryLoading:true,durationProgress:"",version:"2.0.18",listeningMs:0,updates:{state:"idle",latest:"",message:"Not checked yet."}};
 const luck={enabled:false,multiplier:3};
 function clampLuck(value){
  var n=Number(value);
@@ -999,9 +999,42 @@ function updateConstellationPlayback(){
 function makeTrack(s){
  var row=document.createElement("div");
  row.className="track";row.dataset.song=s.id;
- row.innerHTML='<div class="track-art"></div><div class="track-main"><span class="track-title">'+esc(s.title)+'</span><span class="track-sub">'+esc(s.artist)+'</span></div><span class="track-length">'+(s.duration>0?fmt(s.duration):"—")+'</span><button class="icon-btn" data-like="'+esc(s.id)+'" aria-label="Like song">'+heart+'</button><button class="icon-btn plus" data-menu="'+esc(s.id)+'" aria-label="Song options">+</button>';
+ row.innerHTML='<div class="track-art"></div><div class="track-main"><span class="track-title">'+esc(s.title)+'</span><span class="track-sub">'+esc(s.artist)+'</span></div><span class="track-length">'+(s.duration>0?fmt(s.duration):"")+'</span><button class="icon-btn" data-like="'+esc(s.id)+'" aria-label="Like song">'+heart+'</button><button class="icon-btn plus" data-menu="'+esc(s.id)+'" aria-label="Song options">+</button>';
  syncTrackState(row);
  return row;
+}
+// Duration metadata updates mutate the same song objects. Only mounted
+// labels are patched; all non-length sorts keep their current row order.
+function mergeSongLengths(state,updates){
+ var changed=new Set();
+ Object.keys(updates||{}).forEach(function(id){
+  var song=state.map.get(id),duration=Number(updates[id]);
+  if(!song||!Number.isFinite(duration)||duration<1||duration>=86400000||song.duration===duration)return;
+  song.duration=duration;changed.add(id);
+ });
+ return changed;
+}
+var durationSortTimer=0,durationSortDirty=false;
+function scheduleDurationResort(){
+ if(!durationSortDirty||durationSortTimer||!visualsActive())return;
+ durationSortTimer=setTimeout(function(){
+  durationSortTimer=0;
+  if(!visualsActive())return;
+  if(app.sort!=="duration"||!["all","liked"].includes(app.view)){durationSortDirty=false;return}
+  if(songDrag||window.wrldViewSlideCleanup||performance.now()-lastInteraction<350){scheduleDurationResort();return}
+  durationSortDirty=false;render();
+ },550);
+}
+function receiveDurationUpdates(updates){
+ if(app.cloud.source!=="cloud")return;
+ var changed=mergeSongLengths(app,updates);
+ if(!changed.size)return;
+ if(app.sort==="duration"){sortedKey="";if(["all","liked"].includes(app.view)){durationSortDirty=true;scheduleDurationResort()}}
+ mountedTracks.forEach(function(row){
+  if(!changed.has(row.dataset.song))return;
+  var label=row.querySelector(".track-length"),song=app.map.get(row.dataset.song);
+  if(label&&song)label.textContent=fmt(song.duration);
+ });
 }
 function appendTracks(){
  if(!trackWindow||!trackWindow.isConnected||!visualsActive())return;
@@ -1094,6 +1127,7 @@ function renderSettings(){
    '<div class="cloud-input-row"><input id="cloudAccessKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="'+(app.cloud.configured?'Key saved · leave blank to keep':'Paste WRLD_ACCESS_TOKEN')+'"><button type="button" data-save-cloud="1">Connect</button></div>'+
    '<div class="cloud-status'+(cloudConnected()?' is-connected':'')+'" id="cloudStatus">'+esc(app.cloud.status)+'</div>'+
    '<div class="cloud-help">Your music streams from your private Cloudflare R2 bucket. No Tailscale, Windows server or local music files required. Do not share your access key.</div>'+
+   (app.cloud.source==="cloud"?'<button type="button" class="settings-action" data-index-durations="1"><span>Find song lengths now<small id="durationProgress">'+esc(app.durationProgress||"Automatically finds lengths on Wi-Fi.")+'</small><small>Tap to index now; may use mobile data.</small></span><span aria-hidden="true">↻</span></button>':'')+
   '</div>'+
   '<div class="settings-heading">Library</div>'+
   '<div class="settings-panel"><button class="settings-action" data-rescan-library="1"><span>Rescan music library<small>'+esc(libraryPresentation(app).rescan)+'</small></span><span aria-hidden="true">↻</span></button></div>'+
@@ -1266,8 +1300,9 @@ function openTrackMenu(id){
 }
 function createDialog(){showSheet("New playlist",'<p>Name your collection.</p><input id="newPlaylistName" maxlength="70" placeholder="Playlist name" autocomplete="off"><button class="sheet-primary" id="confirmPlaylist">Create playlist</button>');setTimeout(function(){el("newPlaylistName")&&el("newPlaylistName").focus()},100)}
 el("list").addEventListener("click",function(event){
- var b=event.target.closest("[data-like],[data-menu],[data-create],[data-open],[data-delete],[data-back],[data-song],[data-rescan-library],[data-check-updates],[data-download-update],[data-music-source],[data-save-cloud]");
+ var b=event.target.closest("[data-like],[data-menu],[data-create],[data-open],[data-delete],[data-back],[data-song],[data-rescan-library],[data-check-updates],[data-download-update],[data-music-source],[data-save-cloud],[data-index-durations]");
  if(!b)return;
+ if(b.dataset.indexDurations){call("indexCloudDurations");return}
  if(b.dataset.musicSource){call("setMusicSource",b.dataset.musicSource);return}
  if(b.dataset.saveCloud!==undefined){
   var field=el("cloudAccessKey");
@@ -1763,6 +1798,7 @@ window.WRLD={
   app.cloud.url=String(data.url||"");
   app.cloud.configured=!!data.configured;
   if(changed){
+   app.durationProgress="";durationSortDirty=false;clearTimeout(durationSortTimer);durationSortTimer=0;
    if(songDrag)endSongDrag(0,0,true);
    closeSortPopover(false);
    app.permission=false;
@@ -1784,8 +1820,14 @@ window.WRLD={
   var label=el("cloudStatus");if(label){label.textContent=app.cloud.status;label.classList.toggle("is-connected",cloudConnected());}
   if(app.cloud.source==="cloud"&&!app.songs.length&&app.view!=="settings"&&["all","liked","history","playlist"].includes(app.view))render();
  },
+ receiveDurationProgress:function(message){
+  if(app.cloud.source!=="cloud")return;
+  app.durationProgress=String(message||"");var label=el("durationProgress");if(label)label.textContent=app.durationProgress;
+ },
+ receiveDurations:receiveDurationUpdates,
  receiveLibrary:function(data,source,loading){
   if(source&&source!==app.cloud.source)return; // stale source must not replace the active library
+  durationSortDirty=false;clearTimeout(durationSortTimer);durationSortTimer=0;
   sortedLibrary=null;sortedSongs=[];searchText=new WeakMap();
   app.songs=Array.isArray(data.songs)?data.songs:[];
   app.map=new Map(app.songs.map(function(s){s.id=String(s.id);return [s.id,s]}));
@@ -1837,7 +1879,7 @@ window.WRLD={
  receivePlayer:function(data){var previous=app.player.id;app.player={id:String(data.id||""),playing:!!data.playing,position:Number(data.position)||0,duration:Number(data.duration)||0,volume:Number(data.volume==null?.1:data.volume),repeat:data.repeat||"off"};renderNow();if(previous!==app.player.id){
   if(app.player.id && app.view==="history")call("requestHistory");
  }},
- setUiActive:function(value){foreground=!!value;if(!foreground)closeSortPopover(false);updateVisualActivity()},
+ setUiActive:function(value){foreground=!!value;if(!foreground)closeSortPopover(false);updateVisualActivity();if(foreground)scheduleDurationResort()},
  permissionDenied:function(){if(app.cloud.source!=="device")return;resetTrackWindow();app.permission=true;app.libraryLoading=false;refreshLibraryPresentation();el("list").innerHTML='<div class="empty"><b>Allow music access</b>Enable Music permission in Android Settings, then return and use Rescan.<div style="margin-top:16px"><button class="outline" id="rescan">Rescan</button></div></div>';var b=el("rescan");if(b)b.addEventListener("click",function(){call("requestLibrary")})},
  showMessage:notice
 };

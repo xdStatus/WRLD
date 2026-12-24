@@ -48,6 +48,8 @@ jobs:
         run: node android/scripts/test-sort.js
       - name: Test local and cloud UI parity
         run: node android/scripts/test-source-parity.js
+      - name: Test cloud duration UI and indexing bounds
+        run: node android/scripts/test-cloud-durations.js
       - name: Test Android direct startup and playback features
         run: node android/scripts/test-intro.js
       - name: Test Android bounded rendering and UI updates
@@ -143,12 +145,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p android/dist
-          cp android/app/build/outputs/apk/release/app-release.apk android/dist/WRLD-Android-v2.0.17.apk
+          cp android/app/build/outputs/apk/release/app-release.apk android/dist/WRLD-Android-v2.0.18.apk
           cd android/dist
-          sha256sum WRLD-Android-v2.0.17.apk > WRLD-Android-v2.0.17.apk.sha256
+          sha256sum WRLD-Android-v2.0.18.apk > WRLD-Android-v2.0.18.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: WRLD-Android-v2.0.17
+          name: WRLD-Android-v2.0.18
           path: android/dist/*
           if-no-files-found: error
       - name: Publish permanently signed Android beta
@@ -158,7 +160,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="android-v2.0.17"
+          TAG="android-v2.0.18"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "::error::$TAG already exists. Refusing to overwrite an existing signed release."
             exit 1
@@ -166,7 +168,7 @@ jobs:
           # Target the current default branch rather than an older workflow-changing
           # commit. GitHub's workflow-file protection can reject release/tag
           # creation with 403 even when the Actions token has Contents: write.
-          gh release create "$TAG" android/dist/WRLD-Android-v2.0.17.apk android/dist/WRLD-Android-v2.0.17.apk.sha256 \
-            --target main --title "WRLD Android v2.0.17" \
-            --notes "Android v2.0.17: Keeps local and cloud playback on the same UI, including the floating sort menu, queue wave, drag-to-queue, luck settings and quick navigation. Cloud library loading, empty states, player and rescan labels now reflect the active source. Source-tagged library updates prevent stale UI after switching; local playback and private sync remain separate."
+          gh release create "$TAG" android/dist/WRLD-Android-v2.0.18.apk android/dist/WRLD-Android-v2.0.18.apk.sha256 \
+            --target main --title "WRLD Android v2.0.18" \
+            --notes "Android v2.0.18: Cloud song lengths appear like local music and work with Length sorting. WRLD reuses catalog and cached metadata, matches identical local filename and byte size, and fills missing lengths through bounded foreground Wi-Fi metadata indexing. A manual settings action can index on mobile data; actual playback durations are cached too. Unknown lengths remain blank instead of a dash."
 

@@ -60,9 +60,12 @@ object CloudLibrary {
                     title = name,
                     artist = item.optString("artist", "Juice WRLD"),
                     album = "WRLD Cloud",
-                    durationMs = 0L,
+                    durationMs = CloudDurationPolicy.catalogDuration(item.optDouble("durationMs", 0.0), item.optDouble("duration", 0.0)),
                     dateModified = modified,
-                    uri = Uri.parse(BASE_URL + path)
+                    uri = Uri.parse(BASE_URL + path),
+                    fileName = key.substringAfterLast('/'),
+                    sizeBytes = item.optLong("size", 0L).coerceAtLeast(0L),
+                    cloudRevision = edited
                 ))
             }
             return results

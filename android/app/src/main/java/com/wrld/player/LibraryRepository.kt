@@ -14,7 +14,9 @@ object LibraryRepository {
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.DATE_MODIFIED
+            MediaStore.Audio.Media.DATE_MODIFIED,
+            MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.SIZE
         )
         context.contentResolver.query(
             base, columns, null, null,
@@ -26,6 +28,8 @@ object LibraryRepository {
             val albumCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
             val durationCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
             val modifiedCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
+            val nameCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+            val sizeCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
             while (c.moveToNext()) {
                 val row = c.getLong(idCol)
                 val title = c.getString(titleCol)?.takeIf { it.isNotBlank() } ?: "Untitled"
@@ -37,7 +41,8 @@ object LibraryRepository {
                     row.toString(), title, artist, album,
                     c.getLong(durationCol).coerceAtLeast(0L),
                     c.getLong(modifiedCol).coerceAtLeast(0L),
-                    ContentUris.withAppendedId(base, row)
+                    ContentUris.withAppendedId(base, row),
+                    c.getString(nameCol).orEmpty(), c.getLong(sizeCol).coerceAtLeast(0L)
                 ))
             }
         }
