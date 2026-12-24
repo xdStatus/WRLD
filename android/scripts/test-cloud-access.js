@@ -48,6 +48,10 @@ console.log("Settings instant entry, Luck label, Google sign-in, private profile
 // First-run onboarding is driven by persisted native state, not by localStorage
 // or by a click on the Continue button before authentication.
 assert.match(html,/<body class="setup-pending">/);
+// The welcome copy must share the heading centerline, even with a max width.
+assert.match(html,/\.setup-heading \.setup-description\{[^}]*margin:0 auto;[^}]*text-align:center/);
+assert.match(html,/class="setup-login-wordmark"/);
+assert.doesNotMatch(html,/setup-login-orbit|\.setup-login-wordmark:(?:before|after)/);
 assert.match(html,/<small>The entire Juice WRLD discography<\/small>/);
 assert.match(html,/id="setupLocal"[^>]*role="switch"[^>]*aria-checked="false"/);
 assert.match(html,/id="localPlayerToggle"/);

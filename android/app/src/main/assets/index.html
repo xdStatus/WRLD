@@ -361,15 +361,13 @@ body.is-onboarding #sortPopover,body.is-onboarding #overlay{display:none!importa
 .setup-primary svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .setup-primary:disabled{opacity:.5;cursor:default}
 .setup-login-main{margin:auto 0;text-align:center;padding:32px 0}
-.setup-login-orbit{height:162px;position:relative;display:grid;place-items:center;margin-bottom:30px}
-.setup-login-orbit:before,.setup-login-orbit:after{content:"";position:absolute;width:190px;height:80px;border:1px solid #ffffff32;border-radius:50%;transform:rotate(-27deg)}
-.setup-login-orbit:after{width:160px;height:61px;transform:rotate(34deg)}
-.setup-login-orbit strong{font-size:36px;font-weight:700;letter-spacing:.25em;padding-left:.25em;text-shadow:0 0 18px #ffffff35}
+.setup-login-wordmark{display:grid;place-items:center;margin-bottom:clamp(28px,6vh,48px)}
+.setup-login-wordmark strong{font-size:36px;font-weight:700;line-height:1.15;letter-spacing:.25em;padding-left:.25em;text-shadow:0 0 18px #ffffff35}
 .setup-google-mark{font-size:20px;font-weight:750;line-height:1;background:conic-gradient(#4285f4 0 25%,#34a853 25% 45%,#fbbc05 45% 60%,#ea4335 60% 78%,#4285f4 78%);background-clip:text;-webkit-background-clip:text;color:transparent}
-.setup-description{max-width:285px;margin:auto}
+.setup-heading .setup-description{max-width:285px;margin:0 auto;text-align:center}
 .cloud-source-row.cloud-only{grid-template-columns:1fr}
 .settings-panel>.local-player-setting{border-top:1px solid rgba(255,255,255,.09)}
-@media(max-height:540px){.setup-wave{margin:20px 0 14px}.setup-login-orbit{height:106px;margin-bottom:15px}.setup-bottom{padding-top:18px}}
+@media(max-height:540px){.setup-wave{margin:20px 0 14px}.setup-login-wordmark{margin-bottom:22px}.setup-bottom{padding-top:18px}}
 </style>
 </head>
 <body class="setup-pending">
@@ -378,7 +376,7 @@ body.is-onboarding #sortPopover,body.is-onboarding #overlay{display:none!importa
 <main id="onboarding" hidden aria-label="WRLD setup">
  <section id="setupLogin" class="setup-screen" hidden>
   <div class="setup-login-main">
-   <div class="setup-login-orbit" aria-hidden="true"><strong>WRLD</strong></div>
+   <div class="setup-login-wordmark" aria-hidden="true"><strong>WRLD</strong></div>
    <div class="setup-heading"><h1>Welcome to WRLD.</h1><p class="setup-description">Sign in to keep your likes, playlists and listening history with your account.</p></div>
   </div>
   <div class="setup-bottom">
