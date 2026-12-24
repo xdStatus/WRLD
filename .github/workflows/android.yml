@@ -170,5 +170,5 @@ jobs:
           # creation with 403 even when the Actions token has Contents: write.
           gh release create "$TAG" android/dist/WRLD-Android-v2.0.18.apk android/dist/WRLD-Android-v2.0.18.apk.sha256 \
             --target main --title "WRLD Android v2.0.18" \
-            --notes "Android v2.0.18: Cloud song lengths appear like local music and work with Length sorting. WRLD reuses catalog and cached metadata, matches identical local filename and byte size, and fills missing lengths through bounded foreground Wi-Fi metadata indexing. A manual settings action can index on mobile data; actual playback durations are cached too. Unknown lengths remain blank instead of a dash."
+            --notes "Android v2.0.18: Local and cloud players share the latest UI, with source-aware loading and help text. Cloud song lengths appear like local music and work with Length sorting. WRLD reuses catalog and cached metadata, matches identical local filename and byte size, and fills missing lengths through bounded foreground Wi-Fi metadata indexing. A manual settings action can index on mobile data; actual playback durations are cached too. Unknown lengths remain blank instead of a dash."
 
