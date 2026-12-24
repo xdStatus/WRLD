@@ -56,7 +56,7 @@ jobs:
         run: node android/scripts/test-cloud-durations.js
       - name: Test cloud Worker storage and device approvals
         run: node cloud/test-worker.mjs
-      - name: Test settings and cloud access integration
+      - name: Test settings, cloud access, and owner recovery
         run: node android/scripts/test-cloud-access.js
       - name: Test Android direct startup and playback features
         run: node android/scripts/test-intro.js
