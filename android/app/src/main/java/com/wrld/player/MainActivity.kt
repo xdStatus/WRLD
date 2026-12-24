@@ -249,13 +249,13 @@ class MainActivity : Activity() {
                     webReady = true
                     lastPlayerPayload = null
                     sendScript("window.WRLD.setUiActive(" + uiActive + ");")
+                    sendCloudConfig()
                     sendCollections()
                     sendHistory()
                     sendAudioSettings()
                     sendListeningTime()
                     sendScript("window.WRLD.receiveAppVersion(" +
                         JSONObject.quote(appVersion()) + ");")
-                    sendCloudConfig()
                     sendPlayerState()
                     refreshPlayerTick()
                     if (packageName == "com.wrld.player.preview" &&
@@ -448,9 +448,12 @@ class MainActivity : Activity() {
             scanned.forEach { put(it.toJson()) }
         }).toString()
 
-    private fun sendSongs(scanned: List<Song>, payload: String = libraryPayload(scanned)) {
+    private fun sendSongs(scanned: List<Song>, payload: String = libraryPayload(scanned),
+                          loading: Boolean = false) {
         songs = scanned
-        sendScript("window.WRLD.receiveLibrary(" + payload + ");")
+        // Tag every payload, so the shared UI cannot display an inactive source.
+        sendScript("window.WRLD.receiveLibrary(" + payload + "," +
+            JSONObject.quote(musicSource) + "," + loading + ");")
     }
 
     private fun loadCloudLibrary() {
@@ -576,14 +579,14 @@ class MainActivity : Activity() {
                 }
                 ++cloudRequestVersion
                 songs = emptyList()
-                sendSongs(emptyList())
-                sendPlayerState()
                 musicSource = value
                 if (value == "cloud") cloudCollectionsReady = false
                 lastCloudPlayedId = ""
                 getSharedPreferences("wrld-cloud", MODE_PRIVATE).edit()
                     .putString("source", value).apply()
                 sendCloudConfig()
+                sendSongs(emptyList(), loading = true)
+                sendPlayerState()
                 sendCollections()
                 sendHistory()
                 if (value == "cloud") loadCloudLibrary()
@@ -598,21 +601,24 @@ class MainActivity : Activity() {
             runOnUiThread {
                 try {
                     CloudSecrets.save(this@MainActivity, value.trim())
-                    if (musicSource != "cloud") {
+                    val switchingSource = musicSource != "cloud"
+                    if (switchingSource) {
                         val serviceQueue = PlaybackService.rollingShuffle
                         if (serviceQueue != null) serviceQueue.clearPlayback() else {
                             controller?.stop()
                             controller?.clearMediaItems()
                         }
                         songs = emptyList()
-                        sendSongs(emptyList())
-                        sendPlayerState()
                     }
                     musicSource = "cloud"
                     lastCloudPlayedId = ""
                     getSharedPreferences("wrld-cloud", MODE_PRIVATE).edit()
                         .putString("source", "cloud").apply()
                     sendCloudConfig()
+                    if (switchingSource) {
+                        sendSongs(emptyList(), loading = true)
+                        sendPlayerState()
+                    }
                     sendCollections()
                     sendHistory()
                     loadCloudLibrary()

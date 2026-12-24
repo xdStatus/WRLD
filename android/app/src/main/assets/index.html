@@ -368,7 +368,7 @@ input[type=range]{accent-color:#eee;cursor:pointer}
    <div class="sheet-head"><h2>Up Next</h2><button class="close" type="button" id="closeQueue" aria-label="Collapse queue">×</button></div>
    <p class="queue-meta" id="queueMeta">Songs waiting to play</p>
    <div class="queue-list" id="queueList"></div>
-   <div class="queue-footer">Tap a song to play it, or × to remove it from Up Next. Your music stays on your device.</div>
+   <div class="queue-footer" id="queueFooter">Tap a song to play it, or × to remove it from Up Next. Your music stays on your device.</div>
   </div>
  </section>
  <div class="transport">
@@ -401,7 +401,7 @@ input[type=range]{accent-color:#eee;cursor:pointer}
 "use strict";
 const el=function(id){return document.getElementById(id)};
 const call=function(method){try{if(!window.WRLDNative)return;var args=Array.prototype.slice.call(arguments,1);return window.WRLDNative[method].apply(window.WRLDNative,args)}catch(error){notice("Android connection unavailable");}};
-const app={songs:[],map:new Map(),liked:new Set(),playlists:[],history:[],cloud:{source:"device",url:"https://wrld-cloud.zaavangonzaless.workers.dev",configured:false,status:"Enter your access key to connect."},settings:{fadeIn:false,fadeOut:false,gapless:true,fadeDurationMs:2000},view:"all",playlistId:"",query:"",sort:"title",sortReversed:false,visible:[],displayed:0,player:{id:"",playing:false,position:0,duration:0,volume:0.1,repeat:"off"},menuSong:"",permission:false,version:"2.0.16",listeningMs:0,updates:{state:"idle",latest:"",message:"Not checked yet."}};
+const app={songs:[],map:new Map(),liked:new Set(),playlists:[],history:[],cloud:{source:"device",url:"https://wrld-cloud.zaavangonzaless.workers.dev",configured:false,status:"Enter your access key to connect."},settings:{fadeIn:false,fadeOut:false,gapless:true,fadeDurationMs:2000},view:"all",playlistId:"",query:"",sort:"title",sortReversed:false,visible:[],displayed:0,player:{id:"",playing:false,position:0,duration:0,volume:0.1,repeat:"off"},menuSong:"",permission:false,libraryLoading:true,version:"2.0.17",listeningMs:0,updates:{state:"idle",latest:"",message:"Not checked yet."}};
 const luck={enabled:false,multiplier:3};
 function clampLuck(value){
  var n=Number(value);
@@ -435,6 +435,36 @@ function fmtListening(ms){
  return hours+"h "+minutes+"m";
 }
 function cloudConnected(){return app.cloud.source==="cloud" && app.cloud.status.startsWith("Connected")}
+// Both sources use the same library, track, sort, queue and navigation UI.
+// Only source-dependent status/help copy differs; cloud playback never uses
+// local-file permission prompts or claims its music is stored on the phone.
+function libraryPresentation(state){
+ var cloud=state.cloud.source==="cloud",configured=state.cloud.configured,status=state.cloud.status||"";
+ var loading=state.libraryLoading===true,failed=cloud&&status.startsWith("Connection failed");
+ var needsKey=cloud&&!configured;
+ var count=state.songs.length;
+ var heading=needsKey?"Connect WRLD Cloud in Settings":failed?"WRLD Cloud unavailable":
+  state.permission&&!cloud?"Music access is required to list local songs.":
+  loading?(cloud?"Discovering music in WRLD Cloud…":"Discovering music on this device…"):
+  count+(cloud?" songs from WRLD Cloud":" local audio files found");
+ var emptyTitle="No songs here yet",emptyCopy=cloud?"Check your cloud library or change your search.":"Add music to your phone or change your search.";
+ if(state.view==="history"){emptyTitle="No recently played songs";emptyCopy="Play a song to start your listening history."}
+ else if(state.view==="liked"&&count){emptyTitle="No liked songs yet";emptyCopy="Tap the heart on a song to add it to your favorites."}
+ else if(state.view==="playlist"&&count){emptyTitle="No songs in this playlist";emptyCopy="Add songs using the song options."}
+ if(needsKey){emptyTitle="Connect WRLD Cloud";emptyCopy="Enter your access key in Settings to load your songs."}
+ else if(failed){emptyTitle="Cloud library unavailable";emptyCopy="Check your connection, then rescan your music library in Settings."}
+ else if(loading){emptyTitle="Loading your library";emptyCopy="Your songs will appear here shortly."}
+ else if(state.permission&&!cloud){emptyTitle="No songs here yet";emptyCopy="Allow music access in Settings, then tap Rescan."}
+ else if(state.query.trim()&&count){emptyTitle="No matching songs";emptyCopy="Try changing your search."}
+ return {heading:heading,emptyTitle:emptyTitle,emptyCopy:emptyCopy,
+  queueFooter:"Tap a song to play it, or × to remove it from Up Next. "+(cloud?"Music streams from WRLD Cloud.":"Your music stays on your device."),
+  rescan:cloud?"Refresh songs indexed in WRLD Cloud":"Refresh songs indexed on your phone"};
+}
+function refreshLibraryPresentation(){
+ var presentation=libraryPresentation(app);
+ el("folderStatus").textContent=presentation.heading;
+ el("queueFooter").textContent=presentation.queueFooter;
+}
 function fmt(ms){var seconds=Math.floor(Math.max(0,Number(ms)||0)/1000);return Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")}
 var toastTimer;
 function notice(message){var t=el("toast");t.textContent=message; t.classList.add("visible");clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.classList.remove("visible")},2700)}
@@ -886,7 +916,8 @@ function render(){
    var del=document.createElement("button");del.className="tiny-action";del.style.margin="11px 0";del.textContent="Delete playlist";del.dataset.delete="1";el("list").appendChild(del);
  }
  if(app.visible.length===0){
-  var empty=document.createElement("div");empty.className="empty";empty.innerHTML=app.view==="history"?"<b>No recently played songs</b>Play a song to start your listening history.":("<b>No songs here yet</b>"+(app.permission?"Allow music access in Settings, then tap Rescan.":"Add music to your phone or change your search."));el("list").appendChild(empty);return;
+  var presentation=libraryPresentation(app);
+  var empty=document.createElement("div");empty.className="empty";empty.innerHTML="<b>"+esc(presentation.emptyTitle)+"</b>"+esc(presentation.emptyCopy);el("list").appendChild(empty);return;
  }
  trackWindow=document.createElement("div");
  trackWindow.className="track-window";
@@ -1065,7 +1096,7 @@ function renderSettings(){
    '<div class="cloud-help">Your music streams from your private Cloudflare R2 bucket. No Tailscale, Windows server or local music files required. Do not share your access key.</div>'+
   '</div>'+
   '<div class="settings-heading">Library</div>'+
-  '<div class="settings-panel"><button class="settings-action" data-rescan-library="1"><span>Rescan music library<small>Refresh songs indexed on your phone</small></span><span aria-hidden="true">↻</span></button></div>'+
+  '<div class="settings-panel"><button class="settings-action" data-rescan-library="1"><span>Rescan music library<small>'+esc(libraryPresentation(app).rescan)+'</small></span><span aria-hidden="true">↻</span></button></div>'+
   '<div class="settings-heading">Updates</div>'+
   '<div class="settings-panel">'+
    '<button class="settings-action" id="checkAndroidUpdates" type="button" data-check-updates="1"><span>Check for Android updates<small>'+esc(app.updates.message)+'</small></span><span aria-hidden="true">↻</span></button>'+
@@ -1193,12 +1224,13 @@ function setText(id,value){
 }
 function renderNow(){
  var song=app.map.get(app.player.id),liked=!!app.player.id&&app.liked.has(app.player.id);
- var chrome=JSON.stringify([app.player.id,app.player.playing,app.player.duration,app.player.repeat,liked,song?.title,song?.artist]);
+ var idleArtist=app.cloud?.source==="cloud"?"Your music streams from WRLD Cloud":"Your music stays on your phone";
+ var chrome=JSON.stringify([app.player.id,app.player.playing,app.player.duration,app.player.repeat,liked,song?.title,song?song.artist:idleArtist]);
  if(chrome!==lastPlayerChrome){
   lastPlayerChrome=chrome;
   updateConstellationPlayback();
   setText("currentTitle",song?song.title:"Select a song");
-  setText("currentArtist",song?song.artist:"Your music stays on your phone");
+  setText("currentArtist",song?song.artist:idleArtist);
   var play=app.player.playing?"Pause":"Play";
   if(el("playButton").getAttribute("aria-label")!==play){
    el("playIcon").innerHTML=app.player.playing?'<rect x="6.5" y="5.5" width="3.5" height="13" rx="1" fill="white" stroke="none"/><rect x="14" y="5.5" width="3.5" height="13" rx="1" fill="white" stroke="none"/>':'<path d="M8.5 5 19 12 8.5 19Z"/>';
@@ -1725,16 +1757,42 @@ window.WRLD={
  },
  receiveCloudConfig:function(data){
   if(!data)return;
-  app.cloud.source=data.source==="cloud"?"cloud":"device";
+  var source=data.source==="cloud"?"cloud":"device";
+  var changed=source!==app.cloud.source;
+  app.cloud.source=source;
   app.cloud.url=String(data.url||"");
   app.cloud.configured=!!data.configured;
+  if(changed){
+   if(songDrag)endSongDrag(0,0,true);
+   closeSortPopover(false);
+   app.permission=false;
+   app.libraryLoading=true;
+   app.cloud.status=source==="cloud"&&app.cloud.configured?"Connecting to WRLD Cloud…":
+    (app.cloud.configured?"Access key saved · select WRLD Cloud to connect.":"Enter your access key to connect.");
+  }
+  refreshLibraryPresentation();
   if(app.view==="settings")renderSettings();
+  renderNow();
  },
  receiveCloudStatus:function(message){
   app.cloud.status=String(message||"");
+  if(app.cloud.source==="cloud"){
+   if(app.cloud.status.startsWith("Connecting")&&!app.songs.length)app.libraryLoading=true;
+   else if(app.cloud.status.startsWith("Connection failed")||app.cloud.status.startsWith("Enter"))app.libraryLoading=false;
+  }
+  refreshLibraryPresentation();
   var label=el("cloudStatus");if(label){label.textContent=app.cloud.status;label.classList.toggle("is-connected",cloudConnected());}
+  if(app.cloud.source==="cloud"&&!app.songs.length&&app.view!=="settings"&&["all","liked","history","playlist"].includes(app.view))render();
  },
- receiveLibrary:function(data){sortedLibrary=null;sortedSongs=[];searchText=new WeakMap();app.songs=Array.isArray(data.songs)?data.songs:[];app.map=new Map(app.songs.map(function(s){s.id=String(s.id);return [s.id,s]}));app.permission=false;el("folderStatus").textContent=app.songs.length+(app.cloud.source==="cloud"?" songs from WRLD Cloud":" local audio files found");el("shuffleAllBtn").disabled=app.songs.length===0;render();renderNow()},
+ receiveLibrary:function(data,source,loading){
+  if(source&&source!==app.cloud.source)return; // stale source must not replace the active library
+  sortedLibrary=null;sortedSongs=[];searchText=new WeakMap();
+  app.songs=Array.isArray(data.songs)?data.songs:[];
+  app.map=new Map(app.songs.map(function(s){s.id=String(s.id);return [s.id,s]}));
+  app.permission=false;app.libraryLoading=loading===true;
+  refreshLibraryPresentation();
+  el("shuffleAllBtn").disabled=app.songs.length===0;render();renderNow()
+ },
  receiveCollections:function(data){
   var nextLikes=new Set((data.liked||[]).map(String));
   var nextPlaylists=Array.isArray(data.playlists)?data.playlists.map(function(p){return {id:String(p.id),name:String(p.name),ids:(p.ids||[]).map(String)}}):[];
@@ -1780,7 +1838,7 @@ window.WRLD={
   if(app.player.id && app.view==="history")call("requestHistory");
  }},
  setUiActive:function(value){foreground=!!value;if(!foreground)closeSortPopover(false);updateVisualActivity()},
- permissionDenied:function(){resetTrackWindow();app.permission=true;el("folderStatus").textContent="Music access is required to list local songs.";el("list").innerHTML='<div class="empty"><b>Allow music access</b>Enable Music permission in Android Settings, then return and use Rescan.<div style="margin-top:16px"><button class="outline" id="rescan">Rescan</button></div></div>';var b=el("rescan");if(b)b.addEventListener("click",function(){call("requestLibrary")})},
+ permissionDenied:function(){if(app.cloud.source!=="device")return;resetTrackWindow();app.permission=true;app.libraryLoading=false;refreshLibraryPresentation();el("list").innerHTML='<div class="empty"><b>Allow music access</b>Enable Music permission in Android Settings, then return and use Rescan.<div style="margin-top:16px"><button class="outline" id="rescan">Rescan</button></div></div>';var b=el("rescan");if(b)b.addEventListener("click",function(){call("requestLibrary")})},
  showMessage:notice
 };
 renderNow();
