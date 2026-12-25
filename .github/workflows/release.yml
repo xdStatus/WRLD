@@ -113,6 +113,13 @@ jobs:
           python -m unittest discover -s tests -p test_cloud_playback.py -v
           node tests/test_windows_playback_sync.cjs
 
+      - name: Verify compact Windows browser layout and direct playback
+        if: steps.release.outputs.publish == 'true'
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium
+          node tests/desktop_webview_smoke.cjs
+
       - name: Build Windows EXE
         if: steps.release.outputs.publish == 'true'
         shell: pwsh
@@ -154,5 +161,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ steps.release.outputs.tag }}"
-          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Reliable Google-account-only playback checkpoints and active-only live follow. Ten-second sync while playing, no recurring idle requests, paused remote restore, and retryable claims. Local playback remains independent."
+          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Removed the Audio Reactive visualizer, spectrum, waveform, background audio analysis, and the expandable side panel. The compact player, queue, starfield, and Google-account cloud playback sync remain available."
           if ($LASTEXITCODE -ne 0) { throw "Windows release publication failed" }

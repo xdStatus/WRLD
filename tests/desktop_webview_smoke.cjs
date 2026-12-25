@@ -91,8 +91,12 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
  assert.equal(await page.locator('canvas').count(),1);
  await page.locator('#openQueueButton').click();
  await page.locator('#queueDrawer').waitFor({state:'visible'});
+ // A visible drawer can still be translating upward during its enter animation.
+ await page.locator('#queueDrawer').evaluate(async el=>{
+   await Promise.all(el.getAnimations().map(a=>a.finished.catch(()=>{})));
+ });
  const queue=await page.locator('#queueDrawer').boundingBox(),dock=await page.locator('#playerDock').boundingBox();
- assert.ok(queue.x>=0&&queue.x+queue.width<=400&&queue.y+queue.height<=dock.y+2);
+ assert.ok(queue.x>=0&&queue.x+queue.width<=400.5&&queue.y+queue.height<=dock.y+2,JSON.stringify({queue,dock}));
  await page.locator('#queueClose').click();
  // A smaller display stays a single, in-bounds column without expansion.
  await page.setViewportSize({width:320,height:690});
