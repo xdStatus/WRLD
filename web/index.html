@@ -2120,9 +2120,10 @@ async function pulseCloudContinuity(force=false,restore=false){
   const snapshot=c.engaged?cloudPlaybackSnapshot():null;
   if(snapshot&&session&&(claim||session.revision===0||session.device===c.device)){
    const response=await cloudRequest(c,{action:"session",device:c.device,revision:session.revision,claim:claim||session.revision===0,data:snapshot});
+   if(c!==cloudContinuity)return;
    session=response.session||session;
   }
-  if(luck){const response=await cloudRequest(c,{action:"luck",device:c.device,data:luck,initialize:luck.initialize===true});result.luck=response.luck;
+  if(luck){const response=await cloudRequest(c,{action:"luck",device:c.device,data:luck,initialize:luck.initialize===true});if(c!==cloudContinuity)return;result.luck=response.luck;
    if(JSON.stringify(c.pendingLuck)===JSON.stringify(luck))c.pendingLuck=null}
   if(!c.pendingLuck&&result.luck?.data){c.luck=result.luck.data;state.settings.luckEnabled=c.luck.enabled;state.settings.luckMultiplier=c.luck.multiplier;renderSettings()}
   if(restore&&!claim&&c.epoch===epoch&&!playIntent&&audio.paused&&session?.data&&session.revision>c.seen&&
