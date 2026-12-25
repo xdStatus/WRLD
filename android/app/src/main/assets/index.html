@@ -251,7 +251,29 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:1px solid 
 .stats-trigger{display:inline-flex;align-items:center;gap:6px;padding:9px 11px;border:1px solid rgba(255,255,255,.17);border-radius:10px;color:#ddd;font-size:11px;white-space:nowrap}
 .stats-trigger[hidden]{display:none}
 .stats-trigger svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round}
-.stats-month{width:100%;margin:8px 0 15px;background:#151515;color:#eee;border:1px solid #444;border-radius:10px;padding:11px;font:inherit}
+/* Native month selection belongs to WRLD, not the platform dropdown. */
+.stats-period{margin:8px 0 15px;border:1px solid rgba(255,255,255,.17);border-radius:12px;background:#151515;overflow:hidden}
+.stats-period-bar{display:grid;grid-template-columns:46px minmax(0,1fr) 46px;align-items:stretch}
+.stats-period-arrow,.stats-period-toggle,.stats-year-arrow,.stats-month-tile{color:#ddd;min-height:44px;transition:background .14s ease,color .14s ease,border-color .14s ease}
+.stats-period-arrow,.stats-year-arrow{display:grid;place-items:center}
+.stats-period-arrow svg,.stats-year-arrow svg,.stats-period-toggle svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.stats-period-arrow:disabled,.stats-year-arrow:disabled,.stats-month-tile:disabled{opacity:.25;cursor:default}
+.stats-period-arrow:not(:disabled):active,.stats-year-arrow:not(:disabled):active,.stats-period-toggle:active,.stats-month-tile:not(:disabled):active{background:rgba(255,255,255,.12)}
+.stats-period-toggle{display:flex;align-items:center;justify-content:center;gap:7px;padding:8px 4px;text-align:center;border-left:1px solid rgba(255,255,255,.08);border-right:1px solid rgba(255,255,255,.08);font-weight:650;font-size:14px;color:#f3f3f3;min-width:0}
+.stats-period-toggle span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stats-period-toggle .stats-period-chevron{width:13px;height:13px;color:#aaa;transition:transform .14s ease}
+.stats-period-toggle[aria-expanded="true"] .stats-period-chevron{transform:rotate(180deg)}
+.stats-period-picker{border-top:1px solid rgba(255,255,255,.12);padding:8px 10px 11px}
+.stats-period-picker[hidden]{display:none}
+.stats-year-bar{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;margin-bottom:5px}
+.stats-year-label{font-size:13px;font-weight:650;text-align:center;color:#eee;letter-spacing:.03em;font-variant-numeric:tabular-nums}
+.stats-month-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.stats-month-tile{min-width:0;border:1px solid transparent;border-radius:7px;padding:5px 2px;font-size:12px;font-weight:500;white-space:nowrap}
+.stats-month-tile:not(:disabled){background:rgba(255,255,255,.035)}
+.stats-month-tile[aria-pressed="true"]{background:rgba(255,255,255,.13);border-color:rgba(255,255,255,.68);color:#fff;box-shadow:0 0 10px rgba(255,255,255,.06);font-weight:650}
+.stats-period[aria-busy="true"] .stats-period-bar{opacity:.65}
+.stats-period button:focus-visible{outline:1px solid #eee;outline-offset:-3px}
+@media(prefers-reduced-motion:reduce){.stats-period button,.stats-period-chevron{transition:none!important}}
 .stats-summary{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:16px}
 .stats-total{padding:13px;border:1px solid #363636;border-radius:12px;background:#151515}
 .stats-total strong{display:block;font-size:22px;margin-top:6px;color:#fff}
@@ -1508,7 +1530,9 @@ function renderNow(){
 }
 function showSheet(title,html){closeSortPopover(false);el("sheetTitle").textContent=title;el("sheetBody").innerHTML=html;el("overlay").classList.add("open")}
 function hideSheet(){el("overlay").classList.remove("open")}
+var statsPeriod={month:"",months:[],year:0,expanded:false,pending:"",focusAction:""};
 function openListeningStats(){
+ statsPeriod={month:"",months:[],year:0,expanded:false,pending:"",focusAction:""};
  showSheet("Listening statistics",'<div id="listeningStats"><p class="stats-note">Loading…</p></div>');
  call("requestListeningStats","");
 }
@@ -1516,25 +1540,110 @@ function statMonthLabel(value){
  var parts=String(value).split("-");
  return new Date(Number(parts[0]),Number(parts[1])-1,1).toLocaleDateString(undefined,{month:"long",year:"numeric"});
 }
+function validStatsMonth(value){return typeof value==="string"&&/^\d{4}-(0[1-9]|1[0-2])$/.test(value)}
+function availableStatsMonths(data){
+ return Array.from(new Set([data.month].concat(Array.isArray(data.months)?data.months:[]).filter(validStatsMonth))).sort().reverse();
+}
+function statsMonthYear(month){return Number(String(month).slice(0,4))}
+function statsMonthId(year,month){return String(year)+"-"+String(month).padStart(2,"0")}
+function statsPeriodOptions(){
+ var months=statsPeriod.months,index=months.indexOf(statsPeriod.month);
+ var years=Array.from(new Set(months.map(statsMonthYear))).sort(function(a,b){return a-b});
+ var yearIndex=years.indexOf(statsPeriod.year);
+ return {previous:index>=0?months[index+1]||"": "",next:index>0?months[index-1]:"",previousYear:yearIndex>0?years[yearIndex-1]:0,nextYear:yearIndex>=0?years[yearIndex+1]||0:0};
+}
+function statsArrow(direction){
+ return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+(direction==="left"?'m15 5-7 7 7 7':'m9 5 7 7-7 7')+'"/></svg>';
+}
+function statsPeriodButton(action,label,enabled,direction,extra){
+ return '<button class="'+(extra||"stats-period-arrow")+'" type="button" data-stats-period-action="'+action+'" aria-label="'+label+'"'+(enabled&&!statsPeriod.pending?'':' disabled')+'>'+statsArrow(direction)+'</button>';
+}
+function statsPeriodMarkup(){
+ var options=statsPeriodOptions();
+ var expanded=statsPeriod.expanded;
+ var tiles="";
+ for(var m=1;m<=12;m++){
+  var id=statsMonthId(statsPeriod.year,m),available=statsPeriod.months.includes(id),selected=id===statsPeriod.month;
+  var short=new Date(statsPeriod.year,m-1,1).toLocaleDateString(undefined,{month:"short"});
+  tiles+='<button type="button" class="stats-month-tile" data-stats-month="'+id+'" aria-label="'+esc(statMonthLabel(id))+'" aria-pressed="'+selected+'"'+(available&&!statsPeriod.pending?'':' disabled')+'>'+esc(short)+'</button>';
+ }
+ return '<div class="stats-period" aria-busy="'+Boolean(statsPeriod.pending)+'">'+
+  '<div class="stats-period-bar">'+statsPeriodButton("previous","Previous month",options.previous,"left")+
+  '<button type="button" class="stats-period-toggle" data-stats-period-action="toggle" aria-label="Choose month and year, selected '+esc(statMonthLabel(statsPeriod.month))+'" aria-expanded="'+expanded+'" aria-controls="statsPeriodPicker"'+(statsPeriod.pending?' disabled':'')+'>'+
+  '<span>'+esc(statMonthLabel(statsPeriod.month))+'</span><svg class="stats-period-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>'+
+  statsPeriodButton("next","Next month",options.next,"right")+'</div>'+
+  '<div class="stats-period-picker" id="statsPeriodPicker"'+(expanded?'':' hidden')+'><div class="stats-year-bar">'+
+  statsPeriodButton("previous-year","Previous year",options.previousYear,"left","stats-year-arrow")+
+  '<span class="stats-year-label" aria-live="polite">'+statsPeriod.year+'</span>'+
+  statsPeriodButton("next-year","Next year",options.nextYear,"right","stats-year-arrow")+
+  '</div><div class="stats-month-grid" role="group" aria-label="Choose month">'+tiles+'</div></div></div>';
+}
+function renderStatsPeriodPicker(focusAction){
+ var root=el("statsPeriodControl");if(!root)return;
+ root.innerHTML=statsPeriodMarkup();
+ if(focusAction){
+  var target=root.querySelector('[data-stats-period-action="'+focusAction+'"]');
+  if(target&&target.disabled){
+   var fallback=focusAction==="previous-year"?"next-year":focusAction==="next-year"?"previous-year":"toggle";
+   target=root.querySelector('[data-stats-period-action="'+fallback+'"]');
+  }
+  if(target)target.focus({preventScroll:true});
+ }
+}
+function requestStatsMonth(month,focusAction){
+ if(statsPeriod.pending||!statsPeriod.months.includes(month))return;
+ if(month===statsPeriod.month){statsPeriod.expanded=false;renderStatsPeriodPicker("toggle");return}
+ statsPeriod.pending=month;
+ statsPeriod.expanded=false;
+ statsPeriod.focusAction=focusAction||"toggle";
+ renderStatsPeriodPicker();
+ call("requestListeningStats",month);
+}
+function handleStatsPeriodAction(action){
+ if(statsPeriod.pending||!statsPeriod.month)return;
+ var options=statsPeriodOptions();
+ if(action==="toggle"){
+  statsPeriod.expanded=!statsPeriod.expanded;
+  if(statsPeriod.expanded)statsPeriod.year=statsMonthYear(statsPeriod.month);
+  renderStatsPeriodPicker("toggle");
+ }else if(action==="previous-year"||action==="next-year"){
+  var year=action==="previous-year"?options.previousYear:options.nextYear;
+  if(year&&statsPeriod.expanded){statsPeriod.year=year;renderStatsPeriodPicker(action)}
+ }else if(action==="previous"||action==="next"){
+  requestStatsMonth(action==="previous"?options.previous:options.next,action);
+ }
+}
 function fmtStatDuration(ms){return Number(ms)<60000?Math.floor(Math.max(0,Number(ms)||0)/1000)+"s":fmtListening(ms)}
 function renderListeningStats(data){
  var root=el("listeningStats");if(!root||!el("overlay").classList.contains("open"))return;
- if(!data||!data.month){root.innerHTML='<p class="stats-note">Connect your music source to view listening statistics.</p>';return}
- var months=(data.months||[]).map(function(month){
-  return '<option value="'+esc(month)+'"'+(month===data.month?' selected':'')+'>'+esc(statMonthLabel(month))+'</option>';
- }).join("");
+ if(!data||!validStatsMonth(data.month)){statsPeriod.pending="";root.innerHTML='<p class="stats-note">Connect your music source to view listening statistics.</p>';return}
+ // The native store can clamp a month that aged out at a month boundary.
+ // Only one request is allowed at a time, so accept the returned period.
+ var focusAction=statsPeriod.focusAction;
+ statsPeriod.month=data.month;statsPeriod.months=availableStatsMonths(data);
+ statsPeriod.year=statsMonthYear(data.month);statsPeriod.expanded=false;
+ statsPeriod.pending="";statsPeriod.focusAction="";
  var top=(data.top||[]).map(function(row){
   return '<div class="stats-track"><span><strong>'+esc(row.title)+'</strong><small>'+esc(row.artist)+'</small></span><span>'+esc(fmtStatDuration(row.ms))+'</span></div>';
  }).join("");
- root.innerHTML='<select class="stats-month" id="statsMonth" aria-label="Month">'+months+'</select>'+
+ root.innerHTML='<div id="statsPeriodControl"></div>'+
  '<div class="stats-summary"><div class="stats-total"><small>Listening time</small><strong>'+esc(fmtStatDuration(data.listeningMs))+'</strong></div>'+
  '<div class="stats-total"><small>Different songs</small><strong>'+Math.max(0,Number(data.trackCount)||0)+'</strong></div></div>'+
  '<strong>Most listened</strong>'+(top||'<p class="stats-note">No listening activity this month.</p>')+
  '<p class="stats-note">Listening on this device · tracked from this update.</p>';
+ renderStatsPeriodPicker(focusAction);
 }
 el("statsTrigger").addEventListener("click",openListeningStats);
-el("sheetBody").addEventListener("change",function(e){
- if(e.target.id==="statsMonth")call("requestListeningStats",e.target.value);
+el("sheetBody").addEventListener("click",function(e){
+ var control=e.target.closest("[data-stats-period-action],[data-stats-month]");
+ if(!control||control.disabled||!el("statsPeriodControl")?.contains(control))return;
+ if(control.dataset.statsMonth){requestStatsMonth(control.dataset.statsMonth,"toggle");return}
+ handleStatsPeriodAction(control.dataset.statsPeriodAction);
+});
+el("sheetBody").addEventListener("keydown",function(e){
+ if(e.key==="Escape"&&statsPeriod.expanded&&el("statsPeriodControl")){
+  e.preventDefault();e.stopPropagation();statsPeriod.expanded=false;renderStatsPeriodPicker("toggle");
+ }
 });
 function openTrackMenu(id){
  app.menuSong=id;var song=app.map.get(id);if(!song)return;
