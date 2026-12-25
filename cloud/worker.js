@@ -380,7 +380,7 @@ function validatePlaybackSession(v){
   if(!playbackIds(r.remaining)||!playbackIds(r.postponed)||!playbackIds(r.recent)||r.recent.length>50||v.items.length+r.remaining.length+r.postponed.length>20000)return null;
   rolling={remaining:[...new Set(r.remaining)],postponed:r.postponed,recent:[...new Set(r.recent)]};
  }
- return {items:v.items,index:v.index,positionMs:v.positionMs,repeat:v.repeat,rolling};
+ return {items:v.items,index:v.index,positionMs:v.positionMs,repeat:v.repeat,rolling,playing:v.playing===true};
 }
 function validatePlaybackLuck(v){
  return v&&typeof v.enabled==="boolean"&&Number.isFinite(v.multiplier)&&v.multiplier>=1&&v.multiplier<=10&&Number.isInteger(v.multiplier*2)?{enabled:v.enabled,multiplier:v.multiplier}:null;
@@ -404,7 +404,7 @@ async function playbackSync(request,env,identity,url){
   const readLuck=async()=>{const r=await db.prepare("SELECT revision,payload FROM wrld_playback_luck WHERE profile_id=?").bind(profile).first();return r?{revision:r.revision,data:JSON.parse(r.payload)}:{revision:0,data:null}};
   if(request.method==="GET"){
    const month=url.searchParams.get("month");
-   const result={session:await readSession(),luck:await readLuck()};
+   const result={session:await readSession(),luck:await readLuck(),serverTime:Date.now()};
    if(month!==null){
     if(!PLAYBACK_MONTH.test(month))return error("Invalid month",400);
     const rows=await db.prepare("SELECT payload FROM wrld_playback_stats WHERE profile_id=? AND month=?").bind(profile,month).all();
@@ -423,6 +423,8 @@ async function playbackSync(request,env,identity,url){
    if(!data||!Number.isSafeInteger(input.revision)||input.revision<0||typeof input.claim!=="boolean")return error("Invalid playback session",400);
    const current=await readSession();
    if(current.revision!==input.revision||(!input.claim&&current.device!==input.device))return json({session:current,conflict:true},409);
+   // Server-stamped activity lease: idle followers stop polling once stale.
+   data.updatedAt=Date.now();
    const payload=JSON.stringify(data);
    const write=current.revision===0
     ?await db.prepare("INSERT OR IGNORE INTO wrld_playback_session(profile_id,revision,device_id,payload) VALUES (?,1,?,?)").bind(profile,input.device,payload).run()

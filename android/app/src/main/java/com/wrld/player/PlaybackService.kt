@@ -60,6 +60,7 @@ class PlaybackService : MediaLibraryService() {
         }
         internal fun cloudLikes(likes: Set<String>) { instance?.cloudLikes = likes }
         internal fun refreshCloudPlayback() { instance?.let { it.refreshPlaybackProfile(); it.updateCloudLink(); it.cloudPulse(force = true, restore = true) } }
+        internal fun setCloudForeground(visible: Boolean) { instance?.setCloudVisibility(visible) }
         internal fun claimCloudPlayback() { instance?.markCloudAction() }
         internal fun setCloudLuck(data: JSONObject) { instance?.setLuck(data) }
         internal fun requestCloudStats(month: String, callback: (JSONObject?) -> Unit) {
@@ -169,6 +170,30 @@ class PlaybackService : MediaLibraryService() {
     private var cloudLastStats = 0L
     private var cloudDeferred = false
     private var cloudRestoreDeferred = false
+    private var cloudForeground = false
+    private var cloudRemoteQueue = ""
+    private var cloudFollowUntil = 0L
+    private val cloudPoll = object : Runnable {
+        override fun run() {
+            if (!cloudForeground) return
+            // When both players are idle, no periodic network requests.
+            if (activePlayer?.isPlaying == true || SystemClock.elapsedRealtime() < cloudFollowUntil) {
+                cloudPulse(restore = true)
+                mainHandler.postDelayed(this, 5000L)
+            }
+        }
+    }
+    private fun setCloudVisibility(visible: Boolean) {
+        cloudForeground = visible
+        mainHandler.removeCallbacks(cloudPoll)
+        if (visible) {
+            refreshPlaybackProfile()
+            updateCloudLink()
+            cloudPulse(force = true, restore = true)
+            if (activePlayer?.isPlaying == true || SystemClock.elapsedRealtime() < cloudFollowUntil)
+                mainHandler.postDelayed(cloudPoll, 5000L)
+        }
+    }
     private val cloudRetry = Runnable { cloudPulse(force = true) }
 
     private fun updateCloudLink() {
@@ -184,7 +209,7 @@ class PlaybackService : MediaLibraryService() {
         cloudLifetime = null; cloudLuck = null; pendingLuck = null
         cloudClaim = false; cloudEngaged = false; cloudActionEpoch++
         cloudSeenRevision = 0L; cloudLastPulse = 0L; cloudLastStats = 0L
-        cloudDeferred = false; cloudRestoreDeferred = false
+        cloudDeferred = false; cloudRestoreDeferred = false; cloudRemoteQueue = ""; cloudFollowUntil = 0L
         if (cloudLink != null) {
             val stored = getSharedPreferences("wrld-cloud-luck-" + profile?.key, MODE_PRIVATE)
             pendingLuck = runCatching { JSONObject(stored.getString("pending", "{}")) }
@@ -195,7 +220,7 @@ class PlaybackService : MediaLibraryService() {
     private fun markCloudAction() {
         if (cloudLink == null || restoring) return
         cloudActionEpoch++
-        cloudClaim = true; cloudEngaged = true
+        cloudClaim = true; cloudEngaged = true; cloudRemoteQueue = ""
         mainHandler.removeCallbacks(cloudRetry)
         mainHandler.postDelayed(cloudRetry, 500L)
     }
@@ -216,9 +241,9 @@ class PlaybackService : MediaLibraryService() {
         val link = cloudLink ?: return
         if (profile?.cloud != true || restoring) return
         val now = SystemClock.elapsedRealtime()
-        if (!force && !cloudClaim && pendingLuck == null && now - cloudLastPulse < 12_000L) return
+        if (!force && !cloudClaim && pendingLuck == null && now - cloudLastPulse < 5000L) return
         if (link.busy) {
-            if (force || cloudClaim || pendingLuck != null) cloudDeferred = true
+            if (force) cloudDeferred = true
             cloudRestoreDeferred = cloudRestoreDeferred || restore
             return
         }
@@ -232,9 +257,9 @@ class PlaybackService : MediaLibraryService() {
         if (!link.exchange(snapshot, claim, luck, stats) { result ->
             if (cloudLink !== link) return@exchange
             if (result != null) {
-                cloudLastStats = if (statsDue) now else cloudLastStats
+                if (statsDue && (stats.isEmpty() || result.optBoolean("statsAccepted"))) cloudLastStats = now
                 val remoteLuck = result.optJSONObject("luck")?.optJSONObject("data")
-                if (luck != null && pendingLuck?.toString() == luck.toString() && remoteLuck != null) {
+                if (luck != null && pendingLuck?.toString() == luck.toString() && remoteLuck != null && result.optBoolean("luckAccepted")) {
                     pendingLuck = null
                     getSharedPreferences("wrld-cloud-luck-" + profile?.key, MODE_PRIVATE).edit().remove("pending").apply()
                 }
@@ -246,25 +271,55 @@ class PlaybackService : MediaLibraryService() {
                 val session = result.optJSONObject("session")
                 val revision = session?.optLong("revision") ?: 0L
                 val remote = session?.optJSONObject("data")
+                val serverTime = result.optLong("serverTime", System.currentTimeMillis())
+                cloudFollowUntil = if (session?.optString("device") != link.device && remote?.optBoolean("playing") == true)
+                    SystemClock.elapsedRealtime() + (20_000L - (serverTime - remote.optLong("updatedAt")).coerceAtLeast(0L)).coerceAtLeast(0L)
+                else 0L
                 // Never interrupt active playback or apply a stale response
                 // after an explicit tap. Remote checkpoints restore paused.
                 if (restore && !claim && epoch == cloudActionEpoch && !player.playWhenReady &&
                     revision > cloudSeenRevision && remote != null && cloudCatalog.isNotEmpty() &&
                     (session?.optString("device") != link.device || player.mediaItemCount == 0)) {
+                    val queueSignature = JSONObject(remote.toString()).apply { remove("positionMs"); remove("playing"); remove("updatedAt") }.toString()
+                    var restored = false
                     restoring = true
-                    try { rollingShuffle?.let { CloudPlaybackLink.restore(remote, player, it, cloudCatalog, cloudLikes, luckChance()) } }
-                    finally { restoring = false }
-                    queueDirty = true
-                    cloudEngaged = false
-                    saveResume()
+                    try {
+                        val index = remote.optInt("index", -1)
+                        val id = remote.optJSONArray("items")?.optString(index)
+                        if (cloudRemoteQueue == queueSignature && index in 0 until player.mediaItemCount &&
+                            player.currentMediaItemIndex == index && player.currentMediaItem?.mediaId == id) {
+                            // For position-only updates, do not reconstruct the
+                            // queue or rolling pool every five seconds.
+                            player.seekTo(index, remote.optLong("positionMs").coerceIn(0L, 86400000L))
+                            restored = true
+                        } else {
+                            restored = rollingShuffle?.let { CloudPlaybackLink.restore(remote, player, it, cloudCatalog, cloudLikes, luckChance()) } == true
+                        }
+                    } finally { restoring = false }
+                    if (restored) {
+                        cloudRemoteQueue = queueSignature
+                        cloudSeenRevision = revision
+                        queueDirty = true
+                        cloudEngaged = false
+                        saveResume()
+                    }
                 }
-                if (session?.optString("device") == link.device ||
-                    (restore && !claim && epoch == cloudActionEpoch && !player.playWhenReady && cloudCatalog.isNotEmpty()))
+                if (session?.optString("device") == link.device)
                     cloudSeenRevision = maxOf(cloudSeenRevision, revision)
                 cloudObserver?.invoke(JSONObject().put("luck", cloudLuck ?: JSONObject.NULL)
                     .put("lifetimeMs", cloudLifetime ?: JSONObject.NULL))
             }
-            val deferred = cloudDeferred || cloudClaim || (pendingLuck != null && result != null)
+            // Keep a user's explicit playback claim until the server acknowledges
+            // it, but retry on the paced poll/playing loop instead of spinning.
+            if (claim && result?.optBoolean("sessionAccepted") != true &&
+                epoch == cloudActionEpoch && cloudEngaged && snapshot != null) cloudClaim = true
+            // An initial check discovers remote playback; its short lease keeps
+            // a visible follower updated only while the other device is playing.
+            if (cloudForeground && (activePlayer?.isPlaying == true || SystemClock.elapsedRealtime() < cloudFollowUntil)) {
+                mainHandler.removeCallbacks(cloudPoll)
+                mainHandler.postDelayed(cloudPoll, 5000L)
+            }
+            val deferred = cloudDeferred
             val restoreAgain = cloudRestoreDeferred
             cloudDeferred = false; cloudRestoreDeferred = false
             if (deferred || restoreAgain) mainHandler.postDelayed({ cloudPulse(force = true, restore = restoreAgain) }, 250L)
@@ -575,6 +630,8 @@ class PlaybackService : MediaLibraryService() {
         saveResume()
         mainHandler.removeCallbacks(resumeTick)
         mainHandler.removeCallbacks(cloudRetry)
+        mainHandler.removeCallbacks(cloudPoll)
+        cloudForeground = false
         cloudLink?.close(); cloudLink = null
         mainHandler.removeCallbacks(fadeTick)
         mainHandler.removeCallbacks(listeningTick)

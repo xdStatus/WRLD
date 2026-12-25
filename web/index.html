@@ -1903,6 +1903,7 @@ function updateDesktopListening(){
   if(step>0&&step<4){if(state.cloudSource==="cloud")cloudListen(id,step);else desktopListeningSeconds+=step}
  }
  desktopListeningTrack=id;desktopListeningPosition=position;
+ if(cloudContinuity?.engaged&&!audio.paused&&Date.now()-cloudContinuity.last>=CLOUD_HEARTBEAT_MS)pulseCloudContinuity();
  paintCloudListening();
  try{localStorage.setItem('wrld-listening-seconds-v1',String(desktopListeningSeconds))}catch{}
 }
@@ -2031,6 +2032,7 @@ let playbackEpoch=0,playIntent=false,retryCount=0,retryTimer=0,retryPosition=0,s
 // Google profile scope, and only the active device may checkpoint a session.
 var cloudContinuity=null,pendingCloudResume=null;
 let localLuckSettings={enabled:state.settings.luckEnabled,multiplier:state.settings.luckMultiplier};
+const CLOUD_HEARTBEAT_MS=5000;
 const cloudTrackId=id=>typeof id==="string"&&/^r2_[a-f0-9]{24}$/.test(id);
 function cloudMonth(offset=0){const d=new Date();d.setDate(1);d.setMonth(d.getMonth()+offset);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")}
 function readCloudLocal(key,fallback){try{return JSON.parse(localStorage.getItem(key)||"null")??fallback}catch{return fallback}}
@@ -2049,7 +2051,7 @@ function activateCloudContinuity(){
  const initial=saved.luck||(!readCloudLocal("wrld-cloud-luck-migrated",false)?localLuckSettings:{enabled:false,multiplier:3});
  writeCloudLocal("wrld-cloud-luck-migrated",true);
  cloudContinuity={key,device,scope:account.playbackScope,stats:saved.stats||{},luck:initial,pendingLuck:saved.pendingLuck||(!saved.luck?{...initial,initialize:true}:null),
-  sent:new Map(),busy:false,claim:false,engaged:false,epoch:0,seen:0,last:0,lastStats:0,lifetime:0,again:false,restoreAgain:false,timer:0};
+  sent:new Map(),busy:false,claim:false,engaged:false,epoch:0,seen:0,last:0,lastStats:0,lifetime:0,again:false,restoreAgain:false,timer:0,remoteQueue:"",syncError:false,followUntil:0};
  state.settings.luckEnabled=cloudContinuity.luck.enabled===true;state.settings.luckMultiplier=Math.max(1,Math.min(10,Number(cloudContinuity.luck.multiplier)||3));
 }
 function persistCloudContinuity(c=cloudContinuity){
@@ -2060,7 +2062,7 @@ function persistCloudContinuity(c=cloudContinuity){
 }
 function markCloudAction(){
  const c=cloudContinuity;if(!c)return;
- c.engaged=true;c.claim=true;c.epoch++;clearTimeout(c.timer);c.timer=setTimeout(()=>pulseCloudContinuity(true),450);
+ c.engaged=true;c.claim=true;c.epoch++;c.remoteQueue="";clearTimeout(c.timer);c.timer=setTimeout(()=>pulseCloudContinuity(true),450);
 }
 function cloudLuckChanged(){
  const c=cloudContinuity;if(!c)return;
@@ -2072,13 +2074,19 @@ function cloudPlaybackSnapshot(){
  if(!cloudContinuity||!state.currentId||state.playIndex<0||state.playIndex>=state.playOrder.length||
     !state.playOrder.every(cloudTrackId)||state.playOrder.length>20000)return null;
  return {items:state.playOrder.slice(),index:state.playIndex,positionMs:Math.round(Math.max(0,Math.min(86400000,(pendingCloudResume??audio.currentTime??0)*1000))),
-  repeat:state.repeatMode,rolling:state.rolling?{remaining:state.rolling.remaining.slice(),postponed:state.rolling.postponed.slice(),recent:[...state.rolling.recent].slice(0,50)}:null};
+  repeat:state.repeatMode,playing:!!playIntent&&!audio.paused&&!audio.ended,rolling:state.rolling?{remaining:state.rolling.remaining.slice(),postponed:state.rolling.postponed.slice(),recent:[...state.rolling.recent].slice(0,50)}:null};
 }
 function applyCloudResume(data){
+ const c=cloudContinuity;
  if(!data||!Array.isArray(data.items)||!Number.isInteger(data.index)||!cloudTrackId(data.items[data.index])||!trackById(data.items[data.index]))return false;
  const order=[],current=data.items[data.index];let index=-1;
  data.items.forEach((id,i)=>{if(cloudTrackId(id)&&trackById(id)){if(i===data.index)index=order.length;order.push(id)}});
  if(index<0)return false;
+ const signature=JSON.stringify([order,index,data.repeat,data.rolling||null]);
+ if(c&&c.remoteQueue===signature&&state.currentId===current&&pendingCloudResume!=null){
+  pendingCloudResume=Math.max(0,Math.min(86400,Number(data.positionMs)/1000||0));
+  updateProgress();return true;
+ }
  resetPlayback();state.currentId=current;state.playOrder=order;state.playIndex=index;
  state.repeatMode=["off","one","all"].includes(data.repeat)?data.repeat:"off";
  if(data.rolling){state.rolling=new RollingPool((data.rolling.remaining||[]).filter(id=>cloudTrackId(id)&&trackById(id)),(data.rolling.recent||[]).filter(cloudTrackId));
@@ -2087,6 +2095,7 @@ function applyCloudResume(data){
  playIntent=false;renderRepeat();syncTrackUI();renderVirtualRows(true);renderQueue();
  const duration=Number(trackById(current)?.duration)||0;
  if(duration>0){displayProgress(Math.min(100,pendingCloudResume/duration*100),pendingCloudResume);$('seek').value=Math.round(Math.min(1000,pendingCloudResume/duration*1000))}
+ if(c)c.remoteQueue=signature;
  return true;
 }
 async function cloudRequest(c,payload=null,month=""){
@@ -2110,10 +2119,10 @@ function paintCloudListening(){
 async function pulseCloudContinuity(force=false,restore=false){
  const c=cloudContinuity;if(!c)return;
  const now=Date.now();
- if(c.busy){c.again=c.again||force||c.claim||!!c.pendingLuck;c.restoreAgain=c.restoreAgain||restore;return}
- if(!force&&!c.claim&&!c.pendingLuck&&now-c.last<12000)return;
+ if(c.busy){c.again=c.again||force;c.restoreAgain=c.restoreAgain||restore;return}
+ if(!force&&!c.claim&&!c.pendingLuck&&now-c.last<CLOUD_HEARTBEAT_MS)return;
  c.busy=true;c.last=now;const claim=c.claim,epoch=c.epoch,luck=c.pendingLuck;
- c.claim=false;
+ c.claim=false;let claimAccepted=false;
  try{
   const result=await cloudRequest(c);if(c!==cloudContinuity)return;
   let session=result.session;
@@ -2122,28 +2131,49 @@ async function pulseCloudContinuity(force=false,restore=false){
    const response=await cloudRequest(c,{action:"session",device:c.device,revision:session.revision,claim:claim||session.revision===0,data:snapshot});
    if(c!==cloudContinuity)return;
    session=response.session||session;
+   claimAccepted=!!response.session&&!response.conflict&&session.device===c.device;
   }
-  if(luck){const response=await cloudRequest(c,{action:"luck",device:c.device,data:luck,initialize:luck.initialize===true});if(c!==cloudContinuity)return;result.luck=response.luck;
-   if(JSON.stringify(c.pendingLuck)===JSON.stringify(luck))c.pendingLuck=null}
-  if(!c.pendingLuck&&result.luck?.data){c.luck=result.luck.data;state.settings.luckEnabled=c.luck.enabled;state.settings.luckMultiplier=c.luck.multiplier;renderSettings()}
+  if(!c.pendingLuck&&result.luck?.data){c.luck=result.luck.data;state.settings.luckEnabled=c.luck.enabled;state.settings.luckMultiplier=c.luck.multiplier}
   if(restore&&!claim&&c.epoch===epoch&&!playIntent&&audio.paused&&session?.data&&session.revision>c.seen&&
-    (session.device!==c.device||!state.currentId)){
+     (session.device!==c.device||!state.currentId)){
    if(applyCloudResume(session.data)){c.engaged=false;c.seen=session.revision}
   }else if(session?.device===c.device)c.seen=Math.max(c.seen,session.revision);
+  // Checkpoint availability is independent of a delayed luck or stats request.
+  c.syncError=false;
+  const remote=session?.data;
+  const serverTime=Number(result.serverTime)||Date.now();
+  c.followUntil=session?.device!==c.device&&remote?.playing===true
+   ?Date.now()+Math.max(0,20000-Math.max(0,serverTime-Number(remote.updatedAt||0))):0;
+  if(luck){try{
+   const response=await cloudRequest(c,{action:"luck",device:c.device,data:luck,initialize:luck.initialize===true});
+   if(c!==cloudContinuity)return;result.luck=response.luck;
+   if(JSON.stringify(c.pendingLuck)===JSON.stringify(luck)&&response.luck?.data)c.pendingLuck=null;
+  }catch{/* Retain the pending setting for the next heartbeat. */}}
+  if(!c.pendingLuck&&result.luck?.data){c.luck=result.luck.data;state.settings.luckEnabled=c.luck.enabled;state.settings.luckMultiplier=c.luck.multiplier;renderSettings()}
   if(c.lastStats===0||now-c.lastStats>=45000||(force&&audio.paused&&now-c.lastStats>=5000)){
-   await uploadCloudStats(c,c.lastStats===0);
-   const report=await cloudRequest(c,null,cloudMonth());
-   if(c!==cloudContinuity)return;
-   c.lifetime=Number(report.report?.lifetimeMs)||0;c.lastStats=now;paintCloudListening();
+   try{
+    await uploadCloudStats(c,c.lastStats===0);
+    const report=await cloudRequest(c,null,cloudMonth());
+    if(c!==cloudContinuity)return;
+    c.lifetime=Number(report.report?.lifetimeMs)||0;c.lastStats=now;paintCloudListening();
+   }catch{/* Statistics retry separately and never prevent restoring playback. */}
   }
   persistCloudContinuity(c);
- }catch{/* Local playback and accumulated counters continue if offline. */}
- finally{c.busy=false;if(c===cloudContinuity&&(c.again||c.restoreAgain||c.claim)){const nextRestore=c.restoreAgain;c.again=false;c.restoreAgain=false;setTimeout(()=>pulseCloudContinuity(true,nextRestore),250)}}
+ }catch{c.syncError=true}
+ finally{
+  c.busy=false;
+  if(c!==cloudContinuity)return;
+  // Losing a request or a CAS conflict must not lose an explicit Play action.
+  if(claim&&!claimAccepted&&c.epoch===epoch&&c.engaged)c.claim=true;
+  if(c.again||c.restoreAgain){const nextRestore=c.restoreAgain;c.again=false;c.restoreAgain=false;setTimeout(()=>pulseCloudContinuity(true,nextRestore),250)}
+ }
 }
 function cloudListen(id,step){
  const c=cloudContinuity;if(!c||!cloudTrackId(id))return;
  const month=cloudMonth(),map=c.stats[month]||(c.stats[month]={});
  map[id]=(map[id]||0)+Math.round(step*1000);
+ // Media timeupdate keeps the checkpoint alive even when WebView timers are throttled.
+ if(c.engaged&&!audio.paused&&Date.now()-c.last>=CLOUD_HEARTBEAT_MS)pulseCloudContinuity();
  if(!c.savedAt||Date.now()-c.savedAt>=5000){c.savedAt=Date.now();persistCloudContinuity(c)}
 }
 let cloudStatsOffset=0;
@@ -2166,7 +2196,10 @@ $("cloudStatsButton").addEventListener("click",()=>{if(!cloudContinuity)return;c
 $("closeCloudStats").addEventListener("click",()=>$("cloudStatsDialog").close());
 $("cloudStatsPrev").addEventListener("click",()=>{if(cloudStatsOffset>-11){cloudStatsOffset--;showCloudStats()}});
 $("cloudStatsNext").addEventListener("click",()=>{if(cloudStatsOffset<0){cloudStatsOffset++;showCloudStats()}});
-setInterval(()=>{if(cloudContinuity&&cloudContinuity.engaged&&!audio.paused)pulseCloudContinuity()},12000);
+// No network polling merely because WRLD is open. An active player
+// checkpoints, and a visible passive follower polls only while the latest
+// authenticated remote checkpoint has a fresh playing lease.
+setInterval(()=>{const c=cloudContinuity;if(c&&((playIntent&&!audio.paused)||((typeof document==="undefined"||!document.hidden)&&c.followUntil>Date.now())))pulseCloudContinuity(false,true)},CLOUD_HEARTBEAT_MS);
 window.addEventListener("focus",()=>{if(cloudContinuity)pulseCloudContinuity(true,true)});
 window.addEventListener("beforeunload",()=>{if(cloudContinuity){persistCloudContinuity();pulseCloudContinuity(true)}});
 function resetPlayback(){
@@ -2735,7 +2768,7 @@ audio.addEventListener('ended',()=>{
 audio.addEventListener('error',()=>{if(!state.currentId)return;if(state.cloudSource==='cloud'&&playIntent)retryCloudPlayback();else{playIntent=false;syncTrackUI();toast('Audio could not load')}});
 function showBuffering(){if(playIntent&&state.cloudSource==='cloud'){$('playerSubtitle').textContent='Buffering…';clearTimeout(stallTimer);const generation=playbackEpoch;stallTimer=setTimeout(()=>{if(generation===playbackEpoch&&playIntent)retryCloudPlayback()},8000);}}
 audio.addEventListener('waiting',showBuffering);audio.addEventListener('stalled',showBuffering);
-audio.addEventListener('playing',()=>{clearTimeout(stallTimer);clearTimeout(stableTimer);const generation=playbackEpoch;stableTimer=setTimeout(()=>{if(generation===playbackEpoch&&playIntent&&!audio.paused){retryCount=0;retryPosition=0}},5000);syncTrackUI()});
+audio.addEventListener('playing',()=>{clearTimeout(stallTimer);clearTimeout(stableTimer);const generation=playbackEpoch;stableTimer=setTimeout(()=>{if(generation===playbackEpoch&&playIntent&&!audio.paused){retryCount=0;retryPosition=0}},5000);syncTrackUI();if(cloudContinuity&&cloudContinuity.engaged)pulseCloudContinuity(true)});
 function seekAt(percent){
   if(!(Number.isFinite(audio.duration)&&audio.duration>0))return;
   const time=audio.duration*(Math.max(0,Math.min(100,percent))/100);

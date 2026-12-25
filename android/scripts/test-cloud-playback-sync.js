@@ -9,6 +9,14 @@ assert.match(link,/\.put\("claim", claim \|\| session.optLong\("revision"\) == 0
 assert.match(link,/JSONArray\(items.map \{ it.mediaId \}\)/);
 assert.match(link,/val s = catalog\[id\] \?: return null/);
 assert.match(link,/player.playWhenReady = false/);
+assert.match(link,/\.put\("playing", player.isPlaying\)/);
+assert.match(link,/sessionAccepted/);
+assert.match(service,/activePlayer\?\.isPlaying == true \|\| SystemClock.elapsedRealtime\(\) < cloudFollowUntil/);
+assert.match(service,/remote\?\.optBoolean\("playing"\) == true/);
+assert.match(service,/result\?\.optBoolean\("sessionAccepted"\) != true/);
+assert.match(service,/if \(restored\) \{/);
+assert.match(activity,/PlaybackService.setCloudForeground\(true\)/);
+assert.match(activity,/PlaybackService.setCloudForeground\(false\)/);
 assert.doesNotMatch(link,/player\.play\(\)/);
 assert.match(service,/profile\?\.cloud == true && CloudSecrets.googleProfile\(this\) != null/);
 assert.match(service,/epoch == cloudActionEpoch && !player.playWhenReady/);

@@ -88,17 +88,33 @@ internal class CloudPlaybackLink(context: Context, private val token: String) {
                 val session = latest.optJSONObject("session")
                 if (!closed && snapshot != null && session != null &&
                     (claim || session.optLong("revision") == 0L || session.optString("device") == device)) {
-                    val saved = request(action("session").put("revision", session.optLong("revision"))
-                        .put("claim", claim || session.optLong("revision") == 0L).put("data", snapshot))
-                    latest.put("session", saved.optJSONObject("session") ?: session)
+                    // A failed write must not discard the successful read, and
+                    // an explicit action is acknowledged only by a successful CAS.
+                    runCatching {
+                        val saved = request(action("session").put("revision", session.optLong("revision"))
+                            .put("claim", claim || session.optLong("revision") == 0L).put("data", snapshot))
+                        val accepted = saved.optJSONObject("session")
+                        if (accepted != null) {
+                            latest.put("session", accepted)
+                            latest.put("sessionAccepted", !saved.optBoolean("conflict") && accepted.optString("device") == device)
+                        }
+                    }
                 }
                 if (!closed && luck != null) {
-                    val saved = request(action("luck").put("data", luck).put("initialize", luck.optBoolean("initialize")))
-                    latest.put("luck", saved.optJSONObject("luck"))
+                    runCatching {
+                        val saved = request(action("luck").put("data", luck).put("initialize", luck.optBoolean("initialize")))
+                        saved.optJSONObject("luck")?.let {
+                            latest.put("luck", it)
+                            latest.put("luckAccepted", true)
+                        }
+                    }
                 }
                 if (!closed && stats.isNotEmpty()) {
-                    uploadStats(stats)
-                    latest.put("report", request(month = YearMonth.now().toString()).optJSONObject("report"))
+                    runCatching {
+                        uploadStats(stats)
+                        latest.put("report", request(month = YearMonth.now().toString()).optJSONObject("report"))
+                        latest.put("statsAccepted", true)
+                    }
                 }
                 latest
             } catch (_: Exception) { null }
@@ -110,7 +126,7 @@ internal class CloudPlaybackLink(context: Context, private val token: String) {
     fun report(month: String, stats: Map<String, JSONObject>, callback: (JSONObject?) -> Unit) {
         if (closed) { callback(null); return }
         worker.execute {
-            val data = try { uploadStats(stats); request(month = month).optJSONObject("report") }
+            val data = try { runCatching { uploadStats(stats) }; request(month = month).optJSONObject("report") }
                 catch (_: Exception) { null }
             main.post { if (!closed) callback(data) }
         }
@@ -127,6 +143,7 @@ internal class CloudPlaybackLink(context: Context, private val token: String) {
             if (!items.all { profile.allows(it) && idPattern.matches(it.mediaId) }) return null
             val data = JSONObject().put("items", JSONArray(items.map { it.mediaId }))
                 .put("index", player.currentMediaItemIndex)
+                .put("playing", player.isPlaying)
                 .put("positionMs", if (player.playbackState == Player.STATE_ENDED) 0L else player.currentPosition.coerceIn(0L, 86400000L))
                 .put("repeat", when (player.repeatMode) { Player.REPEAT_MODE_ONE -> "one"; Player.REPEAT_MODE_ALL -> "all"; else -> "off" })
             shuffle?.snapshot()?.let { state ->

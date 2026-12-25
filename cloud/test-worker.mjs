@@ -232,9 +232,13 @@ const snap={items:[pid1,pid2],index:0,positionMs:12345,repeat:"off",rolling:{rem
 const claim=(device,revision,data=snap)=>({action:"session",device,revision,claim:true,data});
 assert.equal((await call("GET","/api/playback-sync",null,"wrong")).status,401);
 assert.equal((await call("GET","/api/playback-sync",null,"test-secret")).status,403);
-assert.equal((await playback(claim(pdev1,0))).body.session.revision,1);
+const active = (await playback(claim(pdev1,0,{...snap,playing:true,updatedAt:1}))).body.session;
+assert.equal(active.revision,1);assert.equal(active.data.playing,true);assert.ok(active.data.updatedAt>1);
+const follow=(await call("GET","/api/playback-sync",null,second.body.token)).body;
+assert.equal(follow.session.data.playing,true);assert.ok(follow.serverTime>=active.data.updatedAt);
 assert.equal((await call("GET","/api/playback-sync",null,b.body.token)).body.session.data,null);
-assert.equal((await playback(claim(pdev2,1,{...snap,index:1}),second.body.token)).body.session.device,pdev2);
+const paused=(await playback(claim(pdev2,1,{...snap,index:1,playing:false}),second.body.token)).body.session;
+assert.equal(paused.device,pdev2);assert.equal(paused.data.playing,false);
 assert.equal((await playback({...claim(pdev1,2),claim:false})).status,409);
 assert.equal((await playback(claim(pdev1,1))).status,409);
 assert.equal((await playback(claim(pdev1,2,{...snap,items:["local-file"]}))).status,400);

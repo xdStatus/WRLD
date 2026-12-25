@@ -226,12 +226,13 @@ class MainActivity : Activity() {
         if (queueOpened) sendQueue()
         refreshPlayerTick()
         scheduleCloudMetadataRefresh(immediate = true)
-        PlaybackService.refreshCloudPlayback()
+        PlaybackService.setCloudForeground(true)
     }
 
     override fun onPause() {
         uiActive = false
         stopCloudDurations()
+        PlaybackService.setCloudForeground(false)
         PlaybackService.checkpoint()
         updateSortMenuBack(false)
         handler.removeCallbacks(tick)
@@ -452,6 +453,7 @@ class MainActivity : Activity() {
                 sendPlayerState()
                 sendListeningTime()
                 if (musicSource == "cloud" && songs.isNotEmpty()) PlaybackService.cloudCatalog(songs, likedIds())
+                PlaybackService.setCloudForeground(uiActive)
                 refreshPlayerTick()
             } catch (error: Exception) {
                 showError("Audio service could not start: " + (error.message ?: "unknown error"))
@@ -1393,6 +1395,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         updateSortMenuBack(false)
+        PlaybackService.setCloudForeground(false)
         PlaybackService.cloudObserver = null
         webReady = false
         googleCancel?.cancel()
