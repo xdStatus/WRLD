@@ -33,6 +33,14 @@ class NativeChromeContractTests(unittest.TestCase):
         self.assertIn('ctypes.c_void_p(-1 if enabled else -2)', NATIVE)
         self.assertIn('0, 0, 0, 0, 0x0013', NATIVE)
 
+    def test_matching_header_icons(self):
+        self.assertIn('class="pin-head"', MARKUP)
+        self.assertIn('rotate(35 12 12)', MARKUP)
+        self.assertIn('M6 12h12', MARKUP)
+        self.assertIn('r="3.1"', MARKUP)
+        self.assertNotIn('wrldDesktopGearSpin', HTML)
+        self.assertIn('.header-actions .header-settings:focus-visible', HTML)
+
     def test_topmost_preserved_during_display_scale_changes(self):
         resize_method = NATIVE.split('def _move_to(hwnd, layout):', 1)[1].split('def version_info(', 1)[0]
         self.assertIn('u.MoveWindow(hwnd,layout.x,layout.y,layout.width,layout.height,True)', resize_method)

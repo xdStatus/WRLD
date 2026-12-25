@@ -20,3 +20,28 @@ assert.match(html,/id="setupLogin"/);assert.match(html,/The entire Juice WRLD di
 assert.doesNotMatch(html,/id="cloudAccessKey"|id="settingsRescan"|probeCloudDurations/);
 assert.match(html,/const ROW_HEIGHT=60/);assert.match(html,/var\(--wrld-column/);
 console.log('Windows rolling probability, 900-track no-repeat pass, ten upcoming tracks, priority insertion, deferred tail and setup contract passed.');
+
+// Exercise the new scrubber without a browser: fractional luck, bounds,
+// click peek, drag, pointer capture, keyboard isolation and save/sync.
+{
+ const handlers={},classes=new Set(),attrs={},nodes={};
+ const indicator={hidden:true,dataset:{},setAttribute(k,v){attrs[k]=v},
+  classList:{add:k=>classes.add(k),remove:k=>classes.delete(k)},addEventListener(k,v){handlers[k]=v},
+  setPointerCapture(){this.captured=true},hasPointerCapture(){return this.captured},releasePointerCapture(){this.captured=false}};
+ const el=id=>id==='luckIndicator'?indicator:(nodes[id]??={});
+ const st={settings:{luckEnabled:true,luckMultiplier:3},cloudSource:'local'};
+ let saves=0,syncs=0,stops=0,prevents=0;
+ const start=js.indexOf('function clampLuck(value)'),end=js.indexOf('class RollingPool{',start);
+ const api=new Function('state','$','saveAudioSettings','cloudLuckChanged','cloudContinuity','window','document','setTimeout','clearTimeout',js.slice(start,end)+';return {setLuckMultiplier,refreshLuck,clampLuck}')(st,el,()=>saves++,()=>syncs++,null,{addEventListener(){}},{addEventListener(){}},()=>1,()=>{});
+ const e=(x,y=0)=>({pointerId:1,button:0,isPrimary:true,clientX:x,clientY:y,cancelable:true,preventDefault(){prevents++}});
+ assert.equal(nodes.luckValue.textContent,'3×');handlers.pointerdown(e(100));handlers.pointermove(e(130));
+ assert.equal(st.settings.luckMultiplier,4.5);assert.equal(nodes.luckLabel.textContent,'4.5× · 11.25%');assert.ok(classes.has('is-adjusting'));
+ handlers.pointerup(e(130));assert.equal(classes.has('is-adjusting'),false);assert.equal(indicator.captured,false);
+ handlers.pointerdown(e(100));handlers.pointerup(e(100));assert.ok(classes.has('is-peeking'));
+ const key=k=>handlers.keydown({key:k,preventDefault(){prevents++},stopPropagation(){stops++}});
+ key('ArrowLeft');assert.equal(st.settings.luckMultiplier,4);key('End');assert.equal(st.settings.luckMultiplier,10);assert.equal(attrs['aria-valuetext'],'10 times, 25 percent favorite chance');
+ key('Home');assert.equal(st.settings.luckMultiplier,1);assert.equal(stops,3);assert.equal(saves,syncs);
+ st.settings.luckEnabled=false;api.refreshLuck();assert.equal(indicator.hidden,true);assert.equal(nodes.luckMultiplier.disabled,true);
+ assert.equal(api.setLuckMultiplier(8),false);
+ console.log('Windows inline luck scrubber: drag, tooltip, bounds, fractional settings, persistence/sync hooks and keyboard passed.');
+}
