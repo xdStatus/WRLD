@@ -633,6 +633,9 @@ html,body{width:100%;height:100%;min-width:0}
 #cloudConnectionStatus{display:block;font-weight:600;letter-spacing:.025em;color:#a2a2a2}
 #cloudConnectionStatus.is-connected{color:#65d68c;text-shadow:0 0 10px rgba(89,218,129,.24)}
 #cloudConnectionStatus.is-error{color:#f29898}
+#playbackSyncStatus{color:#a2a2a2;font-size:11px;line-height:1.4}
+#playbackSyncStatus[data-state="synced"]{color:#65d68c}
+#playbackSyncStatus[data-state="error"]{color:#f29898}
 #cloudConnectionStatus.is-connected:before{content:'●';font-size:8px;margin-right:7px;vertical-align:1px}
 #cloudConnectionStatus.is-error:before{content:'●';font-size:8px;margin-right:7px;vertical-align:1px}
 .cloud-key-editor{display:flex;flex-direction:column;gap:9px}
@@ -1261,7 +1264,7 @@ body.wrld-settings-open.wrld-reactive-expanded .app{width:100vw}
                  <div class="settings-heading">Shuffle luck</div>
          <div class="settings-card"><label class="settings-row"><span class="settings-copy"><strong>Luck modifier</strong><small>Increase the chance each new shuffled song is liked.</small></span><input id="luckEnabled" class="settings-toggle" type="checkbox"></label><div class="settings-duration"><div class="settings-duration-top"><strong>Favorite multiplier</strong><output id="luckLabel">1× · 2.5%</output></div><input id="luckMultiplier" type="range" min="1" max="10" step="1" value="1"><small>10× means a 25% chance per new track. The queue keeps ten upcoming songs and refills as you listen.</small></div></div>
          <div class="settings-heading">Music source</div>
-         <div class="settings-card"><div class="cloud-source-switch"><button id="sourceLocal" type="button">On this computer</button><button id="sourceCloud" type="button">WRLD Cloud</button></div><div class="cloud-config"><small id="cloudConnectionStatus" aria-live="polite">Sign in with Google to connect.</small></div><label class="settings-row"><span class="settings-copy"><strong>Local player</strong><small>Play music stored on your computer.</small></span><input id="localPlayerToggle" class="settings-toggle" type="checkbox"></label></div>
+         <div class="settings-card"><div class="cloud-source-switch"><button id="sourceLocal" type="button">On this computer</button><button id="sourceCloud" type="button">WRLD Cloud</button></div><div class="cloud-config"><small id="cloudConnectionStatus" aria-live="polite">Sign in with Google to connect.</small><small id="playbackSyncStatus" aria-live="polite" hidden></small></div><label class="settings-row"><span class="settings-copy"><strong>Local player</strong><small>Play music stored on your computer.</small></span><input id="localPlayerToggle" class="settings-toggle" type="checkbox"></label></div>
          <div class="settings-heading">Display</div>
          <div class="settings-card"><div class="settings-duration"><div class="settings-duration-top"><strong>Window scale</strong><output id="displayScaleLabel">100%</output></div><input type="range" id="displayScale" min="80" max="125" step="5" value="100"><small>Automatically sized to the current monitor.</small></div></div>
 <div class="settings-heading">Library</div>
@@ -1917,6 +1920,7 @@ function renderSettings(){
  paintCloudListening();
  $('desktopListeningLabel').textContent=cloudContinuity?'Total cloud listening time':'Total listening time on this PC';
  $('cloudStatsButton').hidden=!cloudContinuity;
+ paintPlaybackSyncStatus();
  $('luckMultiplier').step=cloudContinuity?'0.5':'1';
  $('settingFadeIn').checked=s.fadeIn;
  $('settingFadeOut').checked=s.fadeOut;
@@ -2051,8 +2055,29 @@ function activateCloudContinuity(){
  const initial=saved.luck||(!readCloudLocal("wrld-cloud-luck-migrated",false)?localLuckSettings:{enabled:false,multiplier:3});
  writeCloudLocal("wrld-cloud-luck-migrated",true);
  cloudContinuity={key,device,scope:account.playbackScope,stats:saved.stats||{},luck:initial,pendingLuck:saved.pendingLuck||(!saved.luck?{...initial,initialize:true}:null),
-  sent:new Map(),busy:false,claim:false,engaged:false,epoch:0,seen:0,last:0,lastStats:0,lifetime:0,again:false,restoreAgain:false,timer:0,remoteQueue:"",syncError:false,followUntil:0};
+  sent:new Map(),busy:false,claim:false,engaged:false,epoch:0,seen:0,last:0,lastStats:0,lifetime:0,again:false,restoreAgain:false,timer:0,remoteQueue:"",syncError:false,syncMessage:"",lastSaved:0,lastRead:0,followUntil:0};
  state.settings.luckEnabled=cloudContinuity.luck.enabled===true;state.settings.luckMultiplier=Math.max(1,Math.min(10,Number(cloudContinuity.luck.multiplier)||3));
+}
+function paintPlaybackSyncStatus(){
+ const node=$("playbackSyncStatus");if(!node)return;
+ node.hidden=state.cloudSource!=="cloud";
+ if(node.hidden)return;
+ const c=cloudContinuity;
+ let label="Playback sync · Google connection required",mode="";
+ if(c){
+  if(c.syncError){label="Playback sync · "+(c.syncMessage||"Unavailable");mode="error"}
+  else if(c.lastSaved){label="Playback synced · "+new Date(c.lastSaved).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit",second:"2-digit"});mode="synced"}
+  else if(c.followUntil>Date.now()){label="Playback sync · receiving";mode="synced"}
+  else if(c.engaged){label="Playback sync · waiting for checkpoint"}
+  else if(c.lastRead){label="Playback sync · ready";mode="synced"}
+  else label="Playback sync · connecting…";
+ }
+ node.dataset.state=mode;if(node.textContent!==label)node.textContent=label;
+}
+function playbackSyncError(error){
+ const message=String(error?.message||error||"");
+ const status=message.match(/HTTP ([1-5][0-9]{2})/);
+ return status?"Unavailable (HTTP "+status[1]+")":message.includes("Invalid playback sync response")?"Invalid server response":"Unavailable · retrying";
 }
 function persistCloudContinuity(c=cloudContinuity){
  if(!c)return;
@@ -2125,13 +2150,18 @@ async function pulseCloudContinuity(force=false,restore=false){
  c.claim=false;let claimAccepted=false;
  try{
   const result=await cloudRequest(c);if(c!==cloudContinuity)return;
-  let session=result.session;
+  let session=result?.session;
+  if(!session||!Number.isSafeInteger(session.revision))throw Error("Invalid playback sync response");
+  c.lastRead=Date.now();
   const snapshot=c.engaged?cloudPlaybackSnapshot():null;
+  if(c.engaged&&playIntent&&!audio.paused&&!snapshot){c.syncError=true;c.syncMessage="Cannot save current queue";return}
   if(snapshot&&session&&(claim||session.revision===0||session.device===c.device)){
    const response=await cloudRequest(c,{action:"session",device:c.device,revision:session.revision,claim:claim||session.revision===0,data:snapshot});
    if(c!==cloudContinuity)return;
    session=response.session||session;
    claimAccepted=!!response.session&&!response.conflict&&session.device===c.device;
+   if(claimAccepted)c.lastSaved=Date.now();
+   else if(!response.conflict)throw Error("Invalid playback sync response");
   }
   if(!c.pendingLuck&&result.luck?.data){c.luck=result.luck.data;state.settings.luckEnabled=c.luck.enabled;state.settings.luckMultiplier=c.luck.multiplier}
   if(restore&&!claim&&c.epoch===epoch&&!playIntent&&audio.paused&&session?.data&&session.revision>c.seen&&
@@ -2139,7 +2169,7 @@ async function pulseCloudContinuity(force=false,restore=false){
    if(applyCloudResume(session.data)){c.engaged=false;c.seen=session.revision}
   }else if(session?.device===c.device)c.seen=Math.max(c.seen,session.revision);
   // Checkpoint availability is independent of a delayed luck or stats request.
-  c.syncError=false;
+  c.syncError=false;c.syncMessage="";
   const remote=session?.data;
   const serverTime=Number(result.serverTime)||Date.now();
   c.followUntil=session?.device!==c.device&&remote?.playing===true
@@ -2159,10 +2189,11 @@ async function pulseCloudContinuity(force=false,restore=false){
    }catch{/* Statistics retry separately and never prevent restoring playback. */}
   }
   persistCloudContinuity(c);
- }catch{c.syncError=true}
+ }catch(error){c.syncError=true;c.syncMessage=playbackSyncError(error)}
  finally{
   c.busy=false;
   if(c!==cloudContinuity)return;
+  paintPlaybackSyncStatus();
   // Losing a request or a CAS conflict must not lose an explicit Play action.
   if(claim&&!claimAccepted&&c.epoch===epoch&&c.engaged)c.claim=true;
   if(c.again||c.restoreAgain){const nextRestore=c.restoreAgain;c.again=false;c.restoreAgain=false;setTimeout(()=>pulseCloudContinuity(true,nextRestore),250)}
@@ -2768,7 +2799,7 @@ audio.addEventListener('ended',()=>{
 audio.addEventListener('error',()=>{if(!state.currentId)return;if(state.cloudSource==='cloud'&&playIntent)retryCloudPlayback();else{playIntent=false;syncTrackUI();toast('Audio could not load')}});
 function showBuffering(){if(playIntent&&state.cloudSource==='cloud'){$('playerSubtitle').textContent='Buffering…';clearTimeout(stallTimer);const generation=playbackEpoch;stallTimer=setTimeout(()=>{if(generation===playbackEpoch&&playIntent)retryCloudPlayback()},8000);}}
 audio.addEventListener('waiting',showBuffering);audio.addEventListener('stalled',showBuffering);
-audio.addEventListener('playing',()=>{clearTimeout(stallTimer);clearTimeout(stableTimer);const generation=playbackEpoch;stableTimer=setTimeout(()=>{if(generation===playbackEpoch&&playIntent&&!audio.paused){retryCount=0;retryPosition=0}},5000);syncTrackUI();if(cloudContinuity&&cloudContinuity.engaged)pulseCloudContinuity(true)});
+audio.addEventListener('playing',()=>{clearTimeout(stallTimer);clearTimeout(stableTimer);const generation=playbackEpoch;stableTimer=setTimeout(()=>{if(generation===playbackEpoch&&playIntent&&!audio.paused){retryCount=0;retryPosition=0}},5000);syncTrackUI();if(cloudContinuity){if(!cloudContinuity.engaged)markCloudAction();pulseCloudContinuity(true)}});
 function seekAt(percent){
   if(!(Number.isFinite(audio.duration)&&audio.duration>0))return;
   const time=audio.duration*(Math.max(0,Math.min(100,percent))/100);

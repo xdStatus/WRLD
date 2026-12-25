@@ -7,7 +7,7 @@ assert.ok(start>=0&&end>start);
 const a="r2_"+"a".repeat(24),b="r2_"+"b".repeat(24);
 const state={cloudSource:"local",settings:{luckEnabled:true,luckMultiplier:8},playOrder:[],playIndex:-1,currentId:null,rolling:null,repeatMode:"off"};
 const account={profile:null,playbackScope:""};
-const nodes=new Map(),el=id=>{if(!nodes.has(id))nodes.set(id,{textContent:"",value:"",addEventListener(){},showModal(){}});return nodes.get(id)};
+const nodes=new Map(),el=id=>{if(!nodes.has(id))nodes.set(id,{textContent:"",value:"",dataset:{},addEventListener(){},showModal(){}});return nodes.get(id)};
 const commands=[],storage=new Map(),localStorage={getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)};
 let remote={revision:1,device:"other",data:{items:[a,b],index:0,positionMs:25500,repeat:"all",playing:true,updatedAt:Date.now(),rolling:{remaining:[],postponed:[],recent:[]}}};
 let failClaim=false,failStats=false,heartbeat,heartbeatMs;
@@ -41,7 +41,9 @@ const api=new Function("state","account","$","nativeUI","localStorage","audio","
  assert.equal(Object.values(api.state().stats)[0]["local-track"],undefined);
  api.markCloudAction();failClaim=true;await api.pulseCloudContinuity(true);
  assert.equal(api.state().claim,true,"a lost claim must survive for retry");
+ assert.equal(el("playbackSyncStatus").dataset.state,"error");
  await api.pulseCloudContinuity(true);assert.equal(api.state().claim,false);
+ assert.ok(api.state().lastSaved>0);assert.equal(el("playbackSyncStatus").dataset.state,"synced");
  assert.equal(commands.find(c=>c.payload?.action==="session").payload.claim,true);
  assert.equal(api.cloudPlaybackSnapshot().positionMs,32000);
  state.cloudSource="local";api.activateCloudContinuity();assert.equal(api.state(),null);assert.equal(state.settings.luckMultiplier,8);

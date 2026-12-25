@@ -11,6 +11,8 @@ from cloud_backend import _read_token, _https_opener, WORKER_ORIGIN
 
 SYNC_URL = WORKER_ORIGIN + "/api/sync"
 MAX_RESPONSE = 2_000_000
+# Same established WRLD identity for both collections and playback requests.
+WRLD_USER_AGENT = "WRLD-Player/1.8.38"
 
 
 class CloudSyncError(Exception):
@@ -36,7 +38,7 @@ def _request(method, access_key, body=None):
         headers={
             "Authorization": "Bearer " + access_key,
             "Accept": "application/json",
-            "User-Agent": "WRLD-Player/1.8.38",
+            "User-Agent": WRLD_USER_AGENT,
             **({"Content-Type": "application/json"} if data is not None else {}),
         },
     )
@@ -110,17 +112,23 @@ def playback_request(scope, payload=None, month=""):
         raise CloudSyncError("Playback snapshot too large")
     req = Request(url, data=data, method="POST" if data is not None else "GET",
                   headers={"Authorization": "Bearer " + token, "Accept": "application/json",
+                           "User-Agent": WRLD_USER_AGENT,
                            **({"Content-Type": "application/json"} if data is not None else {})})
     try:
         with _https_opener.open(req, timeout=12) as response:
             if response.geturl() != url: raise CloudSyncError("Unexpected playback sync redirect")
             raw = response.read(1_500_001)
     except HTTPError as exc:
-        if exc.code != 409: raise CloudSyncError("Playback sync unavailable") from None
+        if exc.code != 409: raise CloudSyncError(f"Playback sync unavailable (HTTP {exc.code})") from None
         raw = exc.read(1_500_001)
-    except (URLError, TimeoutError) as exc:
-        raise CloudSyncError("Playback sync unavailable") from exc
+    except (URLError, TimeoutError, OSError) as exc:
+        raise CloudSyncError("Playback sync unavailable (connection)") from exc
     if len(raw) > 1_500_000: raise CloudSyncError("Playback sync response too large")
     if google_playback_scope(_read_record()) != scope:
         raise CloudSyncError("Cloud account changed")
-    return json.loads(raw)
+    try:
+        result = json.loads(raw)
+        if not isinstance(result, dict): raise ValueError("Expected object")
+        return result
+    except (ValueError, TypeError) as exc:
+        raise CloudSyncError("Invalid playback sync response") from exc
