@@ -107,7 +107,6 @@ class NativeAPI:
     def __init__(self):
         self._window_maximized = False
         self._always_on_top = False
-        self._expanded = False
         self._display_signature = None
         self._resize_lock = threading.RLock()
 
@@ -171,10 +170,10 @@ class NativeAPI:
             if not hwnd: return {}
             work,dpi=monitor_work_area(hwnd)
             scale=get_setup().get('scale',1.0)
-            layout=calculate_layout(work,dpi,scale,self._expanded)
-            signature=(work,dpi,scale,self._expanded)
+            layout=calculate_layout(work,dpi,scale)
+            signature=(work,dpi,scale)
             if apply or self._display_signature!=signature:
-                if self._move_to(hwnd,layout,False): self._display_signature=signature
+                if self._move_to(hwnd,layout): self._display_signature=signature
             return asdict(layout)
 
     def set_display_scale(self, value):
@@ -191,25 +190,15 @@ class NativeAPI:
         return user32.FindWindowW(None,'WRLD')
 
     @staticmethod
-    def _move_to(hwnd, layout, animate):
-        import ctypes, time
+    def _move_to(hwnd, layout):
+        """Apply the monitor-relative compact layout without altering topmost."""
+        import ctypes
         from ctypes import wintypes
         u=ctypes.windll.user32
-        u.GetWindowRect.argtypes=(wintypes.HWND,ctypes.POINTER(wintypes.RECT))
         u.MoveWindow.argtypes=(wintypes.HWND,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_int,wintypes.BOOL)
         u.IsIconic.argtypes=(wintypes.HWND,)
         if u.IsIconic(hwnd): return False
-        rect=wintypes.RECT()
-        if not u.GetWindowRect(hwnd,ctypes.byref(rect)): return False
-        start=rect.right-rect.left
-        steps=12 if animate else 1
-        for step in range(1,steps+1):
-            progress=step/steps
-            eased=progress*progress*(3-2*progress)
-            width=round(start+(layout.width-start)*eased)
-            if not u.MoveWindow(hwnd,layout.x,layout.y,width,layout.height,True): return False
-            if step<steps: time.sleep(.016)
-        return True
+        return bool(u.MoveWindow(hwnd,layout.x,layout.y,layout.width,layout.height,True))
 
     def version_info(self):
         return {'version': APP_VERSION, 'repository': update_support.current_repo()}
@@ -228,19 +217,6 @@ class NativeAPI:
             if webview.windows: webview.windows[0].destroy()
         threading.Timer(0.9, close_after).start()
         return result
-
-    def set_visualizer_expanded(self, expanded):
-        """Animate the monitor-relative width without changing the topmost state."""
-        with self._resize_lock:
-            hwnd=self._hwnd()
-            if not hwnd: return False
-            work,dpi=monitor_work_area(hwnd)
-            scale=get_setup().get('scale',1.0)
-            layout=calculate_layout(work,dpi,scale,bool(expanded))
-            if not self._move_to(hwnd,layout,True): return False
-            self._expanded=bool(expanded)
-            self._display_signature=(work,dpi,scale,self._expanded)
-            return True
 
     def set_always_on_top(self, enabled):
         """Toggle topmost status without moving/resizing the frameless window."""

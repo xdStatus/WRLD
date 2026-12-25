@@ -23,7 +23,7 @@ class DirectStartupTests(unittest.TestCase):
         self.assertIn('id="setupLogin"', MARKUP)
         self.assertIn('id="setupSources"', MARKUP)
         self.assertIn('id="starfield"', MARKUP)
-        self.assertIn('id="visualizer"', MARKUP)
+        self.assertNotIn('id="visualizer"', MARKUP)
         self.assertEqual(HTML.count("<script>"), 1)
         self.assertEqual(HTML.count("</script>"), 1)
 

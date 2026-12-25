@@ -11,15 +11,15 @@ class Layout:
     css_column: float
     dpi: int
 
-def calculate_layout(work, dpi=96, scale=1.0, expanded=False):
+def calculate_layout(work, dpi=96, scale=1.0):
     left, top, right, bottom = map(int, work)
     available_w, height = max(1, right-left), max(1, bottom-top)
     dpi = max(96, int(dpi or 96))
     scale = min(1.25, max(.8, float(scale)))
     # Preserve the original 400:1080 proportion, but keep a usable column.
     minimum = round(320*dpi/96)
-    column = min(max(1, available_w//2), max(minimum, round(height*400/1080*scale)))
-    return Layout(left, top, column*(2 if expanded else 1), height,
+    column = min(max(1, available_w), max(minimum, round(height*400/1080*scale)))
+    return Layout(left, top, column, height,
                   column, column*96/dpi, dpi)
 
 def enable_dpi_awareness():

@@ -161,25 +161,9 @@ input[type=range]::-moz-range-thumb{background:#e8e8e8}
 dialog{border-radius:10px}
 .dialog-body input{border-radius:6px;transition:border-color .28s var(--ease-out)}
 .dialog-body input:focus{border-color:var(--ice)}
-/* Music visualizer replaces the old square cover and track-info panel. */
+/* Now Playing and track information. */
 .side{width:min(100%,405px);gap:19px}
 .now-badge{display:flex;align-items:center;gap:10px;justify-content:space-between}
-.visualizer-wrap{position:relative;width:100%;min-height:235px;aspect-ratio:1.22;border:1px solid rgba(222,222,222,.14);border-radius:9px;overflow:hidden;background:linear-gradient(145deg,rgba(17,17,17,.40),rgba(5,5,5,.13));isolation:isolate;transition:border-color .5s var(--ease-out),background .5s var(--ease-out)}
-.visualizer-wrap.is-playing{border-color:rgba(208,208,208,.25)}
-.visualizer-wrap:before{content:'';pointer-events:none;position:absolute;inset:0;background:radial-gradient(ellipse 67% 48% at 50% 50%,rgba(177,177,177,.035),transparent 95%);z-index:0}
-.visualizer-head{position:absolute;top:16px;left:17px;right:17px;display:flex;align-items:center;justify-content:space-between;z-index:2;pointer-events:none}
-.visualizer-kicker{font-size:9px;letter-spacing:.22em;color:#a9a9a9;font-weight:550}
-.viz-status{display:flex;align-items:center;gap:8px;font-size:9px;letter-spacing:.14em;color:#919191}
-.viz-indicator{width:5px;height:5px;border-radius:50%;background:#767676;box-shadow:none;transition:background .5s var(--ease-out),box-shadow .5s var(--ease-out)}
-.viz-status.is-playing .viz-indicator{background:#cecece;box-shadow:0 0 8px rgba(203,203,203,.5)}
-#visualizer{position:absolute;inset:38px 8px 43px;width:calc(100% - 16px);height:calc(100% - 81px);z-index:1;display:block;pointer-events:none}
-.visualizer-footer{position:absolute;bottom:13px;left:17px;right:17px;display:flex;align-items:center;justify-content:space-between;gap:10px;z-index:2}
-.viz-modes{display:flex;gap:17px;align-items:center}
-.viz-mode{position:relative;height:25px;border:0;padding:0;background:transparent;color:#8b8b8b;font-size:10px;font-weight:570;letter-spacing:.05em;border-radius:0;transition:color .28s var(--ease-out)}
-.viz-mode:hover{background:transparent;color:#ebebeb}
-.viz-mode[aria-pressed="true"]{color:#ededed}
-.viz-mode[aria-pressed="true"]:after{content:'';height:1px;position:absolute;bottom:-2px;left:0;right:0;background:#c9c9c9;border-radius:2px}
-.visualizer-footer .visualizer-caption{font-size:9px;letter-spacing:.07em;color:#888888}
 .now-title{font-size:21px;line-height:1.28;letter-spacing:-.025em;overflow-wrap:anywhere}
 .now-sub{font-size:12px;color:#b0b0b0;margin-top:7px}
 .now-playing-note{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:10px;letter-spacing:.04em;color:#858585}
@@ -187,7 +171,7 @@ dialog{border-radius:10px}
 .side-divider-faint{height:1px;width:100%;background:linear-gradient(90deg,rgba(255,255,255,.17),transparent)}
 .side-hint{font-size:10px;letter-spacing:.04em;color:#878787}
 .side-hint kbd{font:inherit;color:#c6c6c6;border:1px solid rgba(255,255,255,.14);padding:2px 5px;border-radius:4px;background:rgba(255,255,255,.025)}
-@media(max-width:1020px){.side{max-width:300px}.visualizer-wrap{min-height:210px}}
+@media(max-width:1020px){.side{max-width:300px}}
 @media(max-width:780px){.side{display:none}}
 @media(prefers-reduced-motion:reduce){.actions button,.song,.circle,.notice{transition-duration:.01ms}}
 
@@ -273,17 +257,7 @@ dialog{border-radius:10px}
 .space-haze{background:radial-gradient(ellipse 60% 60% at 78% 17%,rgba(210,210,210,.025),transparent 74%),radial-gradient(ellipse 55% 50% at 20% 82%,rgba(255,255,255,.018),transparent 82%)}
 .player.glass{background:linear-gradient(113deg,rgba(34,34,34,.78),rgba(17,17,17,.83) 45%,rgba(30,30,30,.78));border-color:rgba(255,255,255,.16);backdrop-filter:blur(28px) saturate(1);-webkit-backdrop-filter:blur(28px) saturate(1)}
 .player.glass.is-playing{border-color:rgba(255,255,255,.25)}
-.visualizer-wrap{border-color:rgba(255,255,255,.16);background:linear-gradient(145deg,rgba(16,16,16,.41),rgba(3,3,3,.16))}
-.visualizer-wrap:before{background:radial-gradient(ellipse 67% 48% at 50% 50%,rgba(255,255,255,.028),transparent 95%)}
-.visualizer-wrap.is-playing{border-color:rgba(255,255,255,.25)}
-.viz-status.is-playing .viz-indicator{background:#f0f0f0;box-shadow:0 0 8px rgba(255,255,255,.32)}
-/* Audio Reactive status only: positive playback in green, paused in red. */
-.wrld-reactive-panel .viz-status.is-playing{color:#74df97}
-.wrld-reactive-panel .viz-status.is-playing .viz-indicator{background:#58df84;box-shadow:0 0 9px rgba(88,223,132,.55)}
-.wrld-reactive-panel .viz-status.is-paused{color:#f17878}
-.wrld-reactive-panel .viz-status.is-paused .viz-indicator{background:#f06b6b;box-shadow:0 0 9px rgba(240,107,107,.45)}
-
-.viz-mode[aria-pressed="true"]:after,.now-playing-note .live-line{background:#e5e5e5}
+.now-playing-note .live-line{background:#e5e5e5}
 .seek-fill{background:linear-gradient(90deg,#bbb,#eee 60%,#fff)}
 .seek-head{box-shadow:0 0 8px 2px rgba(255,255,255,.44),0 0 18px 3px rgba(255,255,255,.15)}
 .library-nav{display:flex;align-items:center;gap:25px;padding:4px 0 19px;border-bottom:1px solid rgba(255,255,255,.105);margin-bottom:20px;min-height:50px}
@@ -689,10 +663,6 @@ html,body{width:100%;height:100%;min-width:0}
 .constellation-playing .constellation-bright{animation:wrldConstellationTwinkle 3.5s ease-in-out infinite alternate}
 @keyframes wrldConstellationDrift{from{transform:translate(-1px,1px) rotate(-1deg)}to{transform:translate(1.5px,-1.5px) rotate(1deg)}}
 @keyframes wrldConstellationTwinkle{from{opacity:.6}to{opacity:1}}
-.visualizer-wrap{background:radial-gradient(circle at 50% 45%,rgba(27,27,27,.55),rgba(5,5,5,.84) 80%);border-radius:15px}
-#visualizer{position:absolute;inset:36px 18px 38px;width:auto;height:auto;display:grid;place-items:center;min-height:0;overflow:hidden}
-#visualizer .constellation-svg{width:min(85%,310px);height:100%;object-fit:contain}
-.visualizer-head,.visualizer-footer{z-index:2}
 .library-stage{position:relative;isolation:isolate}
 .library-stage.view-changing{opacity:1;transform:none}
 .library-head{position:relative;z-index:2}
@@ -724,12 +694,6 @@ html,body{width:100%;height:100%;min-width:0}
 .now-listening{display:flex;flex-direction:column;align-items:flex-end;gap:4px;text-align:right;min-width:0}
 .now-listening span{font-size:9px;letter-spacing:.13em;color:#878b98;white-space:nowrap}
 .now-listening strong{font-size:12px;font-weight:620;color:#f1f4ff;font-variant-numeric:tabular-nums}
-#visualizer .constellation-motion{transform-origin:50% 50%}
-#visualizer.constellation-playing .constellation-motion,
-#visualizerWrap.constellation-playing .constellation-motion{animation:wrldDesktopWideDrift 6.5s ease-in-out infinite alternate}
-#visualizerWrap.constellation-playing .constellation-bright{animation:wrldDesktopBrightTwinkle 2.6s ease-in-out infinite alternate}
-@keyframes wrldDesktopWideDrift{0%{transform:translate(-8px,7px) rotate(-3deg) scale(.96)}50%{transform:translate(3px,-4px) rotate(1.8deg) scale(1.03)}100%{transform:translate(9px,-8px) rotate(3.5deg) scale(.99)}}
-@keyframes wrldDesktopBrightTwinkle{0%{opacity:.42}50%{opacity:1;filter:drop-shadow(0 0 1px white)}100%{opacity:.65}}
 /* Replicate Android's seek glow, two trailing rays, tooltip and native slider behavior. */
 .seek-shell{height:32px;touch-action:none}
 .seek-shell .seek-track{height:4px;background:rgba(233,233,233,.24);border-radius:999px;transition:height .2s cubic-bezier(.22,1,.36,1)}
@@ -745,16 +709,6 @@ html,body{width:100%;height:100%;min-width:0}
 #seek::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:18px;height:32px;background:transparent;border:0}
 .seek-shell .scrub-tooltip{bottom:32px;transform:translateX(-50%) translateY(5px);background:#252525;border:1px solid rgba(255,255,255,.2);border-radius:8px;padding:5px 8px;min-width:38px;text-align:center;color:#eee;font-size:10px;opacity:0;transition:opacity .16s,transform .16s;white-space:nowrap}
 .seek-shell.is-scrubbing .scrub-tooltip{opacity:1;transform:translateX(-50%) translateY(0)}
-@media(prefers-reduced-motion:reduce){#visualizerWrap.constellation-playing .constellation-motion,#visualizerWrap.constellation-playing .constellation-bright{animation:none!important}}
-
-
-/* Now Playing: use only the restored audio-reactive spectrum and waveform. */
-.visualizer-wrap #visualizer{position:absolute;inset:38px 8px 43px;width:calc(100% - 16px);height:calc(100% - 81px);display:block;pointer-events:none;z-index:1}
-.visualizer-footer .viz-modes{display:flex;gap:17px;align-items:center}
-.visualizer-footer .viz-mode{font-size:10px}
-.visualizer-footer .visualizer-caption{margin-left:auto;white-space:nowrap}
-
-
 /* Reliable drag surface for frameless Windows: a dedicated direct-hit strip.
    Interactive header controls remain outside this surface. */
 .topbar{flex-wrap:wrap}
@@ -769,7 +723,7 @@ body.native-shell .topbar .window-drag-strip{cursor:default!important}
 body.native-shell .topbar .window-drag-strip{height:0!important;min-height:0!important;pointer-events:none!important}
 
 /* Compact portrait layout: geometry only. Original WRLD colors, fonts, controls,
-   stars, visualizers, audio logic and animations are intentionally unchanged. */
+   stars, audio logic and animations are intentionally unchanged. */
 @media (max-width:900px){
   html,body{height:auto;min-height:100%}
   body{overflow-y:auto;overflow-x:hidden}
@@ -802,7 +756,6 @@ body.native-shell .topbar .window-drag-strip{height:0!important;min-height:0!imp
   .song-format{font-size:9px}
   .side{display:flex!important;width:100%;max-width:none;min-width:0;align-self:stretch;justify-self:stretch;margin:0;gap:10px}
   .now-playing-top{padding-bottom:8px}
-  .visualizer-wrap{height:165px;min-height:165px}
   .now-title{font-size:19px}
   .side-hint{display:none}
   .player.glass{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 8px;padding:10px;margin:0 0 8px;min-width:0}
@@ -854,12 +807,11 @@ body.wrld-settings-open #settingsPanel{display:flex;flex-direction:column;flex:1
 body.wrld-settings-open #settingsPanel.hidden{display:none!important}
 
 
-/* One continuous 800px night sky is painted from launch, then revealed.
-   Do not rescale or recreate its stars as the native window widens. */
-#starfield{left:0;right:auto;width:calc(var(--wrld-column,400px)*2)!important;height:100vh!important}
-.space-haze{left:0;right:auto;width:calc(var(--wrld-column,400px)*2);height:100vh}
+/* Render the night sky only across the visible window. */
+#starfield{left:0;right:0;width:100vw!important;height:100vh!important}
+.space-haze{left:0;right:0;width:100vw;height:100vh}
 @media(max-width:900px){
-  /* Match the expanded player's 215px height in the slim layout. */
+  /* Keep the compact player dock height. */
   body:not(.wrld-settings-open) #playerDock{
     height:215px;min-height:215px;padding:23px 13px;
   }
@@ -867,75 +819,9 @@ body.wrld-settings-open #settingsPanel.hidden{display:none!important}
   body:not(.wrld-settings-open) #playerDock .play-main{width:44px;height:44px}
 }
 
-/* Expandable audio-reactive drawer, sharing the expanded width with the player.
-   Preserve WRLD's existing monochrome surfaces and visualizer rendering. */
-/* Small vertical progress-like handle. Its invisible 25x64 hit target stays
-   reachable against the left music column in both window widths. */
-.visualizer-expand-tab{
- position:fixed;z-index:30;top:50%;left:calc(var(--wrld-column,400px) - 25px);transform:translateY(-50%);
- width:25px;height:72px;padding:0;display:grid;place-items:center;
- border:0;border-radius:0;background:transparent;box-shadow:none;
- color:rgba(255,255,255,.92);cursor:pointer;
- transition:color .24s ease;
-}
-.visualizer-expand-tab:hover,.visualizer-expand-tab:focus-visible{background:transparent;color:#fff;border:0}
-.visualizer-expand-tab:focus-visible{outline:1px solid rgba(255,255,255,.4);outline-offset:0}
-.visualizer-expand-tab span{
- display:block;width:5px;height:40px;border-radius:999px;
- background:currentColor;box-shadow:0 0 10px rgba(255,255,255,.28);
- transition:height .3s cubic-bezier(.22,1,.36,1),box-shadow .25s ease;
-}
-.visualizer-expand-tab:hover span{height:47px;box-shadow:0 0 14px rgba(255,255,255,.42)}
-body.wrld-reactive-expanded .visualizer-expand-tab{left:calc(var(--wrld-column,400px) - 25px)}
-.wrld-reactive-panel{
- display:flex;flex-direction:column;position:fixed;left:var(--wrld-column,400px);top:0;bottom:0;width:var(--wrld-column,400px);
- z-index:2;padding:18px 12px 18px 16px;overflow:hidden;border-left:1px solid rgba(255,255,255,.16);
- /* Animate the entire right-side BLUE PANEL vertically, not its inner canvas.
-    Clipping keeps Waveform and Spectrum at their true size throughout. */
- opacity:1;visibility:hidden;pointer-events:none;transform:none;
- clip-path:inset(50% 0 50% 0);
- transition:clip-path .75s cubic-bezier(.22,1,.36,1),visibility 0s linear .75s;
-}
-body.wrld-reactive-expanded .wrld-reactive-panel{
- visibility:visible;pointer-events:none;transition-delay:0s;
-}
-body.wrld-reactive-expanded.wrld-reactive-revealed .wrld-reactive-panel{
- visibility:visible;clip-path:inset(0 0 0 0);pointer-events:auto;
-}
-/* The blue-bordered visualizer fills the revealed panel at natural size.
-   Its header, canvas and footer are never separately transformed. */
-.wrld-reactive-panel .visualizer-wrap{
- opacity:1;visibility:visible;transform:none;clip-path:none;transition:none;
-}
-@media(prefers-reduced-motion:reduce){
- .wrld-reactive-panel{transition:none!important}
-}
-
-.wrld-reactive-panel .visualizer-wrap{display:block;flex:1 1 auto;width:100%;height:100%;min-height:0;max-height:none}
-body.wrld-reactive-expanded .app{width:var(--wrld-column,400px);min-width:var(--wrld-column,400px);max-width:var(--wrld-column,400px);margin-left:0;margin-right:0}
-body:not(.wrld-reactive-expanded) .app{max-width:var(--wrld-column,400px)}
-body:not(.wrld-settings-open) .app{transition:none}
-/* Keep the entire library and header at 400px; only the bottom track player
-   shares the full 800px window while expanded. */
-body.wrld-player-wide:not(.wrld-settings-open) #playerDock{
- position:fixed;z-index:6;left:12px;right:12px;bottom:12px;width:auto;
- max-width:none;margin:0;
- grid-template-columns:minmax(0,180px) minmax(0,1fr) minmax(95px,140px);
- gap:8px 12px;
-}
-body.wrld-player-wide:not(.wrld-settings-open) #playerDock .player-left{grid-column:1;grid-row:1 / 3}
-body.wrld-player-wide:not(.wrld-settings-open) #playerDock .center{grid-column:2;grid-row:1 / 3}
-body.wrld-player-wide:not(.wrld-settings-open) #playerDock .player-right{grid-column:3;grid-row:1 / 3;width:100%;max-width:none}
-body.wrld-reactive-expanded:not(.wrld-settings-open) .wrld-reactive-panel{bottom:245px}
-body.wrld-player-wide:not(.wrld-settings-open) #playerDock{
- height:215px;min-height:215px;padding:23px 22px;
-}
-body.wrld-player-wide:not(.wrld-settings-open) #playerDock .player-right .volume-value{display:block}
-body.wrld-player-wide:not(.wrld-settings-open) #playerDock .player-right .volume-label{display:none}
-/* Keep the original 400px music column pinned to the left at every
-   intermediate frame size. Auto-centering caused the collapse jump. */
+/* Keep the adaptive music column anchored to the left. */
 body:not(.wrld-settings-open) .app{
- width:var(--wrld-column,400px)!important;min-width:var(--wrld-column,400px)!important;max-width:var(--wrld-column,400px)!important;
+ width:min(100vw,var(--wrld-column,400px))!important;min-width:0!important;max-width:var(--wrld-column,400px)!important;
  margin-left:0!important;margin-right:0!important;
 }
 /* Use the available portrait height for additional songs rather than
@@ -947,11 +833,6 @@ body:not(.wrld-settings-open) #playerDock{
  position:fixed;z-index:6;left:12px;right:12px;bottom:5px;
  width:auto;max-width:none;margin:0;
 }
-body.wrld-player-wide:not(.wrld-settings-open) #playerDock{
- height:215px;min-height:215px;padding:23px 22px;
-}
-body.wrld-reactive-expanded:not(.wrld-settings-open) .wrld-reactive-panel{bottom:245px}
-
 /* WRLD integrated playback dock: remove the floating rounded-card frame.
    One quiet top boundary, a soft fade into the existing starfield, and no
    thick side/bottom borders. Does not change player functionality. */
@@ -979,9 +860,6 @@ body:not(.wrld-settings-open) #playerDock .queue-grip{
  body:not(.wrld-settings-open) #playerDock.player.glass{
   padding-left:15px;padding-right:15px;
  }
- body.wrld-player-wide:not(.wrld-settings-open) #playerDock.player.glass{
-  padding-left:24px;padding-right:24px;
- }
 }
 
 /* Now Playing heading, song title and artist belong to one compact
@@ -1006,18 +884,13 @@ body:not(.wrld-settings-open) .side{flex-shrink:0}
  body:not(.wrld-settings-open) .side{gap:0!important}
  body:not(.wrld-settings-open) .now-playing-top{padding-bottom:10px}
 }
-/* Reserve real vertical space for the dock in BOTH window modes.
+/* Reserve real vertical space for the dock.
    This keeps tracks and Now Playing above it rather than behind fixed controls. */
 @media(max-width:900px){
  /* Reserve the full dock height plus breathing room above it. */
- /* In slim mode, leave a small clear gap above the 215px dock rather
-    than wasting 49px of the song-list area. */
+ /* Leave a small clear gap above the dock. */
  body:not(.wrld-settings-open){
   --wrld-player-reserve:228px;
- }
- /* Keep expanded mode clearance unchanged for the Audio Reactive panel. */
- body.wrld-reactive-expanded:not(.wrld-settings-open){
-  --wrld-player-reserve:264px;
  }
  body:not(.wrld-settings-open) .app{
   height:100vh!important;min-height:0!important;
@@ -1037,14 +910,8 @@ body:not(.wrld-settings-open) .side{flex-shrink:0}
  body:not(.wrld-settings-open) .side{
   flex:0 0 auto;min-height:0;margin-top:0;margin-bottom:0;
  }
- body.wrld-reactive-expanded:not(.wrld-settings-open) .side{
-  margin-bottom:12px;
- }
  body:not(.wrld-settings-open) #playerDock.player.glass{
   bottom:0;max-height:calc(100vh - 70px);
- }
- body.wrld-reactive-expanded:not(.wrld-settings-open) .wrld-reactive-panel{
-  bottom:var(--wrld-player-reserve)!important;
  }
 }
 /* Up Next is portaled into a viewport layer, outside the translucent
@@ -1064,15 +931,6 @@ body:not(.wrld-settings-open) #queueDrawer.queue-drawer{
 body.wrld-queue-open:not(.wrld-settings-open) #queueDrawer.queue-drawer{
  opacity:1;visibility:visible;pointer-events:auto;transform:translateY(0);transition-delay:0s;
 }
-/* Expanded queue appears over the right-hand Audio Reactive frame, never
-   below the player controls or outside the native viewport. */
-body.wrld-reactive-expanded:not(.wrld-settings-open) #queueDrawer.queue-drawer{
- left:calc(var(--wrld-column,400px) + 2px);right:6px;bottom:calc(var(--wrld-player-reserve,264px) + 14px);
- width:auto;max-height:calc(100vh - var(--wrld-player-reserve,264px) - 26px);
-}
-body.wrld-reactive-expanded:not(.wrld-settings-open) #queueDrawer .queue-list{
- max-height:min(38vh,410px);
-}
 body:not(.wrld-settings-open) #queueDrawer .queue-drawer-inner{min-height:0;overflow:hidden}
 body:not(.wrld-settings-open) #queueDrawer .queue-drawer-body{padding:0 2px 5px}
 body:not(.wrld-settings-open) #queueDrawer .queue-list{
@@ -1082,24 +940,10 @@ body:not(.wrld-settings-open) #queueDrawer .queue-list{
  body:not(.wrld-settings-open) #queueDrawer.queue-drawer{transition:none!important}
 }
 
-/* Player position transitions are coordinated with native resizing.
-   The 215px dock smoothly grows with the frame; only its control groups
-   change layout once the available width has settled. */
+/* Transparent player dock with true white sliders. */
 body:not(.wrld-settings-open) #playerDock.player.glass{
  transition:background .28s ease,border-color .28s ease,box-shadow .28s ease;
 }
-body:not(.wrld-settings-open) #playerDock .player-left,
-body:not(.wrld-settings-open) #playerDock .center,
-body:not(.wrld-settings-open) #playerDock .player-right{
- will-change:transform;
-}
-@media(prefers-reduced-motion:reduce){
- body:not(.wrld-settings-open) #playerDock .player-left,
- body:not(.wrld-settings-open) #playerDock .center,
- body:not(.wrld-settings-open) #playerDock .player-right{will-change:auto}
-}
-/* Transparent Audio Reactive-inspired player dock with true white sliders.
-   Applied to both 400px and 800px layouts without changing dock geometry. */
 body:not(.wrld-settings-open) #playerDock .seek-shell .seek-track{
  background:rgba(255,255,255,.17);
 }
@@ -1115,15 +959,10 @@ body:not(.wrld-settings-open) #playerDock .volume-shell input::-moz-range-progre
 body:not(.wrld-settings-open) #playerDock .volume-shell input::-webkit-slider-thumb,
 body:not(.wrld-settings-open) #playerDock .volume-shell input::-moz-range-thumb{background:#fff}
 
-body.wrld-settings-open .visualizer-expand-tab,body.wrld-settings-open .wrld-reactive-panel{display:none!important}
-body.wrld-settings-open.wrld-reactive-expanded .app{width:100%;max-width:none}
-@media(prefers-reduced-motion:reduce){.visualizer-expand-tab,.visualizer-expand-tab span,.wrld-reactive-panel,body:not(.wrld-settings-open) .app{transition:none!important}}
-
-
 /* Desktop feature parity. Geometry is computed by the native monitor policy. */
 :root{--wrld-column:400px;--row-height:60px}
 [hidden]{display:none!important}
-body:not(.wrld-ready) .app,body:not(.wrld-ready) .visualizer-expand-tab,body:not(.wrld-ready) .wrld-reactive-panel,body:not(.wrld-ready) #queueDrawer{display:none!important}
+body:not(.wrld-ready) .app,body:not(.wrld-ready) #queueDrawer{display:none!important}
 #desktopSetup{position:fixed;z-index:45;inset:0;width:min(100vw,var(--wrld-column));margin:0 auto;padding:20px;overflow:auto;color:#f4f4f4}
 .setup-stage{min-height:100%;display:flex;flex-direction:column;gap:12px;text-align:center}
 .setup-center{margin:auto 0;text-align:center}
@@ -1152,14 +991,14 @@ body:not(.wrld-ready) .app,body:not(.wrld-ready) .visualizer-expand-tab,body:not
 .desktop-sort-popover button:hover{background:#ffffff12}.desktop-sort-popover button[aria-checked=true]{color:#fff;background:#ffffff0b}.desktop-sort-popover .sort-direction{border-top:1px solid #ffffff18;margin-top:4px}
 body:not(.wrld-settings-open) .app{height:100vh!important;min-height:0!important;display:flex!important;flex-direction:column;overflow:hidden;padding-bottom:var(--wrld-player-reserve)!important}
 body:not(.wrld-settings-open){--wrld-player-reserve:228px}
-body.wrld-reactive-expanded:not(.wrld-settings-open){--wrld-player-reserve:264px}
+
 body:not(.wrld-settings-open) .topbar{flex:0 0 auto}
 body:not(.wrld-settings-open) .main{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden;gap:10px}
 body:not(.wrld-settings-open) .library{height:auto!important;min-height:0;flex:1 1 auto;overflow:hidden;width:100%;max-width:none}
 body:not(.wrld-settings-open) .side{display:flex!important;flex:0 0 auto;min-height:0;width:100%;max-width:none;gap:0}
-body.wrld-reactive-expanded:not(.wrld-settings-open) .wrld-reactive-panel{bottom:var(--wrld-player-reserve)!important}
+
 body.wrld-settings-open .app{width:min(100vw,var(--wrld-column));min-width:0;max-width:none}
-body.wrld-settings-open.wrld-reactive-expanded .app{width:100vw}
+
 .song-list .song{height:var(--row-height);min-height:var(--row-height);max-height:var(--row-height);flex:none;content-visibility:visible;grid-template-columns:32px minmax(0,1fr) 34px 24px 24px!important;gap:5px!important;padding:6px 10px 6px 3px!important}
 .song-list .song-art{width:30px;height:30px}.song-list .song-format{display:block;min-width:0;width:34px}.song-list .song-tool{width:24px;min-width:0;padding:0}
 .song-list .song-title,.song-list .song-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1176,7 +1015,7 @@ body.wrld-settings-open.wrld-reactive-expanded .app{width:100vw}
 #queueDrawer.drag-target .queue-meta{color:#ddd;text-shadow:0 0 12px #fff7}#queueDrawer.drag-target::before{content:'';position:absolute;inset:0 0 auto;height:18px;pointer-events:none;background:linear-gradient(180deg,#ffffff35,transparent);animation:queue-attract 1s ease-in-out infinite}
 @keyframes queue-attract{0%,100%{transform:scaleY(.6)}50%{transform:scaleY(1.2)}}
 @keyframes queue-land{0%{opacity:1;transform:scaleY(1.4)}100%{opacity:0;transform:scaleY(.2)}}
-@media(max-height:750px){body:not(.wrld-settings-open){--wrld-player-reserve:164px}body.wrld-reactive-expanded:not(.wrld-settings-open){--wrld-player-reserve:180px}body:not(.wrld-settings-open) #playerDock.player.glass{height:154px!important;min-height:154px!important;padding:10px 13px!important}body:not(.wrld-settings-open) #queueDrawer.queue-drawer{bottom:164px;max-height:calc(100vh - 184px)}body.wrld-reactive-expanded:not(.wrld-settings-open) #queueDrawer.queue-drawer{bottom:calc(var(--wrld-player-reserve) + 6px)}body:not(.wrld-settings-open) .side .now-playing-top{padding-bottom:5px}.setup-wordmark{margin-bottom:24px}}
+@media(max-height:750px){body:not(.wrld-settings-open){--wrld-player-reserve:164px}body:not(.wrld-settings-open) #playerDock.player.glass{height:154px!important;min-height:154px!important;padding:10px 13px!important}body:not(.wrld-settings-open) #queueDrawer.queue-drawer{bottom:164px;max-height:calc(100vh - 184px)}body:not(.wrld-settings-open) .side .now-playing-top{padding-bottom:5px}.setup-wordmark{margin-bottom:24px}}
 @media(prefers-reduced-motion:reduce){.queue-magnetic-wave{animation:none!important}.song-drag-ghost{transition:none!important}}
 
 </style>
@@ -1184,19 +1023,6 @@ body.wrld-settings-open.wrld-reactive-expanded .app{width:100vw}
 <body>
 <canvas id="starfield" aria-hidden="true"></canvas>
 <div class="space-haze" aria-hidden="true"></div>
-<button id="visualizerExpandTab" class="visualizer-expand-tab" type="button" aria-label="Expand audio reactive visualizer" aria-expanded="false" aria-controls="reactivePanel" title="Expand audio reactive"><span aria-hidden="true"></span></button>
-<aside id="reactivePanel" class="wrld-reactive-panel" aria-label="Audio reactive visualizer" aria-hidden="true">
-      <div class="visualizer-wrap" id="visualizerWrap">
-        <div class="visualizer-head">
-          <span class="visualizer-kicker" id="visualizerKicker">AUDIO REACTIVE</span>
-          <span class="viz-status" id="vizStatus"><span class="viz-indicator"></span><span id="vizStatusText">READY</span></span>
-        </div>
-        <canvas id="visualizer" role="img" aria-label="Live audio spectrum reacting to the current song"></canvas>
-        <div class="visualizer-footer">
-          <div class="viz-modes" role="group" aria-label="Visualizer style"><button type="button" class="viz-mode" id="vizBars" aria-pressed="true">Spectrum</button><button type="button" class="viz-mode" id="vizWave" aria-pressed="false">Waveform</button></div><span class="visualizer-caption" id="visualizerCaption">LIVE SIGNAL</span>
-        </div>
-      </div>
-</aside>
 <section id="desktopSetup" hidden aria-label="WRLD setup">
  <div id="setupLogin" class="setup-stage" hidden><div class="setup-center"><div class="setup-wordmark">WRLD</div><h1>Welcome to WRLD.</h1><p>Sign in to keep your likes, playlists and listening history with your account.</p></div><button class="setup-primary" id="setupSignIn">G&nbsp; Continue with Google</button><small>Sign in once to get started.</small><button class="settings-button" id="setupCancelSignIn" hidden>Cancel sign-in</button><p class="setup-status" id="setupStatus" role="status"></p></div>
  <div id="setupSources" class="setup-stage" hidden><div class="setup-source-header">WRLD <button id="setupChangeAccount">Change account</button></div><div class="setup-center"><h1>Music sources</h1><p>Choose how you listen.</p><div class="setup-source"><span>☁</span><div><strong>WRLD Cloud</strong><small>The entire Juice WRLD discography</small></div><span class="green">✓</span></div><label class="setup-source"><span>▣</span><div><strong>Local player</strong><small>Optional · Music on your computer</small></div><input id="setupLocal" type="checkbox" class="settings-toggle"></label></div><button id="setupContinue" class="setup-primary">Let's go →</button><small>Change local player availability later in Settings.</small></div>
@@ -1533,7 +1359,6 @@ function syncTrackUI(){
   $('playerDock').classList.toggle('is-playing',playing);
   $('playBtn').setAttribute('aria-label',playing?'Pause':'Play');
   $('playBtn').title=playing?'Pause':'Play';
-  updateVisualizerLabels();
   updateNowLike();
   if(state.highlightedId!==state.currentId){
     const previous=$('songList').querySelector('.song.playing');
@@ -2250,14 +2075,14 @@ async function playTrack(id,preserveOrder=false,index=null,automatic=false){
  state.playIndex=index===null?state.playOrder.indexOf(id):index;
  state.currentId=id;refillRolling();
  audio.src=(state.cloudSource==='cloud'?'/cloud/media/':'/media/')+encodeURIComponent(id);
- applyVolumeEnvelope();ensureAudioAnalysis();syncTrackUI();renderVirtualRows(true);renderQueue();prefetchUpcoming();
+ applyVolumeEnvelope();syncTrackUI();renderVirtualRows(true);renderQueue();prefetchUpcoming();
  try{await audio.play();if(generation===playbackEpoch)recordPlayed(id)}
  catch(e){if(generation===playbackEpoch){if(state.cloudSource==='cloud')retryCloudPlayback();else{playIntent=false;toast('This file could not be played')}}}
 }
 async function togglePlay(){
  if(!state.currentId){if(state.filtered.length)playTrack(state.filtered[0].id);return}
  if(playIntent){playIntent=false;clearTimeout(retryTimer);retryTimer=0;clearTimeout(stallTimer);audio.pause();syncTrackUI();pulseCloudContinuity(true);return}
- markCloudAction();playIntent=true;ensureAudioAnalysis();syncTrackUI();
+ markCloudAction();playIntent=true;syncTrackUI();
  const generation=playbackEpoch;
  try{
   if(pendingCloudResume!=null){
@@ -2391,7 +2216,7 @@ function applyDisplayLayout(layout){
 }
 let layoutBusy=false;
 async function syncDisplay(){
- if(layoutBusy||reactiveResizeBusy||!nativeUI()?.display_layout)return;
+ if(layoutBusy||!nativeUI()?.display_layout)return;
  layoutBusy=true;try{applyDisplayLayout(await nativeUI().display_layout())}catch{}finally{layoutBusy=false}
 }
 function renderSetup(){
@@ -2876,193 +2701,6 @@ document.addEventListener('keydown',e=>{
 });
 
 
-// Visualizer runs through the Web Audio API. It is connected to the SAME audio element
-// used for normal playback; no microphone access, third-party API, or fake music loop.
-let wrldAudioCtx=null,wrldAnalyser=null,wrldFrequency=null,wrldWaveSamples=null;
-let wrldVisualizerMode='spectrum',wrldVizFrames=0,wrldLastPeak=0,wrldAudioAnalysisError=false;
-let wrldDisplayMode='spectrum';
-try{
- const saved=localStorage.getItem('wrld-visual-mode-v1');
- if(saved==='waveform'||(!saved&&localStorage.getItem('wrld-viz-mode-v8')==='waveform'))wrldDisplayMode='waveform';
-}catch{}
-wrldVisualizerMode=wrldDisplayMode;
-function ensureAudioAnalysis(){
-  try{
-    const AC=window.AudioContext||window.webkitAudioContext;
-    if(!AC){wrldAudioAnalysisError=true;return}
-    if(!wrldAudioCtx){
-      wrldAudioCtx=new AC();
-      const source=wrldAudioCtx.createMediaElementSource(audio);
-      wrldAnalyser=wrldAudioCtx.createAnalyser();
-      wrldAnalyser.fftSize=1024;
-      wrldAnalyser.smoothingTimeConstant=.78;
-      wrldAnalyser.minDecibels=-90;wrldAnalyser.maxDecibels=-15;
-      source.connect(wrldAnalyser);
-      wrldAnalyser.connect(wrldAudioCtx.destination);
-      wrldFrequency=new Uint8Array(wrldAnalyser.frequencyBinCount);
-      wrldWaveSamples=new Uint8Array(wrldAnalyser.fftSize);
-    }
-    if(wrldAudioCtx.state==='suspended')wrldAudioCtx.resume().catch(()=>{});
-  }catch(err){
-    wrldAudioAnalysisError=true;
-    console.warn('WRLD visualizer unavailable:',err);
-  }
-}
-function updateVisualizerLabels(){
- const t=currentTrack(),playing=!!t&&!audio.paused;
- $('visualizerWrap').classList.toggle('is-playing',playing);
- $('vizStatus').classList.toggle('is-playing',playing);
- $('vizStatus').classList.toggle('is-paused',!!t&&!playing);
- $('vizStatusText').textContent=wrldAudioAnalysisError?'UNAVAILABLE':playing?'PLAYING':t?'PAUSED':'READY';
- updateDesktopConstellations();
-}
-function initAudioVisualizer(){
-  const canvas=$('visualizer'),ctx=canvas?.getContext('2d');
-  if(!ctx)return;
-  let width=0,height=0,dpr=1,lastTime=0,shade=null;
-  const barCount=51,levels=new Float32Array(barCount),ySmoothed=new Float32Array(barCount);
-  const modes={spectrum:$('vizBars'),waveform:$('vizWave')};
-  function setMode(mode){
-    if(!modes[mode])mode='spectrum';
-    wrldDisplayMode=mode;
-    wrldVisualizerMode=mode;
-    for(const [name,button] of Object.entries(modes))button.setAttribute('aria-pressed',String(name===mode));
-    canvas.setAttribute('aria-label',mode==='waveform'?'Live music waveform':'Live music frequency spectrum');
-    try{localStorage.setItem('wrld-visual-mode-v1',mode)}catch{}
-    if(!audio.paused)ensureAudioAnalysis();
-    updateVisualizerLabels();
-  }
-  for(const [name,button] of Object.entries(modes))button.addEventListener('click',()=>setMode(name));
-  setMode(wrldDisplayMode);
-  function resize(){
-    // Layout dimensions stay stable during the center-out clip animation.
-    // Transformed bounding rects can otherwise rescale waveform amplitudes.
-    const nextWidth=Math.max(1,canvas.clientWidth);
-    const nextHeight=Math.max(1,canvas.clientHeight);
-    const nextDpr=Math.min(2,Math.max(1,window.devicePixelRatio||1));
-    if(width===nextWidth&&height===nextHeight&&dpr===nextDpr)return;
-    width=nextWidth;height=nextHeight;
-    dpr=nextDpr;
-    canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
-    ctx.setTransform(dpr,0,0,dpr,0,0);
-    shade=ctx.createLinearGradient(0,height*.2,0,height*.8);
-    shade.addColorStop(0,'rgba(225,225,225,.45)');
-    shade.addColorStop(.5,'rgba(255,255,255,1)');
-    shade.addColorStop(1,'rgba(225,225,225,.43)');
-  }
-  function setupCanvas(){
-    ctx.clearRect(0,0,width,height);
-    const cy=height*.50;
-    // Low-key horizontal signal baseline behind the bright center.
-    ctx.save();
-    ctx.beginPath();ctx.moveTo(10,cy);ctx.lineTo(width-10,cy);
-    ctx.lineWidth=1;ctx.strokeStyle='rgba(230,230,230,.19)';
-    ctx.shadowBlur=10;ctx.shadowColor='rgba(255,255,255,.30)';ctx.stroke();
-    ctx.restore();
-  }
-  function spectrum(dt,playing){
-    if(playing&&wrldAnalyser)wrldAnalyser.getByteFrequencyData(wrldFrequency);
-    const left=12,span=Math.max(1,width-24),centerY=height*.50;
-    const gap=2.25,barWidth=Math.max(1.3,(span-(barCount-1)*gap)/barCount);
-    const actualGap=Math.max(0,(span-barCount*barWidth)/Math.max(1,barCount-1));
-    const maxHalf=Math.min(height*.32,155);
-    let maxLevel=0;
-    // Gentle central envelope gives the visualizer its sculpted silhouette;
-    // frequencies and motion continue to come from actual audio analysis.
-    ctx.save();
-    ctx.lineCap='round';
-    for(let i=0;i<barCount;i++){
-      const f=i/(barCount-1);
-      const distance=Math.abs(f-.5)*2;
-      const centerShape=.14+.86*Math.pow(Math.max(0,1-distance),1.28);
-      const bin=Math.min(wrldFrequency?wrldFrequency.length-4:0,Math.floor(3+Math.pow(f,1.85)*420));
-      const sample=playing&&wrldFrequency?(wrldFrequency[bin]+wrldFrequency[bin+1]+wrldFrequency[bin+2])/765:0;
-      const target=playing?Math.pow(Math.max(0,sample),1.15):0;
-      const attack=Math.min(1,dt*21),release=Math.min(1,dt*6);
-      levels[i]+=(target-levels[i])*(target>levels[i]?attack:release);
-      maxLevel=Math.max(maxLevel,levels[i]);
-      const intensity=playing?levels[i]:0;
-      const half=1.2+intensity*maxHalf*centerShape;
-      const x=left+i*(barWidth+actualGap)+barWidth*.5;
-      const alpha=playing?.52+.48*Math.min(1,intensity*1.75):.25;
-      ctx.globalAlpha=alpha;
-      ctx.strokeStyle=shade;
-      ctx.lineWidth=barWidth;
-      ctx.shadowBlur=playing?8:2;
-      ctx.shadowColor='rgba(255,255,255,.70)';
-      ctx.beginPath();ctx.moveTo(x,centerY-half);ctx.lineTo(x,centerY+half);ctx.stroke();
-    }
-    ctx.restore();
-    wrldLastPeak=maxLevel;
-  }
-  function waveform(dt,playing){
-    if(playing&&wrldAnalyser)wrldAnalyser.getByteTimeDomainData(wrldWaveSamples);
-    const mid=height*.5,amp=Math.min(height*.31,150),segments=180;
-    const samples=wrldWaveSamples;
-    let peak=0;
-    ctx.save();
-    ctx.beginPath();
-    for(let i=0;i<=segments;i++){
-      const raw=(playing&&samples)?(samples[Math.floor(i/segments*(samples.length-1))]-128)/128:0;
-      peak=Math.max(peak,Math.abs(raw));
-      const distance=Math.abs(i/segments-.5)*2;
-      const envelope=.25+.75*Math.pow(Math.max(0,1-distance),.8);
-      const x=12+i/segments*(width-24),y=mid-raw*amp*envelope;
-      if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
-    }
-    ctx.lineJoin='round';ctx.lineCap='round';ctx.lineWidth=1.9;
-    ctx.strokeStyle=playing?'rgba(255,255,255,.96)':'rgba(205,205,205,.36)';
-    ctx.shadowBlur=playing?12:2;ctx.shadowColor='rgba(255,255,255,.8)';
-    ctx.stroke();
-    ctx.restore();
-    wrldLastPeak=peak;
-  }
-  let visualizerFrame=0;
-  function visualizerVisible(){
-    return !document.hidden&&document.body.classList.contains('wrld-reactive-expanded');
-  }
-  function requestVisualizerFrame(){
-    if(!visualizerFrame&&visualizerVisible())visualizerFrame=requestAnimationFrame(frame);
-  }
-  function frame(time){
-    visualizerFrame=0;
-    if(!visualizerVisible()||width<2||height<2)return;
-    requestVisualizerFrame();
-    const playing=!!state.currentId&&!audio.paused&&!!wrldAnalyser&&wrldAudioCtx?.state==='running';
-    // Full 30 fps when viewed; lower to 4 fps when unfocused or paused.
-    const interval=!document.hasFocus()?250:playing?33:250;
-    if(time-lastTime<interval)return;
-    const dt=Math.min(.12,Math.max(.008,(time-lastTime||33)/1000));lastTime=time;
-    setupCanvas();
-    if(wrldVisualizerMode==='waveform')waveform(dt,playing);
-    else spectrum(dt,playing);
-    wrldVizFrames++;
-  }
-  resize();
-  if('ResizeObserver' in window)new ResizeObserver(resize).observe(canvas);
-  else window.addEventListener('resize',resize,{passive:true});
-  document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){
-      if(visualizerFrame)cancelAnimationFrame(visualizerFrame);
-      visualizerFrame=0;
-    }else{lastTime=0;requestVisualizerFrame()}
-  });
-  window.addEventListener('wrld-reactive-visibility',()=>{
-    if(!visualizerVisible()){
-      if(visualizerFrame)cancelAnimationFrame(visualizerFrame);
-      visualizerFrame=0;
-    }else{lastTime=0;requestVisualizerFrame()}
-  });
-  window.addEventListener('focus',()=>{lastTime=0;requestVisualizerFrame()});
-  requestVisualizerFrame();
-  window.__wrldVisualizerStatus=()=>({frames:wrldVizFrames,mode:wrldVisualizerMode,peak:wrldLastPeak,audioContextState:wrldAudioCtx?.state||'not yet started',playing:!audio.paused,currentTrack:state.currentId,canvasWidth:width,analysisError:wrldAudioAnalysisError});
-}
-audio.addEventListener('play',()=>{ensureAudioAnalysis();updateVisualizerLabels()});
-audio.addEventListener('pause',updateVisualizerLabels);
-audio.addEventListener('ended',updateVisualizerLabels);
-initAudioVisualizer();
-// Retain Android-inspired constellations as the third visualization.
-
 function initStarfield(){
  const canvas=$('starfield');
  const ctx=canvas.getContext('2d',{alpha:false,desynchronized:true});
@@ -3071,7 +2709,7 @@ function initStarfield(){
  const delay=()=>random(3000,8000);
  const STAR_FPS=25; // Android-style low-power twinkling at 25 FPS
  let width=1,height=1,dpr=1,stars=[],meteors=[],giantComets=[],lastPaint=0,nextMeteor=0,starsDrawn=0,lastCometTime=0,cometCount=0;
- let spriteSmall=null,spriteLarge=null,twinkleCount=0;
+ let spriteSmall=null,spriteLarge=null,twinkleCount=0,starSceneWidth=1,starSceneHeight=1;
 
  // Cache the soft halos once. No per-star radial gradient is created during animation.
  function createStarSprite(size){
@@ -3091,18 +2729,21 @@ function initStarfield(){
  spriteLarge=createStarSprite(16);
 
  function resize(){
-   // The backdrop always occupies the complete 800px expanded world, even
-   // when the native frame initially reveals only its leftmost 400px.
-   // A change in window width must not reseed or redraw the star positions.
-   const sceneWidth=Math.max(1,(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--wrld-column"))||400)*2);
+   // Allocate a canvas only as wide as the visible window.
+   const sceneWidth=Math.max(1,canvas.clientWidth);
    const sceneHeight=Math.max(1,window.innerHeight);
    const nextDpr=Math.min(1.45,Math.max(1,window.devicePixelRatio||1));
    if(stars.length&&width===sceneWidth&&height===sceneHeight&&dpr===nextDpr)return;
+   if(stars.length&&(starSceneWidth!==sceneWidth||starSceneHeight!==sceneHeight)){
+     const sx=sceneWidth/starSceneWidth,sy=sceneHeight/starSceneHeight;
+     stars.forEach(star=>{star.x*=sx;star.y*=sy});
+   }
+   starSceneWidth=sceneWidth;starSceneHeight=sceneHeight;
    width=sceneWidth;height=sceneHeight;dpr=nextDpr;
    canvas.width=Math.floor(width*dpr);canvas.height=Math.floor(height*dpr);
    ctx.setTransform(dpr,0,0,dpr,0,0);
    const count=Math.max(270,Math.min(635,Math.round(width*height/3200)));
-   // Only seed the sky at launch or on an actual display-height/DPR change.
+   // Seed the sky at launch and keep the star positions on resize.
    // Preserve the current stars when the scene's pixel buffer needs rebuilding.
    if(!stars.length){
      stars=Array.from({length:count},()=>{
@@ -3245,7 +2886,7 @@ function initStarfield(){
  window.__wrldStarStatus=()=>({frames:starsDrawn,numberOfStars:stars.length,firstStarX:stars[0]?.x,direction:'right-to-left',twinkling:twinkleCount,targetFPS:STAR_FPS});
  window.__wrldCometStatus=()=>({triggered:cometCount,active:giantComets.length});
 }
-initStarfield();updateProgress();updateVisualizerLabels();
+initStarfield();updateProgress();
 
 // WRLD desktop bridge and release update controls. Optional in ordinary browser mode.
 const nativeUI = () => window.pywebview?.api;
@@ -3289,96 +2930,6 @@ $('installUpdate').addEventListener('click',async()=>{
   const btn=$('installUpdate');btn.disabled=true;updateStatus('Downloading and verifying update. WRLD will restart when ready...');
   try{const result=await nativeUI().install_update();updateStatus(result.message||'Update ready. Restarting...')}
   catch(e){updateStatus('Installation failed: '+String(e));btn.disabled=false}
-});
-// The left column stays 400px; the right 400px holds Audio Reactive, while the bottom player stretches across both.
-const reactiveTab=$('visualizerExpandTab');
-let reactiveResizeBusy=false;
-let reactiveRevealTimer=0;
-function updateReactiveTab(expanded){
- reactiveTab.setAttribute('aria-expanded',String(expanded));
- reactiveTab.setAttribute('aria-label',expanded?'Collapse audio reactive visualizer':'Expand audio reactive visualizer');
- reactiveTab.title=expanded?'Collapse audio reactive':'Expand audio reactive';
- $('reactivePanel').setAttribute('aria-hidden',String(!expanded));
-}
-/* Animate the actual positions of the three player groups, rather than
-   abruptly jumping between the slim two-row and extended three-column grid. */
-function setPlayerWide(wide){
- const groups=['.player-left','.center','.player-right'].map(sel=>$('playerDock').querySelector(sel));
- const before=groups.map(el=>el.getBoundingClientRect());
- document.body.classList.toggle('wrld-player-wide',wide);
- if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
- groups.forEach((el,i)=>{
-  const after=el.getBoundingClientRect();
-  const dx=before[i].left-after.left,dy=before[i].top-after.top;
-  if(Math.abs(dx)<1&&Math.abs(dy)<1)return;
-  if(el.getAnimations)el.getAnimations().forEach(animation=>animation.cancel());
-  el.animate([
-   {transform:`translate(${dx}px,${dy}px)`,opacity:.82},
-   {transform:'translate(0px,0px)',opacity:1}
-  ],{duration:460,easing:'cubic-bezier(.22,1,.36,1)'});
- });
-}
-reactiveTab.addEventListener('click',async()=>{
- // Keep pin changes separate from the native size-only resize operation.
- if(reactiveResizeBusy||alwaysOnTopBusy)return;
- if(document.body.classList.contains('wrld-queue-open'))setQueueOpen(false);
- const expanded=!document.body.classList.contains('wrld-reactive-expanded');
- const api=nativeUI();
- reactiveResizeBusy=true;
- reactiveTab.disabled=true;
- $('alwaysOnTopBtn').disabled=true;
- clearTimeout(reactiveRevealTimer);
- reactiveRevealTimer=0;
- try{
-  if(expanded){
-   // Keep the whole right-hand blue panel clipped to its center line while
-   // the native window opens. Its contents stay at original dimensions.
-   document.body.classList.remove('wrld-reactive-revealed');
-   document.body.classList.add('wrld-reactive-expanded');
-   window.dispatchEvent(new Event('wrld-reactive-visibility'));
-   updateReactiveTab(true);
-   if(api?.set_visualizer_expanded){
-    const resized=await api.set_visualizer_expanded(true);
-    if(!resized)throw new Error('Window resize unavailable');
-   }
-   window.dispatchEvent(new Event('resize'));
-   setPlayerWide(true);
-   // Open the complete blue frame vertically, 200ms after window expansion.
-   reactiveRevealTimer=setTimeout(()=>{
-    if(document.body.classList.contains('wrld-reactive-expanded')){
-     document.body.classList.add('wrld-reactive-revealed');
-    }
-    reactiveRevealTimer=0;
-   },200);
-  }else{
-   // Old CRT shutdown: collapse the ENTIRE panel to its center first,
-   // then shrink the native window. No duplicated borders or stretched wave.
-   document.body.classList.remove('wrld-reactive-revealed');
-   setPlayerWide(false);
-   await new Promise(resolve=>setTimeout(resolve,750));
-   document.body.classList.remove('wrld-reactive-expanded');
-   window.dispatchEvent(new Event('wrld-reactive-visibility'));
-   updateReactiveTab(false);
-   if(api?.set_visualizer_expanded){
-    const resized=await api.set_visualizer_expanded(false);
-    if(!resized)throw new Error('Window resize unavailable');
-   }
-   window.dispatchEvent(new Event('resize'));
-  }
- }catch(error){
-  clearTimeout(reactiveRevealTimer);
-  reactiveRevealTimer=0;
-  document.body.classList.toggle('wrld-reactive-expanded',!expanded);
-  window.dispatchEvent(new Event('wrld-reactive-visibility'));
-  document.body.classList.toggle('wrld-reactive-revealed',!expanded);
-  document.body.classList.toggle('wrld-player-wide',!expanded);
-  updateReactiveTab(!expanded);
-  console.error('Could not change WRLD window width',error);
- }finally{
-  reactiveResizeBusy=false;
-  reactiveTab.disabled=false;
-  $('alwaysOnTopBtn').disabled=false;
- }
 });
 function connectNativeChrome(){
   const api=nativeUI();

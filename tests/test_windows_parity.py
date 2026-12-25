@@ -13,16 +13,18 @@ class LayoutTests(unittest.TestCase):
     def test_work_area_and_monitor_positions(self):
         for work,dpi in [((0,0,2560,1040),96),((0,0,1280,680),96),((-1920,40,0,1080),96),((0,0,3840,2100),192),((0,0,1440,2560),144)]:
             for scale in (.8,1,1.25):
-                slim=calculate_layout(work,dpi,scale,False)
-                wide=calculate_layout(work,dpi,scale,True)
-                self.assertEqual((slim.x,slim.y),work[:2])
-                self.assertEqual(wide.height,work[3]-work[1])
-                self.assertEqual(wide.width,slim.width*2)
-                self.assertLessEqual(wide.width,work[2]-work[0])
-                self.assertAlmostEqual(slim.css_column,slim.width*96/dpi)
+                layout=calculate_layout(work,dpi,scale)
+                self.assertEqual((layout.x,layout.y),work[:2])
+                self.assertEqual(layout.height,work[3]-work[1])
+                self.assertEqual(layout.width,layout.column)
+                self.assertLessEqual(layout.width,work[2]-work[0])
+                self.assertAlmostEqual(layout.css_column,layout.width*96/dpi)
     def test_original_proportion(self):
         self.assertEqual(calculate_layout((0,0,2560,1080)).width,400)
-        self.assertEqual(calculate_layout((0,0,3840,2160),192,1,True).css_column,400)
+        self.assertEqual(calculate_layout((0,0,3840,2160),192,1).css_column,400)
+
+    def test_small_work_area_uses_available_width(self):
+        self.assertEqual(calculate_layout((0,0,300,650)).width,300)
 
 class SetupTests(unittest.TestCase):
     def test_fresh_and_migrate_and_persist(self):

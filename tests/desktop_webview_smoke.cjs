@@ -11,6 +11,10 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
  await page.addInitScript(()=>{
   const account={complete:false,localEnabled:false,configured:false,profile:null,scale:1};
   let paused=true,signInAttempts=0;
+  window.audioAnalysisCalls=0;
+  window.AudioContext=window.webkitAudioContext=function(){
+    window.audioAnalysisCalls++;throw new Error('Audio analyser must not start');
+  };
   Object.defineProperty(HTMLMediaElement.prototype,'paused',{configurable:true,get(){return paused}});
   HTMLMediaElement.prototype.play=function(){paused=false;this.dispatchEvent(new Event('play'));return Promise.resolve()};
   HTMLMediaElement.prototype.pause=function(){paused=true;this.dispatchEvent(new Event('pause'))};
@@ -21,7 +25,7 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
     sign_out_google:async()=>{Object.assign(account,{configured:false,profile:null});return {...account}},
     set_local_enabled:async enable=>{account.localEnabled=enable;return {...account}},
     display_layout:async()=>({css_column:400}),set_display_scale:async scale=>({css_column:400*scale}),
-    set_visualizer_expanded:async()=>true,set_always_on_top:async enabled=>({success:true,enabled}),
+    set_always_on_top:async enabled=>({success:true,enabled}),
     window_action:async()=>true,prefetch_cloud:async()=>true,check_for_updates:async()=>({available:false,message:'Current'}),
     version_info:async()=>({version:'test',repository:'test/test'})
   }};
@@ -81,11 +85,23 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
  const before=calls.filter(x=>x.startsWith('/cloud/media/')).length;
  await page.locator('#songList .song').first().click();
  assert.equal(calls.filter(x=>x.startsWith('/cloud/media/')).length,before);
- await page.setViewportSize({width:800,height:1040});await page.locator('#visualizerExpandTab').click();
- await page.waitForFunction(()=>document.body.classList.contains('wrld-reactive-revealed'));
- const layout=await page.locator('.app').boundingBox();assert.ok(Math.abs(layout.width-400)<3,JSON.stringify(layout));
+ // Playback uses the media element directly; neither cloud nor local starts an analyser.
+ assert.equal(await page.evaluate(()=>window.audioAnalysisCalls),0);
+ assert.equal(await page.locator('#visualizer, #visualizerExpandTab, #reactivePanel').count(),0);
+ assert.equal(await page.locator('canvas').count(),1);
+ await page.locator('#openQueueButton').click();
+ await page.locator('#queueDrawer').waitFor({state:'visible'});
+ const queue=await page.locator('#queueDrawer').boundingBox(),dock=await page.locator('#playerDock').boundingBox();
+ assert.ok(queue.x>=0&&queue.x+queue.width<=400&&queue.y+queue.height<=dock.y+2);
+ await page.locator('#queueClose').click();
+ // A smaller display stays a single, in-bounds column without expansion.
+ await page.setViewportSize({width:320,height:690});
+ const layout=await page.locator('.app').boundingBox();
+ assert.ok(layout.x>=0&&layout.x+layout.width<=321,JSON.stringify(layout));
+ assert.equal(await page.locator('#starfield').evaluate(el=>el.clientWidth),320);
+ await page.setViewportSize({width:400,height:1040});
  await page.screenshot({path:'wrld-desktop-smoke.png'});
  assert.deepEqual(errors,[]);
- console.log('Desktop WebView smoke: first run, optional sources, virtual rows, luck settings, rolling queue, Play Next, sort, offline switch, and expanded layout passed.');
+ console.log('Desktop WebView smoke: first run, optional sources, virtual rows, luck settings, rolling queue, Play Next, sort, offline switch, and compact layout without an audio analyser passed.');
  await browser.close();
 })().catch(e=>{console.error(e);process.exit(1)});

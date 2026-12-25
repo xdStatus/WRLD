@@ -55,8 +55,8 @@ durations. Cloud playback uses a bounded 500 MiB private range-block cache keyed
 session and object revision. Local playback and local collections do not use WRLD Cloud.
 
 Desktop widths are calculated from the current monitor's work area and DPI; the
-collapsed width is approximately 400/1080 of the available height, with a usable
-minimum and a fit limit, and expanded mode doubles it. Settings offers an 80–125%
+single-column width is approximately 400/1080 of the available height, with a usable
+minimum and a fit limit. Settings offers an 80–125%
 window scale. The taskbar is respected and native topmost/minimize behavior is retained.
 The desktop opens directly to setup or the library. No launch animation or preview is included.
 
