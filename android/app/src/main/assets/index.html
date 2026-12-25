@@ -242,6 +242,25 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:1px solid 
 .queue-meta{font-size:11px;color:#aaa;line-height:1.4;margin:0 0 11px}
 .queue-list{flex:1;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .queue-row{display:grid;grid-template-columns:minmax(0,1fr) 36px;align-items:center;min-height:59px;border-bottom:1px solid rgba(255,255,255,.09);gap:4px}
+.queue-row:not(.is-current){grid-template-columns:minmax(0,1fr) 36px 36px}
+.queue-reorder{min-height:44px;touch-action:none;display:flex;align-items:center;justify-content:center;color:#999;user-select:none;cursor:grab}
+.queue-reorder svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+.queue-row.is-reordering{opacity:.45;background:rgba(255,255,255,.06)}
+.queue-row.drop-before{box-shadow:inset 0 2px 0 #eee}
+.queue-row.drop-after{box-shadow:inset 0 -2px 0 #eee}
+.stats-trigger{display:inline-flex;align-items:center;gap:6px;padding:9px 11px;border:1px solid rgba(255,255,255,.17);border-radius:10px;color:#ddd;font-size:11px;white-space:nowrap}
+.stats-trigger[hidden]{display:none}
+.stats-trigger svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round}
+.stats-month{width:100%;margin:8px 0 15px;background:#151515;color:#eee;border:1px solid #444;border-radius:10px;padding:11px;font:inherit}
+.stats-summary{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:16px}
+.stats-total{padding:13px;border:1px solid #363636;border-radius:12px;background:#151515}
+.stats-total strong{display:block;font-size:22px;margin-top:6px;color:#fff}
+.stats-total small,.stats-track small,.stats-note{color:#aaa}
+.stats-track{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #303030}
+.stats-track span:first-child{min-width:0;flex:1}
+.stats-track strong,.stats-track small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.stats-track strong{font-size:13px;margin-bottom:4px}
+.stats-track span:last-child{font-size:12px;color:#ccc;white-space:nowrap}
 .queue-row.is-current{border-left:2px solid #eee;padding-left:9px;background:rgba(255,255,255,.04)}
 .queue-row-main{display:flex;align-items:center;gap:11px;min-width:0;text-align:left;padding:10px 3px;width:100%}
 .queue-row-main:active{background:rgba(255,255,255,.07)}
@@ -435,6 +454,7 @@ body.is-onboarding #sortPopover,body.is-onboarding #overlay{display:none!importa
  <div class="content-stage" id="viewStage">
  <div class="toolbar">
   <div class="toolbar-left"><span class="toolbar-title" id="sectionTitle">All songs</span><span class="toolbar-sub" id="sectionSubtitle">Loading library…</span></div>
+  <button id="statsTrigger" type="button" class="stats-trigger" hidden aria-label="Listening statistics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V13M10 20V8M16 20V4M22 20H2"/></svg>Stats</button>
   <div id="sortGroup" class="sort-tools">
    <button id="sortTrigger" class="sort-trigger" type="button" aria-haspopup="dialog" aria-controls="sortPopover" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true" class="sort-direction"><path d="M12 19V5m-5 5 5-5 5 5"/></svg><span id="sortLabel">Title</span><svg viewBox="0 0 24 24" aria-hidden="true" class="sort-caret"><path d="m6 9 6 6 6-6"/></svg></button>
   </div>
@@ -468,7 +488,7 @@ body.is-onboarding #sortPopover,body.is-onboarding #overlay{display:none!importa
    <div class="sheet-head"><h2>Up Next</h2><button class="close" type="button" id="closeQueue" aria-label="Collapse queue">×</button></div>
    <p class="queue-meta" id="queueMeta">Songs waiting to play</p>
    <div class="queue-list" id="queueList"></div>
-   <div class="queue-footer" id="queueFooter">Tap a song to play it, or × to remove it from Up Next. Your music stays on your device.</div>
+   <div class="queue-footer" id="queueFooter">Hold the handle to reorder. Tap a song to play it or × to remove it.</div>
   </div>
  </section>
  <div class="transport">
@@ -647,7 +667,7 @@ function libraryPresentation(state){
  else if(state.permission&&!cloud){emptyTitle="No songs here yet";emptyCopy="Allow music access in Android Settings and reopen WRLD."}
  else if(state.query.trim()&&count){emptyTitle="No matching songs";emptyCopy="Try changing your search."}
  return {heading:heading,emptyTitle:emptyTitle,emptyCopy:emptyCopy,
-  queueFooter:"Tap a song to play it, or × to remove it from Up Next. "+(cloud?"Music streams from WRLD Cloud.":"Your music stays on your device."),
+  queueFooter:"Hold the handle to reorder. Tap a song to play it, or × to remove it. "+(cloud?"Music streams from WRLD Cloud.":"Your music stays on your device."),
   rescan:cloud?"Refresh songs indexed in WRLD Cloud":"Refresh songs indexed on your phone"};
 }
 function refreshLibraryPresentation(){
@@ -1078,6 +1098,7 @@ function setView(name,id,fromQuickNav){
 function render(){
  resetTrackWindow();
  var isSettings=app.view==="settings";
+ el("statsTrigger").hidden=app.view!=="history";
  document.querySelector(".shell").classList.toggle("is-settings",isSettings);
  document.querySelector(".search-wrap").style.display=isSettings?"none":"flex";
  document.querySelector(".shuffle-all-row").style.display=isSettings?"none":"flex";
@@ -1330,6 +1351,7 @@ function renderSettings(){
   '<div class="settings-panel"><div class="settings-about"><div class="settings-about-title">WRLD</div>'+
    '<div class="settings-about-version">Android v'+esc(app.version)+' (beta)</div>'+ 
    '<div class="settings-about-listening">Total listening time: <strong id="totalListeningTime">'+fmtListening(app.listeningMs)+'</strong></div>'+
+   '<button class="settings-action" type="button" data-listening-stats="1"><span>Listening statistics<small>Monthly listening on this device</small></span><span aria-hidden="true">›</span></button>'+
    '<div class="settings-about-desc">Local and private WRLD Cloud playback powered by Android Media3. Cloud music streams from your private Cloudflare R2 library over HTTPS. Your playback preferences stay on this device.</div></div></div>'+
   '</div>';
  el("list").innerHTML=out;
@@ -1348,6 +1370,7 @@ function setQueueOpen(value){
 }
 function closeQueue(){
  if(!isQueueOpen())return;
+ endQueueReorder(true);
  el("openQueueButton").focus();
  setQueueOpen(false);
  call("closeQueue");
@@ -1364,6 +1387,8 @@ function openQueue(){
 }
 function toggleQueue(){if(isQueueOpen())closeQueue();else openQueue()}
 function renderQueue(){
+ endQueueReorder(true);
+ var previousScroll=el("queueList").scrollTop;
  var count=Math.max(0,queueItems.length-1);
  el("queueMeta").textContent=count+" upcoming song"+(count===1?"":"s")+(rollingQueue&&shuffleRemaining>0?" · "+shuffleRemaining+" more in shuffle":"");
  el("queueList").innerHTML="";
@@ -1373,6 +1398,8 @@ function renderQueue(){
   return;
  }
  appendQueueRows();
+ while(isQueueOpen()&&queueDisplayed<queueItems.length&&el("queueList").scrollHeight<previousScroll+el("queueList").clientHeight)appendQueueRows();
+ el("queueList").scrollTop=previousScroll;
 }
 function syncQueueFavorites(){
  el("queueList").querySelectorAll("[data-queue-song-id]").forEach(function(row){
@@ -1394,6 +1421,7 @@ function appendQueueRows(){
   var row=document.createElement("div");
   row.className="queue-row"+(isNow?" is-current":"");
   row.dataset.queueSongId=String(item.id||"");
+  row.dataset.queueIndex=String(item.index);
   var liked=app.liked.has(row.dataset.queueSongId);
   var label=isNow?"Now playing":"Queue "+k;
   var content='<span class="queue-number">'+(isNow?"♫":k)+'</span>'+
@@ -1403,6 +1431,7 @@ function appendQueueRows(){
    row.innerHTML='<div class="queue-row-main">'+content+'</div>';
   }else{
    row.innerHTML='<button class="queue-row-main" data-queue-jump="'+item.index+'" data-queue-id="'+esc(item.id)+'" aria-label="Play '+esc(item.title||"song")+(liked?', favorite':'')+'">'+content+'</button>'+
+    '<button class="queue-reorder" data-queue-reorder="'+item.index+'" data-queue-id="'+esc(item.id)+'" aria-label="Reorder '+esc(item.title||"song")+'" title="Hold and drag to reorder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9h10M7 15h10"/></svg></button>'+
     '<button class="queue-remove" data-queue-remove="'+item.index+'" data-queue-id="'+esc(item.id)+'" aria-label="Remove '+esc(item.title||"song")+' from queue">×</button>';
   }
   frag.appendChild(row);
@@ -1446,7 +1475,7 @@ function setText(id,value){
  var node=el(id);if(node.textContent!==value)node.textContent=value;
 }
 function renderNow(){
- var song=app.map.get(app.player.id),liked=!!app.player.id&&app.liked.has(app.player.id);
+ var song=app.map.get(app.player.id)||(app.player.id&&app.player.title?{title:app.player.title,artist:app.player.artist}:null),liked=!!app.player.id&&app.liked.has(app.player.id);
  var idleArtist=app.cloud?.source==="cloud"?"Your music streams from WRLD Cloud":"Your music stays on your phone";
  var playRequested=app.player.playRequested===undefined?app.player.playing:app.player.playRequested;
  var artist=song?song.artist:idleArtist;
@@ -1479,6 +1508,34 @@ function renderNow(){
 }
 function showSheet(title,html){closeSortPopover(false);el("sheetTitle").textContent=title;el("sheetBody").innerHTML=html;el("overlay").classList.add("open")}
 function hideSheet(){el("overlay").classList.remove("open")}
+function openListeningStats(){
+ showSheet("Listening statistics",'<div id="listeningStats"><p class="stats-note">Loading…</p></div>');
+ call("requestListeningStats","");
+}
+function statMonthLabel(value){
+ var parts=String(value).split("-");
+ return new Date(Number(parts[0]),Number(parts[1])-1,1).toLocaleDateString(undefined,{month:"long",year:"numeric"});
+}
+function fmtStatDuration(ms){return Number(ms)<60000?Math.floor(Math.max(0,Number(ms)||0)/1000)+"s":fmtListening(ms)}
+function renderListeningStats(data){
+ var root=el("listeningStats");if(!root||!el("overlay").classList.contains("open"))return;
+ if(!data||!data.month){root.innerHTML='<p class="stats-note">Connect your music source to view listening statistics.</p>';return}
+ var months=(data.months||[]).map(function(month){
+  return '<option value="'+esc(month)+'"'+(month===data.month?' selected':'')+'>'+esc(statMonthLabel(month))+'</option>';
+ }).join("");
+ var top=(data.top||[]).map(function(row){
+  return '<div class="stats-track"><span><strong>'+esc(row.title)+'</strong><small>'+esc(row.artist)+'</small></span><span>'+esc(fmtStatDuration(row.ms))+'</span></div>';
+ }).join("");
+ root.innerHTML='<select class="stats-month" id="statsMonth" aria-label="Month">'+months+'</select>'+
+ '<div class="stats-summary"><div class="stats-total"><small>Listening time</small><strong>'+esc(fmtStatDuration(data.listeningMs))+'</strong></div>'+
+ '<div class="stats-total"><small>Different songs</small><strong>'+Math.max(0,Number(data.trackCount)||0)+'</strong></div></div>'+
+ '<strong>Most listened</strong>'+(top||'<p class="stats-note">No listening activity this month.</p>')+
+ '<p class="stats-note">Listening on this device · tracked from this update.</p>';
+}
+el("statsTrigger").addEventListener("click",openListeningStats);
+el("sheetBody").addEventListener("change",function(e){
+ if(e.target.id==="statsMonth")call("requestListeningStats",e.target.value);
+});
 function openTrackMenu(id){
  app.menuSong=id;var song=app.map.get(id);if(!song)return;
  var out='<button class="sheet-choice" data-play-next="1"><span>Play next</span><span>↳</span></button><p>Choose a playlist for this track. Tap again to remove it.</p>';
@@ -1492,6 +1549,7 @@ function openTrackMenu(id){
 }
 function createDialog(){showSheet("New playlist",'<p>Name your collection.</p><input id="newPlaylistName" maxlength="70" placeholder="Playlist name" autocomplete="off"><button class="sheet-primary" id="confirmPlaylist">Create playlist</button>');setTimeout(function(){el("newPlaylistName")&&el("newPlaylistName").focus()},100)}
 el("list").addEventListener("click",function(event){
+ if(event.target.closest("[data-listening-stats]")){openListeningStats();return}
  var b=event.target.closest("[data-like],[data-menu],[data-create],[data-open],[data-delete],[data-back],[data-song],[data-check-updates],[data-download-update],[data-music-source],[data-connect-cloud],[data-sign-in-google],[data-sign-out-google]");
  if(!b)return;
  if(b.dataset.connectCloud){call("connectToCloud");return}
@@ -1857,6 +1915,84 @@ function endSongQueueSwipe(e){
 }
 document.addEventListener("pointerup",endSongQueueSwipe);
 document.addEventListener("pointercancel",endSongQueueSwipe);
+var queueReorder=null;
+function clearQueueDrop(){
+ el("queueList").querySelectorAll(".drop-before,.drop-after").forEach(function(row){row.classList.remove("drop-before","drop-after")});
+}
+function endQueueReorder(cancel){
+ var drag=queueReorder;if(!drag)return;
+ queueReorder=null;clearTimeout(drag.timer);cancelAnimationFrame(drag.frame);
+ clearQueueDrop();drag.row.classList.remove("is-reordering");
+ try{if(drag.handle.hasPointerCapture(drag.pointer))drag.handle.releasePointerCapture(drag.pointer)}catch(_){}
+ if(!cancel&&drag.active&&drag.target&&drag.target!==drag.row){
+  call("moveQueued",Number(drag.row.dataset.queueIndex),drag.row.dataset.queueSongId,
+       Number(drag.target.dataset.queueIndex),drag.target.dataset.queueSongId);
+ }
+}
+function updateQueueDrop(){
+ var drag=queueReorder;if(!drag||!drag.active)return;
+ var list=el("queueList"),bounds=list.getBoundingClientRect();
+ clearQueueDrop();drag.target=null;
+ if(drag.y<bounds.top-24||drag.y>bounds.bottom+24)return;
+ var rows=Array.from(list.querySelectorAll(".queue-row:not(.is-current)"));
+ var best=null,distance=Infinity;
+ rows.forEach(function(row){
+  var rect=row.getBoundingClientRect();
+  if(rect.bottom<bounds.top||rect.top>bounds.bottom)return;
+  var dist=Math.abs(drag.y-(rect.top+rect.bottom)/2);
+  if(dist<distance){distance=dist;best=row}
+ });
+ if(best&&best!==drag.row){
+  drag.target=best;
+  best.classList.add(Number(best.dataset.queueIndex)<Number(drag.row.dataset.queueIndex)?"drop-before":"drop-after");
+ }
+}
+function queueReorderFrame(){
+ var drag=queueReorder;if(!drag||!drag.active)return;
+ var list=el("queueList"),rect=list.getBoundingClientRect();
+ if(drag.y>=rect.top-24&&drag.y<=rect.bottom+24){
+  var delta=drag.y<rect.top+32?-7:drag.y>rect.bottom-32?7:0;
+  if(delta){list.scrollTop+=delta;updateQueueDrop()}
+ }
+ drag.frame=requestAnimationFrame(queueReorderFrame);
+}
+function activateQueueReorder(){
+ var drag=queueReorder;if(!drag||drag.active)return;
+ drag.active=true;clearTimeout(drag.timer);drag.row.classList.add("is-reordering");
+ call("luckTick");updateQueueDrop();drag.frame=requestAnimationFrame(queueReorderFrame);
+}
+el("queueList").addEventListener("pointerdown",function(e){
+ var handle=e.target.closest("[data-queue-reorder]");
+ if(!handle||e.button!==0||queueReorder)return;
+ var row=handle.closest(".queue-row");
+ queueReorder={pointer:e.pointerId,handle:handle,row:row,y:e.clientY,start:e.clientY,active:false,target:null,timer:0,frame:0};
+ try{handle.setPointerCapture(e.pointerId)}catch(_){}
+ queueReorder.timer=setTimeout(activateQueueReorder,160);
+ e.preventDefault();
+});
+el("queueList").addEventListener("pointermove",function(e){
+ var drag=queueReorder;if(!drag||drag.pointer!==e.pointerId)return;
+ drag.y=e.clientY;
+ if(!drag.active&&Math.abs(drag.y-drag.start)>7)activateQueueReorder();
+ if(drag.active)updateQueueDrop();
+ e.preventDefault();
+});
+el("queueList").addEventListener("pointerup",function(e){
+ if(queueReorder&&queueReorder.pointer===e.pointerId){queueReorder.y=e.clientY;updateQueueDrop();endQueueReorder(false)}
+});
+el("queueList").addEventListener("pointercancel",function(){endQueueReorder(true)});
+el("queueList").addEventListener("lostpointercapture",function(){endQueueReorder(true)});
+el("queueList").addEventListener("keydown",function(e){
+ var handle=e.target.closest("[data-queue-reorder]");
+ if(!handle||!["ArrowUp","ArrowDown"].includes(e.key))return;
+ var row=handle.closest(".queue-row");
+ var target=e.key==="ArrowUp"?row.previousElementSibling:row.nextElementSibling;
+ if(!target||target.classList.contains("is-current")||!target.dataset.queueIndex)return;
+ e.preventDefault();
+ call("moveQueued",Number(row.dataset.queueIndex),row.dataset.queueSongId,Number(target.dataset.queueIndex),target.dataset.queueSongId);
+});
+document.addEventListener("visibilitychange",function(){if(document.hidden)endQueueReorder(true)});
+window.addEventListener("blur",function(){endQueueReorder(true)});
 el("queueList").addEventListener("scroll",function(e){
  if(e.target.scrollTop+e.target.clientHeight>=e.target.scrollHeight-220)appendQueueRows();
 },{passive:true});
@@ -2003,6 +2139,7 @@ window.WRLD={
   // Every manual check must end with visible feedback, even when up to date.
   if(app.updates.state==="available"||app.updates.state==="current"||app.updates.state==="error")notice(app.updates.message);
  },
+ receiveListeningStats:renderListeningStats,
  receiveListeningTime:function(ms){
   app.listeningMs=Math.max(0,Number(ms)||0);
   var label=el("totalListeningTime");if(label)label.textContent=fmtListening(app.listeningMs);
@@ -2011,6 +2148,11 @@ window.WRLD={
   if(!data)return;
   var source=data.source==="cloud"?"cloud":"device";
   var changed=source!==app.cloud.source;
+  var profileChanged=(app.cloud.profile?.email||"")!==(data.profile?.email||"")||app.cloud.configured!==!!data.configured;
+  if(changed||profileChanged){
+   app.listeningMs=0;
+   if(el("listeningStats")&&el("overlay").classList.contains("open"))hideSheet();
+  }
   app.cloud.source=source;
   app.cloud.url=String(data.url||"");
   app.cloud.configured=!!data.configured;
@@ -2100,7 +2242,7 @@ window.WRLD={
   };
   if(app.view==="settings")renderSettings();
  },
- receivePlayer:function(data){var previous=app.player.id;app.player={id:String(data.id||""),playing:!!data.playing,playRequested:data.playRequested===undefined?!!data.playing:!!data.playRequested,buffering:!!data.buffering,position:Number(data.position)||0,duration:Number(data.duration)||0,volume:Number(data.volume==null?.1:data.volume),repeat:data.repeat||"off"};renderNow();if(previous!==app.player.id){
+ receivePlayer:function(data){var previous=app.player.id;app.player={id:String(data.id||""),title:String(data.title||""),artist:String(data.artist||""),playing:!!data.playing,playRequested:data.playRequested===undefined?!!data.playing:!!data.playRequested,buffering:!!data.buffering,position:Number(data.position)||0,duration:Number(data.duration)||0,volume:Number(data.volume==null?.1:data.volume),repeat:data.repeat||"off"};renderNow();if(previous!==app.player.id){
   if(app.player.id && app.view==="history")call("requestHistory");
  }},
  setUiActive:function(value){foreground=!!value;if(!foreground)closeSortPopover(false);updateVisualActivity();if(foreground)scheduleDurationResort()},

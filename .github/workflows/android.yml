@@ -50,6 +50,8 @@ jobs:
           node --check /tmp/wrld-android-ui.js
       - name: Verify Android Auto media-library integration
         run: node android/scripts/test-android-auto.js
+      - name: Test playback continuity and queue reordering
+        run: node android/scripts/test-playback-continuity.js
       - name: Test horizontal multiplier adjustment
         run: node android/scripts/test-luck-scrubber.js
       - name: Test Android reverse sorting

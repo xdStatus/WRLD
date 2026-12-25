@@ -7,7 +7,7 @@ class CloudPlaybackPolicyTest {
     @Test fun cacheIsBoundedAndPrefetchIsMeteredAware() {
         val mib = 1024L * 1024
         assertEquals(500 * mib, CloudPlaybackPolicy.CACHE_BYTES)
-        assertEquals(2, CloudPlaybackPolicy.UPCOMING_LIMIT)
+        assertEquals(3, CloudPlaybackPolicy.UPCOMING_LIMIT)
         assertEquals(2 * mib, CloudPlaybackPolicy.targetBytes(10 * mib, 0, true))
         assertEquals(mib, CloudPlaybackPolicy.targetBytes(10 * mib, 1, true))
         assertEquals(8 * mib, CloudPlaybackPolicy.targetBytes(10 * mib, 0, false))
@@ -15,6 +15,11 @@ class CloudPlaybackPolicyTest {
         assertEquals(mib / 2, CloudPlaybackPolicy.targetBytes(mib / 2, 0, false))
         assertEquals(0L, CloudPlaybackPolicy.targetBytes(0, 0, false))
         assertEquals(0L, CloudPlaybackPolicy.targetBytes(10 * mib, 2, false))
+        assertEquals(4 * mib, CloudPlaybackPolicy.targetBytes(10 * mib, 0, true, 45000L))
+        assertEquals(2 * mib, CloudPlaybackPolicy.targetBytes(10 * mib, 1, true, 45000L))
+        assertEquals(0L, CloudPlaybackPolicy.targetBytes(10 * mib, 2, true, 90000L))
+        assertEquals(3 * mib, CloudPlaybackPolicy.targetBytes(10 * mib, 2, false, 45000L))
+        assertEquals(10 * mib, CloudPlaybackPolicy.targetBytes(10 * mib, 0, false, 45000L))
     }
 
     @Test fun currentPlaybackTakesPriority() {

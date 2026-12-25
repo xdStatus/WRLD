@@ -231,6 +231,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         uiActive = false
         stopCloudDurations()
+        PlaybackService.checkpoint()
         updateSortMenuBack(false)
         handler.removeCallbacks(tick)
         sendScript("window.WRLD.setUiActive(false);")
@@ -426,7 +427,8 @@ class MainActivity : Activity() {
                             sendPlayerState()
                             refreshPlayerTick()
                             if (musicSource == "cloud" &&
-                                events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                                (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
+                                    events.contains(Player.EVENT_IS_PLAYING_CHANGED)) && player.isPlaying) {
                                 val id = player.currentMediaItem?.mediaId ?: ""
                                 if (id.startsWith("r2_") && id != lastCloudPlayedId) {
                                     lastCloudPlayedId = id
@@ -442,6 +444,7 @@ class MainActivity : Activity() {
                     })
                 }
                 sendPlayerState()
+                sendListeningTime()
                 refreshPlayerTick()
             } catch (error: Exception) {
                 showError("Audio service could not start: " + (error.message ?: "unknown error"))
@@ -719,13 +722,17 @@ class MainActivity : Activity() {
         }
         val result = JSONObject()
             .put("id", player?.currentMediaItem?.mediaId ?: "")
+            .put("title", player?.currentMediaItem?.mediaMetadata?.title?.toString().orEmpty())
+            .put("artist", player?.currentMediaItem?.mediaMetadata?.artist?.toString().orEmpty())
             .put("playing", player?.isPlaying == true)
             .put("playRequested", player?.playWhenReady == true && player.mediaItemCount > 0 &&
                 player.playbackState != Player.STATE_ENDED)
             .put("buffering", musicSource == "cloud" && player?.playWhenReady == true &&
                 player.playbackState == Player.STATE_BUFFERING)
             .put("position", (player?.currentPosition ?: 0L).coerceAtLeast(0L))
-            .put("duration", if (duration == C.TIME_UNSET) 0L else duration.coerceAtLeast(0L))
+            .put("duration", if (duration == C.TIME_UNSET || duration <= 0L)
+                songs.firstOrNull { it.id == player?.currentMediaItem?.mediaId }?.durationMs ?: 0L
+                else duration.coerceAtLeast(0L))
             .put("repeat", when (player?.repeatMode) {
                 Player.REPEAT_MODE_ALL -> "all"
                 Player.REPEAT_MODE_ONE -> "one"
@@ -745,8 +752,7 @@ class MainActivity : Activity() {
     }
 
     private fun sendListeningTime() {
-        val totalMs = getSharedPreferences("wrld-listening", MODE_PRIVATE)
-            .getLong("totalMs", 0L).coerceAtLeast(0L)
+        val totalMs = PlaybackService.totalListeningMs()
         sendScript("window.WRLD.receiveListeningTime(" + totalMs + ");")
     }
 
@@ -834,6 +840,7 @@ class MainActivity : Activity() {
         // Stop cloud playback and invalidate all in-flight account UI responses.
         // Device-local music/collections are not deleted or uploaded.
         val wasCloud = musicSource == "cloud"
+        PlaybackService.checkpoint()
         if (wasCloud) {
             val serviceQueue = PlaybackService.rollingShuffle
             if (serviceQueue != null) serviceQueue.clearPlayback() else {
@@ -864,6 +871,7 @@ class MainActivity : Activity() {
             }
             sendCloudConfig()
         }
+        sendListeningTime()
         metadataExecutor.execute {
             try { CloudGateway.signOutGoogle(token) }
             catch (_: Exception) { /* local session was already securely cleared */ }
@@ -880,6 +888,7 @@ class MainActivity : Activity() {
 
     private fun connectCloudCredential(value: String, google: JSONObject? = null) {
         val previous = CloudSecrets.read(this)
+        PlaybackService.checkpoint()
         if (google != null) CloudSecrets.saveGoogle(this, google) else CloudSecrets.save(this, value)
         val changed = previous != value || musicSource != "cloud"
         stopCloudDurations()
@@ -906,6 +915,7 @@ class MainActivity : Activity() {
         if (changed) { sendSongs(emptyList(), loading = true); sendPlayerState() }
         sendCollections()
         sendHistory()
+        sendListeningTime()
         if (playerSetup.complete) loadCloudLibrary()
     }
 
@@ -949,6 +959,7 @@ class MainActivity : Activity() {
                     }
                     return@runOnUiThread
                 }
+                PlaybackService.checkpoint()
                 // A Media3 queue survives library switches. Clear it so a cloud
                 // stream cannot resume from the local library while offline.
                 val serviceQueue = PlaybackService.rollingShuffle
@@ -970,6 +981,7 @@ class MainActivity : Activity() {
                 sendPlayerState()
                 sendCollections()
                 sendHistory()
+                sendListeningTime()
                 if (value == "cloud") {
                     if (CloudSecrets.read(this@MainActivity).isBlank()) {
                         sendSongs(emptyList())
@@ -1004,6 +1016,29 @@ class MainActivity : Activity() {
                     player.removeMediaItem(index)
                 }
                 sendQueue()
+            }
+        }
+
+        @JavascriptInterface fun moveQueued(from: Int, id: String, to: Int, targetId: String) {
+            runOnUiThread {
+                val player = controller ?: return@runOnUiThread
+                val current = player.currentMediaItemIndex
+                // A transition/removal may have happened during the drag. Only
+                // move verified, still-upcoming rows, never the playing song.
+                if (from != to && from > current && to > current &&
+                    from in 0 until player.mediaItemCount && to in 0 until player.mediaItemCount &&
+                    player.getMediaItemAt(from).mediaId == id &&
+                    player.getMediaItemAt(to).mediaId == targetId) {
+                    player.moveMediaItem(from, to)
+                }
+                sendQueue()
+            }
+        }
+
+        @JavascriptInterface fun requestListeningStats(month: String) {
+            runOnUiThread {
+                val data = PlaybackService.listeningReport(month) ?: JSONObject()
+                sendScript("window.WRLD.receiveListeningStats(" + data.toString() + ");")
             }
         }
 
@@ -1117,7 +1152,8 @@ class MainActivity : Activity() {
                     return@runOnUiThread
                 }
                 try {
-                    shuffle.start(library.map { mediaItem(it) }, likedIds(), favoriteChance(chance))
+                    shuffle.start(library.map { mediaItem(it) }, likedIds(), favoriteChance(chance),
+                        PlaybackService.recentShuffleIds())
                     sendPlayerState()
                     sendQueue()
                     sendScript("window.WRLD.showMessage(" +

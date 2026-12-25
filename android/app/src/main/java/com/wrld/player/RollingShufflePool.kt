@@ -13,7 +13,8 @@ internal class RollingShufflePool<T>(
     private val idOf: (T) -> String,
     private val random: Random = Random.Default,
     likedIds: Set<String> = emptySet(),
-    favoriteChance: Double? = null
+    favoriteChance: Double? = null,
+    val recentIds: Set<String> = emptySet()
 ) {
     private val remaining = items.distinctBy(idOf).toMutableList()
     private val postponed = mutableListOf<T>()
@@ -21,11 +22,17 @@ internal class RollingShufflePool<T>(
     var favoriteChance: Double? = favoriteChance
     val count: Int get() = remaining.size + postponed.size
 
+    fun remainingItems(): List<T> = remaining.toList()
+    fun postponedItems(): List<T> = postponed.toList()
+
     fun take(): T? {
         if (postponed.isNotEmpty()) return postponed.removeAt(0)
         if (remaining.isEmpty()) return null
         val chance = favoriteChance
-        val index = if (chance == null) random.nextInt(remaining.size) else {
+        // Choose the luck category first, so remembered favorites do not
+        // silently reduce the requested 25% probability. Prefer fresh songs
+        // within that category, falling back only when it is exhausted.
+        val category = if (chance == null) remaining.indices.toList() else {
             val liked = remaining.indices.filter { idOf(remaining[it]) in likedIds }
             val regular = remaining.indices.filter { idOf(remaining[it]) !in likedIds }
             val choices = when {
@@ -34,8 +41,11 @@ internal class RollingShufflePool<T>(
                 random.nextDouble() < chance.coerceIn(0.0, 0.25) -> liked
                 else -> regular
             }
-            choices[random.nextInt(choices.size)]
+            choices
         }
+        val fresh = category.filter { idOf(remaining[it]) !in recentIds }
+        val eligible = fresh.ifEmpty { category }
+        val index = eligible[random.nextInt(eligible.size)]
         return remaining.removeAt(index)
     }
 
@@ -59,3 +69,4 @@ internal class RollingShufflePool<T>(
         postponed.addAll(0, items)
     }
 }
+

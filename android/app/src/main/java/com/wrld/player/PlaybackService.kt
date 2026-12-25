@@ -31,6 +31,21 @@ class PlaybackService : MediaLibraryService() {
         // The pool lives with this service, not with a particular Activity.
         internal var rollingShuffle: RollingShuffle? = null
             private set
+        private var instance: PlaybackService? = null
+        internal fun recentShuffleIds(): Set<String> =
+            instance?.memory?.recentIds() ?: emptySet()
+        internal fun listeningReport(month: String): org.json.JSONObject? =
+            instance?.let { service ->
+                service.refreshPlaybackProfile()
+                service.accumulateListeningTime()
+                service.memory?.report(month)
+            }
+        internal fun totalListeningMs(): Long = instance?.let {
+            it.refreshPlaybackProfile()
+            it.accumulateListeningTime()
+            it.memory?.totalMs() ?: 0L
+        } ?: 0L
+        internal fun checkpoint() { instance?.saveResume() }
     }
     private var mediaSession: MediaLibrarySession? = null
     private lateinit var autoLibrary: AutoMediaLibrary
@@ -43,6 +58,7 @@ class PlaybackService : MediaLibraryService() {
         if (key == "worker_token_ciphertext" || key == "worker_token_nonce" || key == "source") {
             if (::autoLibrary.isInitialized) autoLibrary.invalidate()
             refreshCloudAuthorization()
+            refreshPlaybackProfile()
             cancelNetworkRetry()
             refreshCloudPrefetch()
         }
@@ -117,6 +133,51 @@ class PlaybackService : MediaLibraryService() {
         mainHandler.removeCallbacks(retryNetworkPlayback)
         mainHandler.postDelayed(retryNetworkPlayback, CloudPlaybackPolicy.retryDelay(retryAttempts++))
     }
+    private var profile: PlaybackProfile? = null
+    private var memory: ListeningMemory? = null
+    private var resumeStore: PlaybackResumeStore? = null
+    private var lastListenedItem: MediaItem? = null
+    private var queueDirty = false
+    private var restoring = false
+    private val resumeTick = Runnable { saveResume() }
+    private var lastResumeMs = 0L
+
+    private fun refreshPlaybackProfile() {
+        val next = PlaybackProfile.current(this)
+        if (next == profile) return
+        // Attribute the final fraction of listening to the old profile, not
+        // the account which just signed in.
+        accumulateListeningTime()
+        memory?.flush()
+        mainHandler.removeCallbacks(resumeTick)
+        lastListeningTickMs = 0L
+        lastListenedItem = null
+        queueDirty = false
+        profile = next
+        memory = next?.let { ListeningMemory(this, it) }
+        resumeStore = next?.let { PlaybackResumeStore(this, it) }
+        // Never serialize a stale cloud queue under new account credentials.
+        // Existing source switching stops the old queue; also guard service-only changes.
+        if ((activePlayer?.mediaItemCount ?: 0) > 0) rollingShuffle?.clearPlayback()
+    }
+
+    private fun scheduleResume(queueChanged: Boolean = false) {
+        if (restoring) return
+        queueDirty = queueDirty || queueChanged
+        mainHandler.removeCallbacks(resumeTick)
+        mainHandler.postDelayed(resumeTick, 450L)
+    }
+
+    private fun saveResume() {
+        if (restoring) return
+        val player = activePlayer ?: return
+        mainHandler.removeCallbacks(resumeTick)
+        try { resumeStore?.save(player, rollingShuffle, queueDirty) }
+        catch (_: Exception) { return }
+        queueDirty = false
+        lastResumeMs = SystemClock.elapsedRealtime()
+    }
+
     // Persist actual playback time in the audio service, including background listening.
     private val listeningPrefs by lazy { getSharedPreferences("wrld-listening", MODE_PRIVATE) }
     private var lastListeningTickMs = 0L
@@ -125,6 +186,7 @@ class PlaybackService : MediaLibraryService() {
     private val listeningTick = object : Runnable {
         override fun run() {
             accumulateListeningTime()
+            if (SystemClock.elapsedRealtime() - lastResumeMs >= 5000L) saveResume()
             if (activePlayer?.isPlaying == true) mainHandler.postDelayed(this, 1000L)
         }
     }
@@ -132,10 +194,22 @@ class PlaybackService : MediaLibraryService() {
     private fun accumulateListeningTime() {
         val now = SystemClock.elapsedRealtime()
         if (lastListeningTickMs != 0L) {
-            listeningMs += (now - lastListeningTickMs).coerceIn(0L, 5000L)
+            val elapsed = (now - lastListeningTickMs).coerceIn(0L, 5000L)
+            listeningMs += elapsed
+            lastListenedItem?.let { item ->
+                memory?.add(item, elapsed)
+            }
         }
+        val playing = activePlayer?.takeIf { it.isPlaying }?.currentMediaItem
+            ?.takeIf { profile?.allows(it) == true }
+        if (playing?.mediaId != lastListenedItem?.mediaId) {
+            memory?.flush()
+            if (playing != null) memory?.heard(playing.mediaId)
+        }
+        lastListenedItem = playing
         lastListeningTickMs = if (activePlayer?.isPlaying == true) now else 0L
         if (now - lastListeningSaveMs >= 5000L || lastListeningTickMs == 0L) {
+            memory?.flush()
             listeningPrefs.edit().putLong("totalMs", listeningMs).apply()
             lastListeningSaveMs = now
         }
@@ -192,7 +266,9 @@ class PlaybackService : MediaLibraryService() {
             volume = 1f
         }
         activePlayer = player
-        rollingShuffle = RollingShuffle(player)
+        instance = this
+        rollingShuffle = RollingShuffle(player) { scheduleResume(true) }
+        refreshPlaybackProfile()
         audioStore.prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
         cloudPrefs.registerOnSharedPreferenceChangeListener(cloudListener)
 
@@ -200,6 +276,14 @@ class PlaybackService : MediaLibraryService() {
         val history = HistoryStore(applicationContext)
         player.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
+                if (profile == null && player.mediaItemCount > 0 && !restoring) {
+                    val next = PlaybackProfile.current(this@PlaybackService)
+                    if (next != null && player.currentMediaItem?.let(next::allows) == true) {
+                        profile = next
+                        memory = ListeningMemory(this@PlaybackService, next)
+                        resumeStore = PlaybackResumeStore(this@PlaybackService, next)
+                    }
+                }
                 if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
                     events.contains(Player.EVENT_TIMELINE_CHANGED)) {
                     try {
@@ -218,6 +302,12 @@ class PlaybackService : MediaLibraryService() {
                     events.contains(Player.EVENT_POSITION_DISCONTINUITY)) {
                     refreshCloudPrefetch()
                 }
+                if (events.contains(Player.EVENT_TIMELINE_CHANGED) ||
+                    events.contains(Player.EVENT_REPEAT_MODE_CHANGED)) scheduleResume(true)
+                else if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
+                    events.contains(Player.EVENT_POSITION_DISCONTINUITY) ||
+                    events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) ||
+                    (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && player.playbackState == Player.STATE_ENDED)) scheduleResume()
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -236,6 +326,7 @@ class PlaybackService : MediaLibraryService() {
                     if (::autoLibrary.isInitialized) autoLibrary.recordCarHistory(mediaItem.mediaId)
                 }
                 refreshEnvelopeLoop()
+                refreshListeningLoop()
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -271,6 +362,11 @@ class PlaybackService : MediaLibraryService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         mediaSession = MediaLibrarySession.Builder(this, player, autoLibrary)
             .setSessionActivity(activity).build()
+        restoring = true
+        try {
+            rollingShuffle?.let { resumeStore?.restore(player, it) }
+        } finally { restoring = false }
+        queueDirty = false
     }
 
     private fun refreshEnvelopeLoop() {
@@ -303,18 +399,22 @@ class PlaybackService : MediaLibraryService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaSession
 
     override fun onDestroy() {
+        saveResume()
+        mainHandler.removeCallbacks(resumeTick)
         mainHandler.removeCallbacks(fadeTick)
         mainHandler.removeCallbacks(listeningTick)
         mainHandler.removeCallbacks(prefetchTick)
         cancelNetworkRetry()
         if (::cloudCache.isInitialized) cloudCache.cancelPreload()
         accumulateListeningTime()
+        memory?.flush()
         listeningPrefs.edit().putLong("totalMs", listeningMs).commit()
         if (::audioStore.isInitialized)
             audioStore.prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener)
         cloudPrefs.unregisterOnSharedPreferenceChangeListener(cloudListener)
         rollingShuffle?.cancel()
         rollingShuffle = null
+        if (instance === this) instance = null
         activePlayer = null
         mediaSession?.player?.release()
         mediaSession?.release()

@@ -5,7 +5,7 @@ import java.security.MessageDigest
 /** Pure bounds used by both the cloud cache and its queue-aware preloader. */
 internal object CloudPlaybackPolicy {
     const val CACHE_BYTES = 500L * 1024 * 1024
-    const val UPCOMING_LIMIT = 2
+    const val UPCOMING_LIMIT = 3
     const val SAFE_BUFFER_MS = 25_000L
     const val CHECK_INTERVAL_MS = 2_000L
     const val FAILURE_COOLDOWN_MS = 30_000L
@@ -34,10 +34,20 @@ internal object CloudPlaybackPolicy {
 
     fun cacheKey(scope: String, revision: String): String = "wrld:$scope:$revision"
 
-    fun targetBytes(size: Long, slot: Int, metered: Boolean): Long {
+    fun targetBytes(size: Long, slot: Int, metered: Boolean, bufferedAhead: Long = SAFE_BUFFER_MS): Long {
         if (size <= 0 || slot !in 0 until UPCOMING_LIMIT) return 0
-        val mib = if (metered) (if (slot == 0) 2L else 1L)
-            else (if (slot == 0) 8L else 4L)
+        // On mobile data keep lookahead short, but give the immediate next song
+        // more startup runway whenever current playback has a healthy buffer.
+        val strong = bufferedAhead >= 45_000L
+        val mib = if (metered) when (slot) {
+            0 -> if (strong) 4L else 2L
+            1 -> if (strong) 2L else 1L
+            else -> 0L
+        } else when (slot) {
+            0 -> if (strong) 12L else 8L
+            1 -> if (strong) 6L else 4L
+            else -> if (strong) 3L else 0L
+        }
         return minOf(size, mib * 1024 * 1024)
     }
 

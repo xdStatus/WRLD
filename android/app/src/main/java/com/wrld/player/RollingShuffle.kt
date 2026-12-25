@@ -8,7 +8,7 @@ import androidx.media3.common.Player
  * Previous/Repeat All, but at most ten tracks are scheduled after the current
  * track. Refill is independent of the Activity and WebView lifetime.
  */
-internal class RollingShuffle(private val player: Player) {
+internal class RollingShuffle(private val player: Player, private val onChanged: () -> Unit = {}) {
     companion object { const val UPCOMING_LIMIT = 10 }
 
     private var pool: RollingShufflePool<MediaItem>? = null
@@ -16,10 +16,29 @@ internal class RollingShuffle(private val player: Player) {
     val active: Boolean get() = pool != null
     val remainingCount: Int get() = pool?.count ?: 0
 
-    fun start(items: List<MediaItem>, likedIds: Set<String>, favoriteChance: Double?) {
+    data class Snapshot(val remaining: List<MediaItem>, val postponed: List<MediaItem>,
+        val likedIds: Set<String>, val recentIds: Set<String>, val favoriteChance: Double?)
+
+    fun snapshot(): Snapshot? = pool?.let {
+        Snapshot(it.remainingItems(), it.postponedItems(), it.likedIds, it.recentIds, it.favoriteChance)
+    }
+
+    fun restore(items: List<MediaItem>, index: Int, position: Long, saved: Snapshot) {
+        pool = RollingShufflePool(saved.remaining, { it.mediaId }, likedIds = saved.likedIds,
+            favoriteChance = saved.favoriteChance, recentIds = saved.recentIds)
+        pool?.postpone(saved.postponed)
+        mutating = true
+        try {
+            player.playWhenReady = false
+            player.setMediaItems(items, index, position)
+        } finally { mutating = false }
+    }
+
+    fun start(items: List<MediaItem>, likedIds: Set<String>, favoriteChance: Double?,
+              recentIds: Set<String> = emptySet()) {
         require(items.isNotEmpty())
         val bag = RollingShufflePool(items, { it.mediaId }, likedIds = likedIds,
-            favoriteChance = favoriteChance)
+            favoriteChance = favoriteChance, recentIds = recentIds)
         val initial = bag.take(UPCOMING_LIMIT + 1)
         pool = bag
         mutating = true
@@ -44,8 +63,12 @@ internal class RollingShuffle(private val player: Player) {
         player.clearMediaItems()
     }
 
-    fun updateLuck(chance: Double?) { pool?.favoriteChance = chance }
-    fun updateLikes(ids: Set<String>) { pool?.likedIds = ids }
+    fun updateLuck(chance: Double?) {
+        pool?.let { if (it.favoriteChance != chance) { it.favoriteChance = chance; onChanged() } }
+    }
+    fun updateLikes(ids: Set<String>) {
+        pool?.let { if (it.likedIds != ids) { it.likedIds = ids; onChanged() } }
+    }
 
     fun reconcile() {
         val bag = pool ?: return
@@ -104,3 +127,4 @@ internal class RollingShuffle(private val player: Player) {
         return true
     }
 }
+

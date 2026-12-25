@@ -160,15 +160,19 @@ internal class CloudPlaybackCache(context: Context) {
             return
         }
         val metered = connectivity.isActiveNetworkMetered
+        val bufferedAhead = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
         val targets = (0 until CloudPlaybackPolicy.UPCOMING_LIMIT).mapNotNull { slot ->
-            val index = player.currentMediaItemIndex + 1 + slot
-            if (index !in 0 until player.mediaItemCount) return@mapNotNull null
+            val next = player.currentMediaItemIndex + 1 + slot
+            val index = if (next >= player.mediaItemCount && player.repeatMode == Player.REPEAT_MODE_ALL &&
+                player.mediaItemCount > 1) next % player.mediaItemCount else next
+            if (index !in 0 until player.mediaItemCount || index == player.currentMediaItemIndex)
+                return@mapNotNull null
             val uri = player.getMediaItemAt(index).localConfiguration?.uri ?: return@mapNotNull null
             if (!validCloudUri(uri)) return@mapNotNull null
             val revision = uri.getQueryParameter(REVISION) ?: return@mapNotNull null
             if (!CloudPlaybackPolicy.validRevision(revision)) return@mapNotNull null
             val bytes = CloudPlaybackPolicy.targetBytes(
-                uri.getQueryParameter(SIZE)?.toLongOrNull() ?: 0L, slot, metered)
+                uri.getQueryParameter(SIZE)?.toLongOrNull() ?: 0L, slot, metered, bufferedAhead)
             if (bytes <= 0) return@mapNotNull null
             val spec = resolve(DataSpec.Builder().setUri(uri).setLength(bytes).build(), account)
             Target(CloudPlaybackPolicy.cacheKey(account.scope, revision), spec, bytes)
