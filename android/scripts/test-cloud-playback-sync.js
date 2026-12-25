@@ -11,6 +11,8 @@ assert.match(link,/val s = catalog\[id\] \?: return null/);
 assert.match(link,/player.playWhenReady = false/);
 assert.match(link,/\.put\("playing", player.isPlaying\)/);
 assert.match(link,/sessionAccepted/);
+assert.match(service,/cloudHeartbeatMs = 10_000L/);
+assert.match(service,/cloudFollowLeaseMs = 30_000L/);
 assert.match(service,/activePlayer\?\.isPlaying == true \|\| SystemClock.elapsedRealtime\(\) < cloudFollowUntil/);
 assert.match(service,/remote\?\.optBoolean\("playing"\) == true/);
 assert.match(service,/result\?\.optBoolean\("sessionAccepted"\) != true/);

@@ -173,13 +173,15 @@ class PlaybackService : MediaLibraryService() {
     private var cloudForeground = false
     private var cloudRemoteQueue = ""
     private var cloudFollowUntil = 0L
+    private val cloudHeartbeatMs = 10_000L
+    private val cloudFollowLeaseMs = 30_000L
     private val cloudPoll = object : Runnable {
         override fun run() {
             if (!cloudForeground) return
             // When both players are idle, no periodic network requests.
             if (activePlayer?.isPlaying == true || SystemClock.elapsedRealtime() < cloudFollowUntil) {
                 cloudPulse(restore = true)
-                mainHandler.postDelayed(this, 5000L)
+                mainHandler.postDelayed(this, cloudHeartbeatMs)
             }
         }
     }
@@ -191,7 +193,7 @@ class PlaybackService : MediaLibraryService() {
             updateCloudLink()
             cloudPulse(force = true, restore = true)
             if (activePlayer?.isPlaying == true || SystemClock.elapsedRealtime() < cloudFollowUntil)
-                mainHandler.postDelayed(cloudPoll, 5000L)
+                mainHandler.postDelayed(cloudPoll, cloudHeartbeatMs)
         }
     }
     private val cloudRetry = Runnable { cloudPulse(force = true) }
@@ -241,7 +243,7 @@ class PlaybackService : MediaLibraryService() {
         val link = cloudLink ?: return
         if (profile?.cloud != true || restoring) return
         val now = SystemClock.elapsedRealtime()
-        if (!force && !cloudClaim && pendingLuck == null && now - cloudLastPulse < 5000L) return
+        if (!force && now - cloudLastPulse < cloudHeartbeatMs) return
         if (link.busy) {
             if (force) cloudDeferred = true
             cloudRestoreDeferred = cloudRestoreDeferred || restore
@@ -273,7 +275,7 @@ class PlaybackService : MediaLibraryService() {
                 val remote = session?.optJSONObject("data")
                 val serverTime = result.optLong("serverTime", System.currentTimeMillis())
                 cloudFollowUntil = if (session?.optString("device") != link.device && remote?.optBoolean("playing") == true)
-                    SystemClock.elapsedRealtime() + (20_000L - (serverTime - remote.optLong("updatedAt")).coerceAtLeast(0L)).coerceAtLeast(0L)
+                    SystemClock.elapsedRealtime() + (cloudFollowLeaseMs - (serverTime - remote.optLong("updatedAt")).coerceAtLeast(0L)).coerceAtLeast(0L)
                 else 0L
                 // Never interrupt active playback or apply a stale response
                 // after an explicit tap. Remote checkpoints restore paused.
@@ -289,7 +291,7 @@ class PlaybackService : MediaLibraryService() {
                         if (cloudRemoteQueue == queueSignature && index in 0 until player.mediaItemCount &&
                             player.currentMediaItemIndex == index && player.currentMediaItem?.mediaId == id) {
                             // For position-only updates, do not reconstruct the
-                            // queue or rolling pool every five seconds.
+                            // queue or rolling pool every ten seconds.
                             player.seekTo(index, remote.optLong("positionMs").coerceIn(0L, 86400000L))
                             restored = true
                         } else {
@@ -317,7 +319,7 @@ class PlaybackService : MediaLibraryService() {
             // a visible follower updated only while the other device is playing.
             if (cloudForeground && (activePlayer?.isPlaying == true || SystemClock.elapsedRealtime() < cloudFollowUntil)) {
                 mainHandler.removeCallbacks(cloudPoll)
-                mainHandler.postDelayed(cloudPoll, 5000L)
+                mainHandler.postDelayed(cloudPoll, cloudHeartbeatMs)
             }
             val deferred = cloudDeferred
             val restoreAgain = cloudRestoreDeferred

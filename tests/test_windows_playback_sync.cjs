@@ -10,7 +10,7 @@ const account={profile:null,playbackScope:""};
 const nodes=new Map(),el=id=>{if(!nodes.has(id))nodes.set(id,{textContent:"",value:"",addEventListener(){},showModal(){}});return nodes.get(id)};
 const commands=[],storage=new Map(),localStorage={getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)};
 let remote={revision:1,device:"other",data:{items:[a,b],index:0,positionMs:25500,repeat:"all",playing:true,updatedAt:Date.now(),rolling:{remaining:[],postponed:[],recent:[]}}};
-let failClaim=false,failStats=false,heartbeat;
+let failClaim=false,failStats=false,heartbeat,heartbeatMs;
 const nativeUI=()=>({cloud_playback_sync:async(scope,payload,month)=>{commands.push({scope,payload,month});
  if(payload?.action==="session"){if(failClaim){failClaim=false;throw Error("offline")}remote={revision:remote.revision+1,device:payload.device,data:payload.data};return {session:remote}}
  if(payload?.action==="luck")return {luck:{data:{enabled:true,multiplier:8}}};
@@ -21,9 +21,9 @@ class RollingPool{constructor(ids,recent){this.remaining=ids;this.recent=new Set
 const audio={paused:true,currentTime:0};let reset=0;
 const api=new Function("state","account","$","nativeUI","localStorage","audio","playIntent","RollingPool","trackById","resetPlayback","refillRolling","renderRepeat","syncTrackUI","renderVirtualRows","renderQueue","displayProgress","renderSettings","formatDesktopListening","desktopListeningSeconds","window","setInterval","setTimeout","clearTimeout","crypto","updateProgress",
  js.slice(start,end)+"\nreturn {activateCloudContinuity,pulseCloudContinuity,markCloudAction,cloudPlaybackSnapshot,cloudListen,state:()=>cloudContinuity,pending:()=>pendingCloudResume};"
-)(state,account,el,nativeUI,localStorage,audio,false,RollingPool,id=>[a,b].includes(id)?{id,duration:180}:null,()=>reset++,()=>{},()=>{},()=>{},()=>{},()=>{},()=>{},()=>{},String,0,{addEventListener(){}},fn=>{heartbeat=fn;return 0},()=>0,()=>{},require("node:crypto").webcrypto,()=>{});
+)(state,account,el,nativeUI,localStorage,audio,false,RollingPool,id=>[a,b].includes(id)?{id,duration:180}:null,()=>reset++,()=>{},()=>{},()=>{},()=>{},()=>{},()=>{},()=>{},String,0,{addEventListener(){}},(fn,ms)=>{heartbeat=fn;heartbeatMs=ms;return 0},()=>0,()=>{},require("node:crypto").webcrypto,()=>{});
 (async()=>{
- api.activateCloudContinuity();assert.equal(api.state(),null);await api.pulseCloudContinuity(true,true);assert.equal(commands.length,0);
+ assert.equal(heartbeatMs,10000);api.activateCloudContinuity();assert.equal(api.state(),null);await api.pulseCloudContinuity(true,true);assert.equal(commands.length,0);
  state.cloudSource="cloud";api.activateCloudContinuity();assert.equal(api.state(),null); // no verified Google account
  account.profile={email:"test@example.test"};account.playbackScope="verified-scope";
  api.activateCloudContinuity();await api.pulseCloudContinuity(true,true);

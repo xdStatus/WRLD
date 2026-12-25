@@ -85,7 +85,7 @@ release. Verify with two signed-in devices and an unrelated Google account;
 verify that local mode and legacy keys cannot use the new endpoint. An older
 Worker or unavailable network leaves playback usable with device-local state.
 
-Playback continuity uses a five-second active heartbeat and a short,
+Playback continuity uses a ten-second active heartbeat and a short,
 server-stamped playing lease. A newly opened source checks once; a visible
 paused follower polls only while a fresh remote checkpoint reports active
 playback. A paused or disconnected source expires that lease, so idle apps
