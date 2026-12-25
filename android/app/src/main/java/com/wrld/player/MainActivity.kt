@@ -923,6 +923,14 @@ class MainActivity : Activity() {
             runOnUiThread { if (!isDestroyed) updateSortMenuBack(visible) }
         }
 
+        // Use Android's haptic feedback API so system haptic preferences are respected.
+        @JavascriptInterface fun luckTick() {
+            runOnUiThread {
+                if (!isDestroyed && uiActive)
+                    web.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            }
+        }
+
         @JavascriptInterface fun requestListeningTime() {
             runOnUiThread { sendListeningTime() }
         }
