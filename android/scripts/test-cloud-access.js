@@ -7,7 +7,8 @@ const activity=read(src+"MainActivity.kt"),gateway=read(src+"CloudGateway.kt"),s
 const nav=js.slice(js.indexOf("function setView("),js.indexOf("function setView(")+4500);
 assert.match(nav,/if\(window.wrldViewSlideCleanup\)window.wrldViewSlideCleanup\(\)/);
 assert.ok(nav.indexOf('if(name==="settings"){stage.classList.remove')<nav.indexOf('stage.cloneNode(true)'));
-assert.match(html,/<span class="shuffle-hint">Luck<\/span>/);
+assert.doesNotMatch(html,/shuffle-hint/);
+assert.match(html,/<span id="luckIndicator" class="luck-indicator"/);
 assert.doesNotMatch(html,/Rescan music library|data-rescan-library|dataset.rescanLibrary|Play your entire library in random order/i);
 assert.doesNotMatch(html,/data-invite-friend|Open a WRLD invitation|Share a one-time link/);
 assert.match(html,/Connect to WRLD Cloud/);
