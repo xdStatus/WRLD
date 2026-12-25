@@ -154,5 +154,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ steps.release.outputs.tag }}"
-          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Android feature parity: rolling 10-song shuffle queue, Luck, Play Next, drag-to-queue, Google profiles, shared catalog metadata, Smart Streaming, first-run setup and optional offline local player. Adaptive monitor sizing respects the Windows work area and DPI; desktop visualizer, pin, minimize and volume controls remain. Google sign-in requires one-time authorized localhost JavaScript origins in the existing Web OAuth client; see WRLD_CLOUD_SETUP.md."
+          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Google-account-only WRLD Cloud sync for listening statistics, playback position, queue, shuffle progress, Luck and repeat. Local playback remains independent. Updated cloud Worker required. Google sign-in uses the authorized localhost Web OAuth client origins."
           if ($LASTEXITCODE -ne 0) { throw "Windows release publication failed" }

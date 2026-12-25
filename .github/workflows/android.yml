@@ -166,12 +166,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p android/dist
-          cp android/app/build/outputs/apk/release/app-release.apk android/dist/WRLD-Android-v2.0.30.apk
+          cp android/app/build/outputs/apk/release/app-release.apk android/dist/WRLD-Android-v2.0.31.apk
           cd android/dist
-          sha256sum WRLD-Android-v2.0.30.apk > WRLD-Android-v2.0.30.apk.sha256
+          sha256sum WRLD-Android-v2.0.31.apk > WRLD-Android-v2.0.31.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: WRLD-Android-v2.0.30
+          name: WRLD-Android-v2.0.31
           path: android/dist/*
           if-no-files-found: error
       - name: Publish permanently signed Android beta
@@ -181,7 +181,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="android-v2.0.30"
+          TAG="android-v2.0.31"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "::error::$TAG already exists. Refusing to overwrite an existing signed release."
             exit 1
@@ -189,6 +189,6 @@ jobs:
           # Target the current default branch rather than an older workflow-changing
           # commit. GitHub's workflow-file protection can reject release/tag
           # creation with 403 even when the Actions token has Contents: write.
-          gh release create "$TAG" android/dist/WRLD-Android-v2.0.30.apk android/dist/WRLD-Android-v2.0.30.apk.sha256 \
-            --target main --title "WRLD Android v2.0.30" \
-            --notes "Android v2.0.30: Replaces the platform listening statistics dropdown with a custom WRLD-styled month and year selector. Navigate months with arrows, expand the calendar grid, switch years, and select available months. Existing listening data and playback features are unchanged. No Windows changes."
+          gh release create "$TAG" android/dist/WRLD-Android-v2.0.31.apk android/dist/WRLD-Android-v2.0.31.apk.sha256 \
+            --target main --title "WRLD Android v2.0.31" \
+            --notes "Android v2.0.31: Google-account-only WRLD Cloud sync for listening statistics, playback position, queue, shuffle progress, Luck and repeat. Local playback remains independent. Updated cloud Worker required."
