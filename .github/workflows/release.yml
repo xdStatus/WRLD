@@ -161,5 +161,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ steps.release.outputs.tag }}"
-          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Removed the Audio Reactive visualizer, spectrum, waveform, background audio analysis, and the expandable side panel. The compact player, queue, starfield, and Google-account cloud playback sync remain available."
+          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Adds the Android-style half-step luck scrubber and refined header icons. Fixes interrupted cloud playback retry and resume, Play Next under Repeat One, stale delayed auto-advance, and duration display on paused cloud checkpoints."
           if ($LASTEXITCODE -ne 0) { throw "Windows release publication failed" }
