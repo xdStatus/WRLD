@@ -65,6 +65,25 @@ internal class ListeningMemory(context: Context, profile: PlaybackProfile) {
         dirty = false
     }
 
+    // Only this installation's counters are uploaded. Remote aggregates are
+    // never fed back into the local counter, so repeated sync cannot duplicate time.
+    fun exportCloudStats(all: Boolean = false, requested: String = ""): Map<String, JSONObject> {
+        rotate()
+        val months = if (all) (0L..11L).map { month.minusMonths(it) }
+            else listOfNotNull(month, runCatching { YearMonth.parse(requested) }.getOrNull()).distinct()
+        return months.associate { value ->
+            val raw = if (value == month) tracks else readMonth(value)
+            val result = JSONObject()
+            raw.keys().forEach { id ->
+                if (id.matches(Regex("r2_[a-f0-9]{24}"))) {
+                    val ms = raw.optJSONObject(id)?.optLong("ms") ?: 0L
+                    if (ms > 0) result.put(id, ms)
+                }
+            }
+            value.toString() to result
+        }
+    }
+
     fun totalMs(): Long = lifetimeMs
 
     fun report(requested: String): JSONObject {

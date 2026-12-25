@@ -356,6 +356,108 @@ async function sync(request,env,identity){
   return json({message:"Sync conflict: refresh and merge before retrying",revision:current?.revision??0,data:current?JSON.parse(current.payload):EMPTY},409);
  }catch{return error("Sync database request failed",503)}
 }
+// Playback is deliberately separate from /api/sync: old clients can update
+// likes and playlists without ever deleting the new playback or statistics state.
+const PLAYBACK_DEVICE=/^[a-f0-9]{32}$/;
+const PLAYBACK_TRACK=/^r2_[a-f0-9]{24}$/;
+const PLAYBACK_MONTH=/^20\d{2}-(0[1-9]|1[0-2])$/;
+const playbackSchema=new WeakSet();
+async function ensurePlayback(db){
+ if(playbackSchema.has(db))return;
+ await db.batch([
+  db.prepare("CREATE TABLE IF NOT EXISTS wrld_playback_session(profile_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, device_id TEXT NOT NULL, payload TEXT NOT NULL)"),
+  db.prepare("CREATE TABLE IF NOT EXISTS wrld_playback_luck(profile_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, payload TEXT NOT NULL)"),
+  db.prepare("CREATE TABLE IF NOT EXISTS wrld_playback_stats(profile_id TEXT NOT NULL, device_id TEXT NOT NULL, month TEXT NOT NULL, revision INTEGER NOT NULL, total_ms INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(profile_id,device_id,month))")
+ ]);
+ playbackSchema.add(db);
+}
+const playbackIds=v=>Array.isArray(v)&&v.length<=20000&&v.every(id=>typeof id==="string"&&PLAYBACK_TRACK.test(id));
+function validatePlaybackSession(v){
+ if(!v||!playbackIds(v.items)||!v.items.length||!Number.isInteger(v.index)||v.index<0||v.index>=v.items.length||!Number.isSafeInteger(v.positionMs)||v.positionMs<0||v.positionMs>86400000||!["off","one","all"].includes(v.repeat))return null;
+ let rolling=null;
+ if(v.rolling!=null){
+  const r=v.rolling;
+  if(!playbackIds(r.remaining)||!playbackIds(r.postponed)||!playbackIds(r.recent)||r.recent.length>50||v.items.length+r.remaining.length+r.postponed.length>20000)return null;
+  rolling={remaining:[...new Set(r.remaining)],postponed:r.postponed,recent:[...new Set(r.recent)]};
+ }
+ return {items:v.items,index:v.index,positionMs:v.positionMs,repeat:v.repeat,rolling};
+}
+function validatePlaybackLuck(v){
+ return v&&typeof v.enabled==="boolean"&&Number.isFinite(v.multiplier)&&v.multiplier>=1&&v.multiplier<=10&&Number.isInteger(v.multiplier*2)?{enabled:v.enabled,multiplier:v.multiplier}:null;
+}
+function validatePlaybackStats(v){
+ if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length>20000)return null;
+ let total=0;
+ for(const [id,ms] of Object.entries(v)){
+  if(!PLAYBACK_TRACK.test(id)||!Number.isSafeInteger(ms)||ms<0||ms>2678400000)return null;
+  total+=ms;
+ }
+ return total<=2678400000?v:null;
+}
+async function playbackSync(request,env,identity,url){
+ if(!env.SYNC_DB)return error("Playback sync unavailable",503);
+ if(!["GET","POST"].includes(request.method))return error("Method not allowed",405);
+ try{
+  const db=env.SYNC_DB,profile=identity.profile;
+  await ensurePlayback(db);
+  const readSession=async()=>{const r=await db.prepare("SELECT revision,device_id,payload FROM wrld_playback_session WHERE profile_id=?").bind(profile).first();return r?{revision:r.revision,device:r.device_id,data:JSON.parse(r.payload)}:{revision:0,device:"",data:null}};
+  const readLuck=async()=>{const r=await db.prepare("SELECT revision,payload FROM wrld_playback_luck WHERE profile_id=?").bind(profile).first();return r?{revision:r.revision,data:JSON.parse(r.payload)}:{revision:0,data:null}};
+  if(request.method==="GET"){
+   const month=url.searchParams.get("month");
+   const result={session:await readSession(),luck:await readLuck()};
+   if(month!==null){
+    if(!PLAYBACK_MONTH.test(month))return error("Invalid month",400);
+    const rows=await db.prepare("SELECT payload FROM wrld_playback_stats WHERE profile_id=? AND month=?").bind(profile,month).all();
+    const tracks={};
+    for(const row of rows.results)for(const [id,ms] of Object.entries(JSON.parse(row.payload)))tracks[id]=(tracks[id]||0)+ms;
+    const ranked=Object.entries(tracks).filter(([,ms])=>ms>0).sort((a,b)=>b[1]-a[1]);
+    const lifetime=await db.prepare("SELECT SUM(total_ms) AS total FROM wrld_playback_stats WHERE profile_id=?").bind(profile).first();
+    result.report={month,listeningMs:ranked.reduce((n,[,ms])=>n+ms,0),trackCount:ranked.length,top:ranked.slice(0,5).map(([id,ms])=>({id,ms})),lifetimeMs:lifetime?.total||0};
+   }
+   return json(result);
+  }
+  let input;try{input=await body(request,1_500_000)}catch{return error("Invalid playback data",400)}
+  if(!input||!PLAYBACK_DEVICE.test(input.device||""))return error("Invalid device",400);
+  if(input.action==="session"){
+   const data=validatePlaybackSession(input.data);
+   if(!data||!Number.isSafeInteger(input.revision)||input.revision<0||typeof input.claim!=="boolean")return error("Invalid playback session",400);
+   const current=await readSession();
+   if(current.revision!==input.revision||(!input.claim&&current.device!==input.device))return json({session:current,conflict:true},409);
+   const payload=JSON.stringify(data);
+   const write=current.revision===0
+    ?await db.prepare("INSERT OR IGNORE INTO wrld_playback_session(profile_id,revision,device_id,payload) VALUES (?,1,?,?)").bind(profile,input.device,payload).run()
+    :await db.prepare("UPDATE wrld_playback_session SET revision=revision+1,device_id=?,payload=? WHERE profile_id=? AND revision=?").bind(input.device,payload,profile,current.revision).run();
+   if(write.meta.changes!==1)return json({session:await readSession(),conflict:true},409);
+   return json({session:{revision:current.revision+1,device:input.device,data}});
+  }
+  if(input.action==="luck"){
+   const data=validatePlaybackLuck(input.data);if(!data)return error("Invalid luck settings",400);
+   if(input.initialize===true)
+    await db.prepare("INSERT OR IGNORE INTO wrld_playback_luck(profile_id,revision,payload) VALUES (?,1,?)").bind(profile,JSON.stringify(data)).run();
+   else await db.prepare("INSERT INTO wrld_playback_luck(profile_id,revision,payload) VALUES (?,1,?) ON CONFLICT(profile_id) DO UPDATE SET revision=revision+1,payload=excluded.payload").bind(profile,JSON.stringify(data)).run();
+   return json({luck:await readLuck()});
+  }
+  if(input.action==="stats"){
+   const incoming=validatePlaybackStats(input.tracks);
+   if(!incoming||!PLAYBACK_MONTH.test(input.month||""))return error("Invalid listening statistics",400);
+   const read=()=>db.prepare("SELECT revision,payload FROM wrld_playback_stats WHERE profile_id=? AND device_id=? AND month=?").bind(profile,input.device,input.month).first();
+   // Each installation reports its own cumulative monthly counters. Max per
+   // track makes retries idempotent and cannot double-count another device.
+   for(let i=0;i<4;i++){
+    const old=await read(),merged=old?JSON.parse(old.payload):{};
+    for(const [id,ms] of Object.entries(incoming))merged[id]=Math.max(merged[id]||0,ms);
+    if(!validatePlaybackStats(merged))return error("Monthly statistics limit exceeded",400);
+    const total=Object.values(merged).reduce((n,ms)=>n+ms,0),payload=JSON.stringify(merged);
+    if(old&&payload===old.payload)return json({ok:true});
+    const result=old?await db.prepare("UPDATE wrld_playback_stats SET revision=revision+1,total_ms=?,payload=? WHERE profile_id=? AND device_id=? AND month=? AND revision=?").bind(total,payload,profile,input.device,input.month,old.revision).run()
+    :await db.prepare("INSERT OR IGNORE INTO wrld_playback_stats(profile_id,device_id,month,revision,total_ms,payload) VALUES (?,?,?,1,?,?)").bind(profile,input.device,input.month,total,payload).run();
+    if(result.meta.changes===1)return json({ok:true});
+   }
+   return error("Statistics changed; retry",409);
+  }
+  return error("Invalid playback action",400);
+ }catch{return error("Playback sync unavailable",503)}
+}
 async function writeDurations(request,env){
  if(request.method!=="POST")return error("Method not allowed",405);
  if(!env.SYNC_DB)return error("Duration index unavailable",503);
@@ -677,6 +779,12 @@ export default {
   if(url.pathname==="/api/connect")return connectDevice(request,env);
   const identity=await auth(request,env);if(!identity)return error("Unauthorized",401);
   if(url.pathname==="/api/sync")return sync(request,env,identity);
+  if(url.pathname==="/api/playback-sync"){
+   // Legacy owner/guest keys can still use their existing collections, but
+   // private playback continuity is available only to verified Google sessions.
+   if(!GOOGLE_SESSION.test((request.headers.get("Authorization")||"").slice(7)))return error("Sign in with Google to sync playback",403);
+   return playbackSync(request,env,identity,url);
+  }
   if(url.pathname==="/api/connect/requests"||url.pathname==="/api/connect/decision")return manageConnections(request,env,url.pathname,identity);
   if(url.pathname==="/api/invites"||url.pathname==="/api/invites/revoke")return invites(request,env,url.pathname,identity);
   if(url.pathname==="/api/durations")return writeDurations(request,env);

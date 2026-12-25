@@ -59,3 +59,28 @@ collapsed width is approximately 400/1080 of the available height, with a usable
 minimum and a fit limit, and expanded mode doubles it. Settings offers an 80–125%
 window scale. The taskbar is respected and native topmost/minimize behavior is retained.
 The desktop opens directly to setup or the library. No launch animation or preview is included.
+
+
+## Google-only cross-device playback sync (Android and Windows)
+Deploy the updated `cloud/worker.js` before distributing clients that use
+`/api/playback-sync`. The existing Google OAuth configuration and D1 binding
+are sufficient; three supplemental tables are created automatically. The API
+requires an authenticated Google account session and scopes all state to the
+server-verified Google profile. Legacy owner keys and guest credentials cannot
+read or write these checkpoints.
+
+Cloud mode synchronizes the current track and position, queue and rolling
+shuffle pool, repeat mode, luck preference, and cumulative listening statistics.
+The receiving player restores paused rather than starting playback remotely.
+A newer explicit playback action claims the session, and passive updates from
+an older device cannot overwrite it. Listening counters are merged per
+installation to make repeated uploads idempotent. Local-only listening data,
+local track IDs, audio and file paths are never sent to this endpoint. Previous
+Windows mixed-source listening totals are not retroactively uploaded. Existing
+likes, playlists and history continue to use the established profile sync.
+
+Run `node cloud/test-worker.mjs`, `node android/scripts/test-cloud-playback-sync.js`,
+`node tests/test_windows_playback_sync.cjs` and the Python test suite before
+release. Verify with two signed-in devices and an unrelated Google account;
+verify that local mode and legacy keys cannot use the new endpoint. An older
+Worker or unavailable network leaves playback usable with device-local state.

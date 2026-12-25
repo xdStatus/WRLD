@@ -496,6 +496,13 @@ html,body{width:100%;height:100%;min-width:0}
 .settings-panel .cloud-config input{min-width:0}
 .player{min-width:0;grid-template-columns:minmax(115px,1fr) minmax(200px,1.3fr) minmax(110px,.8fr);gap:clamp(8px,1.6vw,22px)}
 .player-left,.center,.player-right{min-width:0}
+.cloud-stats-period{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;text-align:center;border:1px solid #444;border-radius:10px;margin:12px 0}
+.cloud-stats-period button{min-height:44px;font-size:23px;background:transparent;color:#eee;border:0}
+.cloud-stats-period button:disabled{opacity:.25}
+.cloud-stats-row{display:flex;gap:12px;justify-content:space-between;padding:12px 0;border-bottom:1px solid #333}
+.cloud-stats-row span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+#cloudStatsButton{margin-top:10px;color:#eee}
+#cloudStatsButton[hidden]{display:none}
 /* Frameless Windows owns its chrome controls; preserve minimize/maximize/close. */
 @media(max-width:1050px){
   .app{grid-template-rows:auto minmax(0,1fr) auto}
@@ -1262,7 +1269,7 @@ body.wrld-settings-open.wrld-reactive-expanded .app{width:100vw}
           <button type="button" id="changeFolderBtn" class="settings-button">Change music folder <span>↗</span></button>
         </div>
         <div class="settings-heading">Listening time</div>
-        <div class="settings-card wrld-listening-card"><strong>Total listening time on this PC</strong><output id="desktopListeningTime">0 min</output></div>
+        <div class="settings-card wrld-listening-card"><strong id="desktopListeningLabel">Total listening time on this PC</strong><output id="desktopListeningTime">0 min</output><button type="button" class="settings-action" id="cloudStatsButton" hidden>Listening statistics ›</button></div>
         <div class="settings-heading">About</div>
         <div class="settings-card"><div class="settings-about"><strong>WRLD</strong><small id="desktopVersion">WRLD Windows</small><p>Local and WRLD Cloud music player. Cloud likes, playlists and history follow your Google account.</p></div><button type="button" class="settings-button" id="settingsUpdates" title="Check for WRLD updates">Check for updates <span id="updateDot" hidden>●</span></button></div>
       </div>
@@ -1347,6 +1354,11 @@ body.wrld-settings-open.wrld-reactive-expanded .app{width:100vw}
   </footer>
 </div>
 
+<dialog id="cloudStatsDialog" class="playlist-dialog"><div style="padding:20px">
+ <div class="update-title"><h3>Listening statistics</h3><button type="button" id="closeCloudStats" aria-label="Close">×</button></div>
+ <div class="cloud-stats-period"><button type="button" id="cloudStatsPrev" aria-label="Previous month">‹</button><strong id="cloudStatsMonth"></strong><button type="button" id="cloudStatsNext" aria-label="Next month">›</button></div>
+ <div id="cloudStatsContent"></div>
+ </div></dialog>
 <dialog id="folderDialog">
   <form class="dialog-body" method="dialog" id="folderForm">
     <h3>Choose your music folder</h3>
@@ -1888,23 +1900,23 @@ function updateDesktopListening(){
  const position=audio.currentTime||0;
  if(id===desktopListeningTrack&&!audio.paused&&!audio.seeking){
   const step=position-desktopListeningPosition;
-  if(step>0&&step<4)desktopListeningSeconds+=step;
+  if(step>0&&step<4){if(state.cloudSource==="cloud")cloudListen(id,step);else desktopListeningSeconds+=step}
  }
  desktopListeningTrack=id;desktopListeningPosition=position;
- const label=$('desktopListeningTime');
- if(label)label.textContent=formatDesktopListening(desktopListeningSeconds);
- const side=$('nowListeningTime');
- if(side)side.textContent=formatDesktopListening(desktopListeningSeconds);
+ paintCloudListening();
  try{localStorage.setItem('wrld-listening-seconds-v1',String(desktopListeningSeconds))}catch{}
 }
 $('nowListeningTime').textContent=formatDesktopListening(desktopListeningSeconds);
 audio.addEventListener('timeupdate',updateDesktopListening);
 audio.addEventListener('seeking',()=>{desktopListeningTrack='';desktopListeningPosition=audio.currentTime||0});
-audio.addEventListener('pause',updateDesktopListening);
+audio.addEventListener('pause',()=>{updateDesktopListening();if(cloudContinuity){persistCloudContinuity();pulseCloudContinuity(true)}});
 audio.addEventListener('ended',updateDesktopListening);
 function renderSettings(){
  const s=state.settings;
- $('desktopListeningTime').textContent=formatDesktopListening(desktopListeningSeconds);
+ paintCloudListening();
+ $('desktopListeningLabel').textContent=cloudContinuity?'Total cloud listening time':'Total listening time on this PC';
+ $('cloudStatsButton').hidden=!cloudContinuity;
+ $('luckMultiplier').step=cloudContinuity?'0.5':'1';
  $('settingFadeIn').checked=s.fadeIn;
  $('settingFadeOut').checked=s.fadeOut;
  $('settingGapless').checked=s.gapless;
@@ -1920,7 +1932,8 @@ function renderSettings(){
   renderCloudKeyControls();
 }
 function saveAudioSettings(){
- try{localStorage.setItem('wrld-desktop-settings-v1',JSON.stringify(state.settings))}catch{}
+ if(state.cloudSource==='local')localLuckSettings={enabled:state.settings.luckEnabled,multiplier:state.settings.luckMultiplier};
+ try{localStorage.setItem('wrld-desktop-settings-v1',JSON.stringify({...state.settings,luckEnabled:localLuckSettings.enabled,luckMultiplier:localLuckSettings.multiplier}))}catch{}
  applyVolumeEnvelope();
 }
 function recordPlayed(id){
@@ -1944,7 +1957,7 @@ function refreshLuck(){
 }
 refreshLuck();
 class RollingPool{
- constructor(ids){this.remaining=[...new Set(ids)];this.postponed=[]}
+ constructor(ids,recent=[]){this.remaining=[...new Set(ids)];this.postponed=[];this.recent=new Set(recent)}
  take(liked,chance,random=Math.random){
   if(this.postponed.length)return this.postponed.shift();
   if(!this.remaining.length)return null;
@@ -1953,6 +1966,7 @@ class RollingPool{
    const favorites=choices.filter(id=>liked.has(id)),regular=choices.filter(id=>!liked.has(id));
    choices=!favorites.length?regular:!regular.length?favorites:random()<chance?favorites:regular;
   }
+  const fresh=choices.filter(id=>!this.recent.has(id));if(fresh.length)choices=fresh;
   const id=choices[Math.floor(random()*choices.length)];this.remove(id);return id;
  }
  remove(id){this.remaining=this.remaining.filter(x=>x!==id);this.postponed=this.postponed.filter(x=>x!==id)}
@@ -1971,12 +1985,12 @@ function prefetchUpcoming(){
  if(state.cloudSource==='cloud'&&account.configured&&state.playIndex>=0)
   nativeUI()?.prefetch_cloud?.(state.playOrder.slice(state.playIndex+1,state.playIndex+3)).catch(()=>{});
 }
-function shuffleAll(){
+function shuffleAll(automatic=false){
  const ids=state.tracks.map(t=>t.id);
  if(!ids.length){toast('No songs to shuffle');return}
- state.rolling=new RollingPool(ids);state.playIndex=-1;state.playOrder=[];
+ state.rolling=new RollingPool(ids,state.cloudSource==="cloud"?state.history.slice(0,50):[]);state.playIndex=-1;state.playOrder=[];
  const id=state.rolling.take(state.liked,state.settings.luckEnabled?state.settings.luckMultiplier*.025:null);
- state.playOrder.push(id);playTrack(id,true,0);toast('Shuffling '+ids.length+' songs');
+ state.playOrder.push(id);playTrack(id,true,0,automatic===true);toast('Shuffling '+ids.length+' songs');
 }
 function playNext(id){
  if(!trackById(id))return;
@@ -1984,7 +1998,7 @@ function playNext(id){
  const next=state.playIndex+1;
  state.playOrder=state.playOrder.filter((x,i)=>i<next||x!==id);
  state.rolling?.remove(id);state.playOrder.splice(next,0,id);
- refillRolling();renderQueue();prefetchUpcoming();toast('Added to Play Next');
+ refillRolling();renderQueue();prefetchUpcoming();if(state.cloudSource==="cloud")markCloudAction();toast('Added to Play Next');
  const dock=$('playerDock');dock.classList.remove('queue-landed');void dock.offsetWidth;dock.classList.add('queue-landed');
  setTimeout(()=>dock.classList.remove('queue-landed'),650);
 }
@@ -2013,14 +2027,158 @@ function updateNowLike(){
   button.disabled=!state.currentId;
 }
 let playbackEpoch=0,playIntent=false,retryCount=0,retryTimer=0,retryPosition=0,stallTimer=0,stableTimer=0;
+// Cloud-only continuity. The native API independently checks the verified
+// Google profile scope, and only the active device may checkpoint a session.
+var cloudContinuity=null,pendingCloudResume=null;
+let localLuckSettings={enabled:state.settings.luckEnabled,multiplier:state.settings.luckMultiplier};
+const cloudTrackId=id=>typeof id==="string"&&/^r2_[a-f0-9]{24}$/.test(id);
+function cloudMonth(offset=0){const d=new Date();d.setDate(1);d.setMonth(d.getMonth()+offset);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")}
+function readCloudLocal(key,fallback){try{return JSON.parse(localStorage.getItem(key)||"null")??fallback}catch{return fallback}}
+function writeCloudLocal(key,value){try{localStorage.setItem(key,JSON.stringify(value))}catch{}}
+function activateCloudContinuity(){
+ cloudContinuity=null;pendingCloudResume=null;
+ if(state.cloudSource!=="cloud"||!account.profile||!account.playbackScope||!nativeUI()?.cloud_playback_sync){
+  state.settings.luckEnabled=localLuckSettings.enabled;state.settings.luckMultiplier=localLuckSettings.multiplier;
+  if(state.cloudSource==="local"){try{state.repeatMode=localStorage.getItem("wrld-repeat-mode")||"off"}catch{}renderRepeat()}
+  return;
+ }
+ let device=readCloudLocal("wrld-cloud-playback-device",null);
+ if(typeof device!=="string"||!/^[a-f0-9]{32}$/.test(device)){device=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");writeCloudLocal("wrld-cloud-playback-device",device)}
+ const key="wrld-cloud-playback-"+account.playbackScope;
+ const saved=readCloudLocal(key,{});
+ const initial=saved.luck||(!readCloudLocal("wrld-cloud-luck-migrated",false)?localLuckSettings:{enabled:false,multiplier:3});
+ writeCloudLocal("wrld-cloud-luck-migrated",true);
+ cloudContinuity={key,device,scope:account.playbackScope,stats:saved.stats||{},luck:initial,pendingLuck:saved.pendingLuck||(!saved.luck?{...initial,initialize:true}:null),
+  sent:new Map(),busy:false,claim:false,engaged:false,epoch:0,seen:0,last:0,lastStats:0,lifetime:0,again:false,restoreAgain:false,timer:0};
+ state.settings.luckEnabled=cloudContinuity.luck.enabled===true;state.settings.luckMultiplier=Math.max(1,Math.min(10,Number(cloudContinuity.luck.multiplier)||3));
+}
+function persistCloudContinuity(c=cloudContinuity){
+ if(!c)return;
+ const keep=new Set(Array.from({length:12},(_,i)=>cloudMonth(-i)));
+ for(const month of Object.keys(c.stats))if(!keep.has(month))delete c.stats[month];
+ writeCloudLocal(c.key,{stats:c.stats,luck:c.luck,pendingLuck:c.pendingLuck});
+}
+function markCloudAction(){
+ const c=cloudContinuity;if(!c)return;
+ c.engaged=true;c.claim=true;c.epoch++;clearTimeout(c.timer);c.timer=setTimeout(()=>pulseCloudContinuity(true),450);
+}
+function cloudLuckChanged(){
+ const c=cloudContinuity;if(!c)return;
+ c.luck={enabled:state.settings.luckEnabled,multiplier:state.settings.luckMultiplier};
+ c.pendingLuck={...c.luck,initialize:false};persistCloudContinuity();
+ clearTimeout(c.timer);c.timer=setTimeout(()=>pulseCloudContinuity(true),650);
+}
+function cloudPlaybackSnapshot(){
+ if(!cloudContinuity||!state.currentId||state.playIndex<0||state.playIndex>=state.playOrder.length||
+    !state.playOrder.every(cloudTrackId)||state.playOrder.length>20000)return null;
+ return {items:state.playOrder.slice(),index:state.playIndex,positionMs:Math.round(Math.max(0,Math.min(86400000,(pendingCloudResume??audio.currentTime??0)*1000))),
+  repeat:state.repeatMode,rolling:state.rolling?{remaining:state.rolling.remaining.slice(),postponed:state.rolling.postponed.slice(),recent:[...state.rolling.recent].slice(0,50)}:null};
+}
+function applyCloudResume(data){
+ if(!data||!Array.isArray(data.items)||!Number.isInteger(data.index)||!cloudTrackId(data.items[data.index])||!trackById(data.items[data.index]))return false;
+ const order=[],current=data.items[data.index];let index=-1;
+ data.items.forEach((id,i)=>{if(cloudTrackId(id)&&trackById(id)){if(i===data.index)index=order.length;order.push(id)}});
+ if(index<0)return false;
+ resetPlayback();state.currentId=current;state.playOrder=order;state.playIndex=index;
+ state.repeatMode=["off","one","all"].includes(data.repeat)?data.repeat:"off";
+ if(data.rolling){state.rolling=new RollingPool((data.rolling.remaining||[]).filter(id=>cloudTrackId(id)&&trackById(id)),(data.rolling.recent||[]).filter(cloudTrackId));
+  state.rolling.postponed=(data.rolling.postponed||[]).filter(id=>cloudTrackId(id)&&trackById(id));refillRolling()}
+ pendingCloudResume=Math.max(0,Math.min(86400,Number(data.positionMs)/1000||0));
+ playIntent=false;renderRepeat();syncTrackUI();renderVirtualRows(true);renderQueue();
+ const duration=Number(trackById(current)?.duration)||0;
+ if(duration>0){displayProgress(Math.min(100,pendingCloudResume/duration*100),pendingCloudResume);$('seek').value=Math.round(Math.min(1000,pendingCloudResume/duration*1000))}
+ return true;
+}
+async function cloudRequest(c,payload=null,month=""){
+ if(c!==cloudContinuity||state.cloudSource!=="cloud")throw Error("Cloud source changed");
+ return await nativeUI().cloud_playback_sync(c.scope,payload,month);
+}
+async function uploadCloudStats(c,all=false,requested=""){
+ const keys=all?Object.keys(c.stats):[cloudMonth(),requested].filter(Boolean);
+ for(const month of new Set(keys)){
+  const tracks=c.stats[month];if(!tracks||!Object.keys(tracks).length)continue;
+  const encoded=JSON.stringify(tracks);if(c.sent.get(month)===encoded)continue;
+  const result=await cloudRequest(c,{action:"stats",device:c.device,month,tracks:JSON.parse(encoded)});
+  if(result?.ok)c.sent.set(month,encoded);
+ }
+}
+function paintCloudListening(){
+ const c=cloudContinuity;
+ const total=c?Math.max(c.lifetime||0,Object.values(c.stats).reduce((n,m)=>n+Object.values(m).reduce((a,b)=>a+Number(b||0),0),0))/1000:desktopListeningSeconds;
+ const label=$("desktopListeningTime"),side=$("nowListeningTime");if(label)label.textContent=formatDesktopListening(total);if(side)side.textContent=formatDesktopListening(total);
+}
+async function pulseCloudContinuity(force=false,restore=false){
+ const c=cloudContinuity;if(!c)return;
+ const now=Date.now();
+ if(c.busy){c.again=c.again||force||c.claim||!!c.pendingLuck;c.restoreAgain=c.restoreAgain||restore;return}
+ if(!force&&!c.claim&&!c.pendingLuck&&now-c.last<12000)return;
+ c.busy=true;c.last=now;const claim=c.claim,epoch=c.epoch,luck=c.pendingLuck;
+ c.claim=false;
+ try{
+  const result=await cloudRequest(c);if(c!==cloudContinuity)return;
+  let session=result.session;
+  const snapshot=c.engaged?cloudPlaybackSnapshot():null;
+  if(snapshot&&session&&(claim||session.revision===0||session.device===c.device)){
+   const response=await cloudRequest(c,{action:"session",device:c.device,revision:session.revision,claim:claim||session.revision===0,data:snapshot});
+   session=response.session||session;
+  }
+  if(luck){const response=await cloudRequest(c,{action:"luck",device:c.device,data:luck,initialize:luck.initialize===true});result.luck=response.luck;
+   if(JSON.stringify(c.pendingLuck)===JSON.stringify(luck))c.pendingLuck=null}
+  if(!c.pendingLuck&&result.luck?.data){c.luck=result.luck.data;state.settings.luckEnabled=c.luck.enabled;state.settings.luckMultiplier=c.luck.multiplier;renderSettings()}
+  if(restore&&!claim&&c.epoch===epoch&&!playIntent&&audio.paused&&session?.data&&session.revision>c.seen&&
+    (session.device!==c.device||!state.currentId)){
+   if(applyCloudResume(session.data)){c.engaged=false;c.seen=session.revision}
+  }else if(session?.device===c.device)c.seen=Math.max(c.seen,session.revision);
+  if(c.lastStats===0||now-c.lastStats>=45000||(force&&audio.paused&&now-c.lastStats>=5000)){
+   await uploadCloudStats(c,c.lastStats===0);
+   const report=await cloudRequest(c,null,cloudMonth());
+   if(c!==cloudContinuity)return;
+   c.lifetime=Number(report.report?.lifetimeMs)||0;c.lastStats=now;paintCloudListening();
+  }
+  persistCloudContinuity(c);
+ }catch{/* Local playback and accumulated counters continue if offline. */}
+ finally{c.busy=false;if(c===cloudContinuity&&(c.again||c.restoreAgain||c.claim)){const nextRestore=c.restoreAgain;c.again=false;c.restoreAgain=false;setTimeout(()=>pulseCloudContinuity(true,nextRestore),250)}}
+}
+function cloudListen(id,step){
+ const c=cloudContinuity;if(!c||!cloudTrackId(id))return;
+ const month=cloudMonth(),map=c.stats[month]||(c.stats[month]={});
+ map[id]=(map[id]||0)+Math.round(step*1000);
+ if(!c.savedAt||Date.now()-c.savedAt>=5000){c.savedAt=Date.now();persistCloudContinuity(c)}
+}
+let cloudStatsOffset=0;
+async function showCloudStats(){
+ const c=cloudContinuity;if(!c)return;
+ const month=cloudMonth(cloudStatsOffset),parts=month.split("-");
+ $("cloudStatsMonth").textContent=new Date(+parts[0],+parts[1]-1,1).toLocaleDateString(undefined,{month:"long",year:"numeric"});
+ $("cloudStatsPrev").disabled=cloudStatsOffset<=-11;$("cloudStatsNext").disabled=cloudStatsOffset>=0;
+ $("cloudStatsContent").textContent="Loading…";
+ try{
+  await uploadCloudStats(c,false,month);
+  const result=await cloudRequest(c,null,month);
+  if(c!==cloudContinuity||month!==cloudMonth(cloudStatsOffset))return;
+  const r=result.report;if(!r)throw Error("Unavailable");
+  $("cloudStatsContent").innerHTML='<p>Listening time: <strong>'+clean(formatDesktopListening(r.listeningMs/1000))+'</strong></p><p>Different songs: <strong>'+Number(r.trackCount||0)+'</strong></p><strong>Most listened</strong>'+
+   (r.top||[]).map(t=>'<div class="cloud-stats-row"><span>'+clean(trackById(t.id)?.title||"Unavailable song")+'</span><span>'+clean(formatDesktopListening(t.ms/1000))+'</span></div>').join("")+'<p style="color:#999">Synced across your Google-connected WRLD devices.</p>';
+ }catch{$("cloudStatsContent").textContent="Cloud statistics unavailable. Your listening is saved on this device and will sync when connected."}
+}
+$("cloudStatsButton").addEventListener("click",()=>{if(!cloudContinuity)return;cloudStatsOffset=0;$("cloudStatsDialog").showModal();showCloudStats()});
+$("closeCloudStats").addEventListener("click",()=>$("cloudStatsDialog").close());
+$("cloudStatsPrev").addEventListener("click",()=>{if(cloudStatsOffset>-11){cloudStatsOffset--;showCloudStats()}});
+$("cloudStatsNext").addEventListener("click",()=>{if(cloudStatsOffset<0){cloudStatsOffset++;showCloudStats()}});
+setInterval(()=>{if(cloudContinuity&&cloudContinuity.engaged&&!audio.paused)pulseCloudContinuity()},12000);
+window.addEventListener("focus",()=>{if(cloudContinuity)pulseCloudContinuity(true,true)});
+window.addEventListener("beforeunload",()=>{if(cloudContinuity){persistCloudContinuity();pulseCloudContinuity(true)}});
 function resetPlayback(){
+ pendingCloudResume=null;
  ++playbackEpoch;playIntent=false;clearTimeout(retryTimer);retryTimer=0;clearTimeout(stallTimer);retryCount=0;retryPosition=0;
  audio.pause();audio.removeAttribute('src');audio.load();
  state.currentId=null;state.playIndex=-1;state.playOrder=[];state.rolling=null;
  setQueueOpen(false);syncTrackUI();
 }
-async function playTrack(id,preserveOrder=false,index=null){
+async function playTrack(id,preserveOrder=false,index=null,automatic=false){
  const track=trackById(id);if(!track||((state.cloudSource==='cloud')!==id.startsWith('r2_')))return;
+ pendingCloudResume=null;
+ if(!automatic)markCloudAction();
  ++playbackEpoch;const generation=playbackEpoch;clearTimeout(retryTimer);retryTimer=0;clearTimeout(stallTimer);retryCount=0;retryPosition=0;playIntent=true;
  if(id!==state.currentId){const text=$('playerTitle').parentElement;text.classList.remove('song-changed');void text.offsetWidth;text.classList.add('song-changed')}
  if(!preserveOrder){state.rolling=null;state.playOrder=state.filtered.map(t=>t.id);if(!state.playOrder.includes(id))state.playOrder.unshift(id);}
@@ -2031,29 +2189,46 @@ async function playTrack(id,preserveOrder=false,index=null){
  try{await audio.play();if(generation===playbackEpoch)recordPlayed(id)}
  catch(e){if(generation===playbackEpoch){if(state.cloudSource==='cloud')retryCloudPlayback();else{playIntent=false;toast('This file could not be played')}}}
 }
-function togglePlay(){
+async function togglePlay(){
  if(!state.currentId){if(state.filtered.length)playTrack(state.filtered[0].id);return}
- if(playIntent){playIntent=false;clearTimeout(retryTimer);retryTimer=0;clearTimeout(stallTimer);audio.pause();syncTrackUI()}
- else{playIntent=true;ensureAudioAnalysis();audio.play().catch(()=>{if(state.cloudSource==='cloud')retryCloudPlayback();else{playIntent=false;toast('Could not resume audio')}});syncTrackUI()}
+ if(playIntent){playIntent=false;clearTimeout(retryTimer);retryTimer=0;clearTimeout(stallTimer);audio.pause();syncTrackUI();pulseCloudContinuity(true);return}
+ markCloudAction();playIntent=true;ensureAudioAnalysis();syncTrackUI();
+ const generation=playbackEpoch;
+ try{
+  if(pendingCloudResume!=null){
+   const start=pendingCloudResume;
+   if(!audio.getAttribute("src"))audio.src="/cloud/media/"+encodeURIComponent(state.currentId);
+   if(audio.readyState<1)await new Promise((resolve,reject)=>{
+    let timer;const finish=(ok)=>{clearTimeout(timer);audio.removeEventListener("loadedmetadata",loaded);audio.removeEventListener("error",failed);ok?resolve():reject(Error("Could not load saved song"))};
+    const loaded=()=>finish(true),failed=()=>finish(false);
+    audio.addEventListener("loadedmetadata",loaded,{once:true});audio.addEventListener("error",failed,{once:true});
+    timer=setTimeout(failed,12000);audio.load();
+   });
+   if(generation!==playbackEpoch||!playIntent)return;
+   audio.currentTime=Math.min(start,Number.isFinite(audio.duration)?audio.duration:start);pendingCloudResume=null;
+  }
+  if(generation===playbackEpoch&&playIntent)await audio.play();
+ }catch{if(generation===playbackEpoch&&playIntent){if(state.cloudSource==="cloud")retryCloudPlayback();else{playIntent=false;toast("Could not resume audio")}}}
+ syncTrackUI();
 }
 function moveTrack(step,automatic=false){
  if(!state.playOrder.length){playIntent=false;if(!automatic&&state.filtered.length)playTrack(state.filtered[0].id);return}
  let candidate=state.playIndex+step;
- if(candidate>=state.playOrder.length&&state.rolling&&state.repeatMode==='all'){shuffleAll();return}
+ if(candidate>=state.playOrder.length&&state.rolling&&state.repeatMode==='all'){shuffleAll(automatic);return}
  if(automatic&&(candidate<0||candidate>=state.playOrder.length)&&state.repeatMode!=='all'){playIntent=false;syncTrackUI();return}
  if(state.rolling&&candidate>=state.playOrder.length){playIntent=false;syncTrackUI();return}
  candidate=(candidate+state.playOrder.length)%state.playOrder.length;
- const id=state.playOrder[candidate];if(trackById(id))playTrack(id,true,candidate);else{state.playOrder.splice(candidate,1);if(candidate<state.playIndex)state.playIndex--;refillRolling();if(state.playOrder.length)moveTrack(step,automatic)}
+ const id=state.playOrder[candidate];if(trackById(id))playTrack(id,true,candidate,automatic);else{state.playOrder.splice(candidate,1);if(candidate<state.playIndex)state.playIndex--;refillRolling();if(state.playOrder.length)moveTrack(step,automatic)}
 }
 function retryCloudPlayback(){
  if(state.cloudSource!=='cloud'||!state.currentId||!playIntent)return;
  if(retryTimer)return;clearTimeout(stallTimer);
  if(retryCount>=3){playIntent=false;syncTrackUI();toast('Cloud playback interrupted. Tap Play to retry.');return}
- const epoch=playbackEpoch,id=state.currentId;retryPosition=Math.max(retryPosition,audio.currentTime||0);
+ const epoch=playbackEpoch,id=state.currentId;retryPosition=Math.max(retryPosition,pendingCloudResume??0,audio.currentTime||0);
  $('playerSubtitle').textContent='Buffering · retrying…';
  retryTimer=setTimeout(()=>{retryTimer=0;if(epoch!==playbackEpoch||!playIntent)return;retryCount++;
   audio.src='/cloud/media/'+encodeURIComponent(id);
-  audio.addEventListener('loadedmetadata',()=>{if(epoch===playbackEpoch&&Number.isFinite(audio.duration))audio.currentTime=Math.min(retryPosition,audio.duration)},{once:true});
+  audio.addEventListener('loadedmetadata',()=>{if(epoch===playbackEpoch&&Number.isFinite(audio.duration)){audio.currentTime=Math.min(retryPosition,audio.duration);pendingCloudResume=null}},{once:true});
   audio.play().catch(retryCloudPlayback);
  },500*2**retryCount);
 }
@@ -2068,7 +2243,8 @@ function renderRepeat(){
 }
 function cycleRepeat(){
  state.repeatMode=state.repeatMode==='off'?'all':state.repeatMode==='all'?'one':'off';
- try{localStorage.setItem('wrld-repeat-mode',state.repeatMode)}catch{}
+ if(state.cloudSource==='local')try{localStorage.setItem('wrld-repeat-mode',state.repeatMode)}catch{}
+ markCloudAction();
  renderRepeat();
  const button=$('repeatBtn');button.classList.remove('repeat-tap');void button.offsetWidth;button.classList.add('repeat-tap');
  toast(state.repeatMode==='off'?'Repeat off':state.repeatMode==='all'?'Repeating current list':'Repeating current song');
@@ -2125,7 +2301,7 @@ $('queueList').addEventListener('click',e=>{
  if(!Number.isInteger(index)||index<0||index>=state.playOrder.length)return;
  const id=state.playOrder[index];
  if(index===state.playIndex)return;
- if(remove){state.playOrder.splice(index,1);refillRolling();renderQueue();prefetchUpcoming()}
+ if(remove){state.playOrder.splice(index,1);refillRolling();renderQueue();prefetchUpcoming();markCloudAction()}
  else if(id){playTrack(id,true,index);setQueueOpen(false)}
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&queueOpen)setQueueOpen(false)});
@@ -2141,8 +2317,8 @@ $('settingsPanel').addEventListener('change',e=>{
 $('fadeDuration').addEventListener('input',e=>{
  $('fadeDurationLabel').textContent=(Number(e.target.value)/1000).toFixed(1)+' s';
 });
-$('luckEnabled').addEventListener('change',e=>{state.settings.luckEnabled=e.target.checked;saveAudioSettings();refreshLuck()});
-$('luckMultiplier').addEventListener('input',e=>{state.settings.luckMultiplier=Number(e.target.value);$('luckLabel').textContent=e.target.value+'× · '+(Number(e.target.value)*2.5)+'%';saveAudioSettings();refreshLuck()});
+$('luckEnabled').addEventListener('change',e=>{state.settings.luckEnabled=e.target.checked;saveAudioSettings();refreshLuck();cloudLuckChanged()});
+$('luckMultiplier').addEventListener('input',e=>{state.settings.luckMultiplier=Number(e.target.value);$('luckLabel').textContent=e.target.value+'× · '+(Number(e.target.value)*2.5)+'%';saveAudioSettings();refreshLuck();cloudLuckChanged()});
 $('displayScale').addEventListener('input',e=>{$('displayScaleLabel').textContent=e.target.value+'%'});
 $('displayScale').addEventListener('change',async e=>{try{account.scale=Number(e.target.value)/100;applyDisplayLayout(await nativeUI()?.set_display_scale(account.scale))}catch{toast('Could not resize window')}});
 function applyDisplayLayout(layout){
@@ -2161,6 +2337,8 @@ function renderSetup(){
  return stage;
 }
 function clearSourceState(){
+ if(cloudContinuity){persistCloudContinuity();clearTimeout(cloudContinuity.timer);cloudContinuity=null;}
+ if($("cloudStatsDialog").open)$("cloudStatsDialog").close();
  endDesktopDrag();++sourceEpoch;resetPlayback();
  state.tracks=[];trackIndex=new Map();state.filtered=[];state.liked=new Set();state.playlists=[];state.history=[];state.collectionsReady=false;state.activePlaylist=null;state.folder='';
  artCache.clear();if(state.view==='playlist')state.view='all';
@@ -2171,7 +2349,8 @@ async function selectLibrarySource(source,force=false){
  if(source==='local'&&!account.localEnabled)return;
  if(source==='cloud'&&!account.configured){await doGoogle(false);return}
  if(state.cloudSource===source&&!force)return;
- clearSourceState();state.cloudSource=source;
+ if(cloudContinuity){persistCloudContinuity();pulseCloudContinuity(true)}
+ clearSourceState();state.cloudSource=source;activateCloudContinuity();
  try{localStorage.setItem('wrld-library-source',source)}catch{}
  renderSettings();setCloudConnectionStatus(source==='cloud'?'Connecting to WRLD Cloud…':'Local music selected');
  const epoch=sourceEpoch;
@@ -2181,6 +2360,7 @@ async function selectLibrarySource(source,force=false){
   try{const saved=JSON.parse(localStorage.getItem('wrld-desktop-history-v1')||'[]');state.history=Array.isArray(saved)?saved.slice(0,50):[]}catch{}
  }
  await Promise.all([loadTracks(),fetchCollections()]);
+ if(epoch===sourceEpoch&&source==="cloud"&&cloudContinuity)await pulseCloudContinuity(true,true);
  // The cloud collections snapshot includes history.
 }
 function setSignInStatus(message,error=false){
@@ -2301,7 +2481,7 @@ $('playBtn').addEventListener('animationend',()=>{$('playBtn').classList.remove(
 $('nextBtn').addEventListener('click',()=>moveTrack(1));
 $('repeatBtn').addEventListener('click',cycleRepeat);
 $('repeatBtn').addEventListener('animationend',()=>{$('repeatBtn').classList.remove('repeat-tap')});
-$('prevBtn').addEventListener('click',()=>{if(audio.currentTime>3){audio.currentTime=0}else moveTrack(-1)});
+$('prevBtn').addEventListener('click',()=>{if(audio.currentTime>3){audio.currentTime=0;markCloudAction()}else moveTrack(-1)});
 $('changeFolderBtn').addEventListener('click',()=>{$('folderInput').value=state.folder||'';$('folderDialog').showModal()});
 $('browseFolderBtn').addEventListener('click',async()=>{try{let d;if(window.pywebview?.api?.choose_folder){const folder=await window.pywebview.api.choose_folder();if(!folder)return;d=await post('/api/change-folder',{folder});}else{d=await post('/api/browse-folder');if(d.cancelled)return;}$('folderDialog').close();await loadTracks();toast(`${d.count} tracks loaded`)}catch(e){toast(e.message)}});
 $('folderForm').addEventListener('submit',async e=>{e.preventDefault();const folder=$('folderInput').value.trim();if(!folder)return;try{const d=await post('/api/change-folder',{folder});$('folderDialog').close();await loadTracks();toast(`${d.count} tracks loaded`)}catch(e){toast(e.message)}});
@@ -2516,9 +2696,10 @@ function displayProgress(value, timeValue){
 function updateProgress(){
   applyVolumeEnvelope();
   if(scrubbing)return;
-  const duration=audio.duration;
-  const value=Number.isFinite(duration)&&duration>0?100*audio.currentTime/duration:0;
-  displayProgress(value,audio.currentTime);
+  const duration=pendingCloudResume!=null?Number(currentTrack()?.duration)||0:audio.duration;
+  const position=pendingCloudResume??audio.currentTime;
+  const value=Number.isFinite(duration)&&duration>0?100*position/duration:0;
+  displayProgress(value,position);
 }
 // Keep the progress bar smooth without updating layout 60 times a second.
 let progressFrame=0,progressPrevious=0;
@@ -2559,11 +2740,12 @@ function seekAt(percent){
   const time=audio.duration*(Math.max(0,Math.min(100,percent))/100);
   displayProgress(percent,time);
   audio.currentTime=time;
+  markCloudAction();
 }
 const seekShell=$('seekShell');
 $('seek').addEventListener('pointerdown',()=>{scrubbing=true;seekShell.classList.add('is-scrubbing')});
 $('seek').addEventListener('input',e=>seekAt(Number(e.target.value)/10));
-function stopScrub(){if(!scrubbing)return;scrubbing=false;seekShell.classList.remove('is-scrubbing');updateProgress()}
+function stopScrub(){if(!scrubbing)return;scrubbing=false;seekShell.classList.remove('is-scrubbing');markCloudAction();updateProgress()}
 $('seek').addEventListener('pointerup',stopScrub);
 $('seek').addEventListener('pointercancel',stopScrub);
 $('seek').addEventListener('change',stopScrub);

@@ -111,12 +111,20 @@ def _read_token():
     if record.get("expires",float("inf"))<=time.time(): return ""
     return record.get("token","")
 
+def google_playback_scope(record):
+    token = record.get("token", "")
+    profile = record.get("profile") or {}
+    email = str(profile.get("email", "")).strip().lower()
+    if not re.fullmatch(r"gacct_[a-f0-9]{64}", token) or not email or record.get("expires",float("inf")) <= time.time():
+        return ""
+    return hashlib.sha256(("google:" + email).encode()).hexdigest()
+
 def cloud_status():
     try: record=_read_record()
     except (CloudError,ValueError,OSError): record={}
     token=record.get("token","") if record.get("expires",float("inf"))>time.time() else ""
     return {"url":WORKER_ORIGIN,"configured":bool(token),"profile":record.get("profile") if token else None,
-            "legacy":bool(token and not record.get("profile"))}
+            "legacy":bool(token and not record.get("profile")), "playbackScope":google_playback_scope(record)}
 
 def _auth_json(path, data, token=""):
     if path not in ("/api/auth/google/challenge","/api/auth/google/signin","/api/auth/google/logout"):

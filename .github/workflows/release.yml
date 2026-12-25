@@ -107,6 +107,11 @@ jobs:
       - name: Test rolling queue and luck modifier
         if: steps.release.outputs.publish == 'true'
         run: node tests/test_windows_queue.cjs
+      - name: Test Google-only cloud playback sync
+        if: steps.release.outputs.publish == 'true'
+        run: |
+          python -m unittest discover -s tests -p test_cloud_playback.py -v
+          node tests/test_windows_playback_sync.cjs
 
       - name: Build Windows EXE
         if: steps.release.outputs.publish == 'true'

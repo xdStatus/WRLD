@@ -91,3 +91,36 @@ def fetch_saved(token=None):
 
 def save_saved(revision, collections, token=None):
     return save(_read_token() if token is None else token, revision, collections)
+
+
+def playback_request(scope, payload=None, month=""):
+    """Only the verified Google profile captured at request creation may sync.
+    The browser never sees a bearer token or can choose a remote endpoint."""
+    import re
+    from cloud_backend import _read_record, google_playback_scope
+    record = _read_record()
+    if not scope or scope != google_playback_scope(record):
+        raise CloudSyncError("Sign in with Google to sync playback")
+    token = record["token"]
+    if month and not re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])", month):
+        raise CloudSyncError("Invalid statistics month")
+    url = WORKER_ORIGIN + "/api/playback-sync" + ("?month=" + month if month else "")
+    data = json.dumps(payload, separators=(",", ":")).encode() if payload is not None else None
+    if data is not None and len(data) > 1_500_000:
+        raise CloudSyncError("Playback snapshot too large")
+    req = Request(url, data=data, method="POST" if data is not None else "GET",
+                  headers={"Authorization": "Bearer " + token, "Accept": "application/json",
+                           **({"Content-Type": "application/json"} if data is not None else {})})
+    try:
+        with _https_opener.open(req, timeout=12) as response:
+            if response.geturl() != url: raise CloudSyncError("Unexpected playback sync redirect")
+            raw = response.read(1_500_001)
+    except HTTPError as exc:
+        if exc.code != 409: raise CloudSyncError("Playback sync unavailable") from None
+        raw = exc.read(1_500_001)
+    except (URLError, TimeoutError) as exc:
+        raise CloudSyncError("Playback sync unavailable") from exc
+    if len(raw) > 1_500_000: raise CloudSyncError("Playback sync response too large")
+    if google_playback_scope(_read_record()) != scope:
+        raise CloudSyncError("Cloud account changed")
+    return json.loads(raw)

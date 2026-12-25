@@ -226,6 +226,7 @@ class MainActivity : Activity() {
         if (queueOpened) sendQueue()
         refreshPlayerTick()
         scheduleCloudMetadataRefresh(immediate = true)
+        PlaybackService.refreshCloudPlayback()
     }
 
     override fun onPause() {
@@ -302,6 +303,11 @@ class MainActivity : Activity() {
         }
         setContentView(web)
         enterImmersiveFullscreenSafely()
+        PlaybackService.cloudObserver = { result ->
+            if (musicSource == "cloud" && CloudSecrets.googleProfile(this) != null) {
+                sendScript("window.WRLD.receiveCloudPlaybackSync(" + result.toString() + ");")
+            }
+        }
         connectPlayer()
     }
 
@@ -445,6 +451,7 @@ class MainActivity : Activity() {
                 }
                 sendPlayerState()
                 sendListeningTime()
+                if (musicSource == "cloud" && songs.isNotEmpty()) PlaybackService.cloudCatalog(songs, likedIds())
                 refreshPlayerTick()
             } catch (error: Exception) {
                 showError("Audio service could not start: " + (error.message ?: "unknown error"))
@@ -471,6 +478,7 @@ class MainActivity : Activity() {
         val data = currentCollections()
         if (musicSource != "cloud" || cloudCollectionsReady)
             PlaybackService.rollingShuffle?.updateLikes(likedIds(data))
+        if (musicSource == "cloud") PlaybackService.cloudLikes(likedIds(data))
         sendScript("window.WRLD.receiveCollections(" + data.toString() + ");")
     }
 
@@ -520,6 +528,7 @@ class MainActivity : Activity() {
             .put("configured", key.isNotBlank())
             .put("role", profile?.optString("role") ?: if (key.startsWith("guest_") || key.startsWith("gacct_")) "guest" else if (key.isNotBlank()) "owner" else "")
             .put("profile", profile ?: JSONObject.NULL)
+            .put("playbackScope", if (profile != null) PlaybackProfile.current(this)?.takeIf { it.cloud }?.key.orEmpty() else "")
             .put("setupStage", playerSetup.stage(profile != null))
             .put("localEnabled", playerSetup.localEnabled)
             .put("signingIn", googleSignInBusy)
@@ -535,6 +544,7 @@ class MainActivity : Activity() {
     private fun sendSongs(scanned: List<Song>, payload: String = libraryPayload(scanned),
                           loading: Boolean = false) {
         songs = scanned
+        if (musicSource == "cloud" && scanned.isNotEmpty()) PlaybackService.cloudCatalog(scanned, likedIds())
         // Tag every payload, so the shared UI cannot display an inactive source.
         sendScript("window.WRLD.receiveLibrary(" + payload + "," +
             JSONObject.quote(musicSource) + "," + loading + ");")
@@ -1009,6 +1019,7 @@ class MainActivity : Activity() {
         @JavascriptInterface fun removeQueued(index: Int, mediaId: String) {
             runOnUiThread {
                 val player = controller ?: return@runOnUiThread
+                PlaybackService.claimCloudPlayback()
                 if (PlaybackService.rollingShuffle?.removeQueued(index, mediaId) != true &&
                     index > player.currentMediaItemIndex &&
                     index >= 0 && index < player.mediaItemCount &&
@@ -1029,6 +1040,7 @@ class MainActivity : Activity() {
                     from in 0 until player.mediaItemCount && to in 0 until player.mediaItemCount &&
                     player.getMediaItemAt(from).mediaId == id &&
                     player.getMediaItemAt(to).mediaId == targetId) {
+                    PlaybackService.claimCloudPlayback()
                     player.moveMediaItem(from, to)
                 }
                 sendQueue()
@@ -1037,8 +1049,17 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun requestListeningStats(month: String) {
             runOnUiThread {
-                val data = PlaybackService.listeningReport(month) ?: JSONObject()
-                sendScript("window.WRLD.receiveListeningStats(" + data.toString() + ");")
+                val source = musicSource
+                val token = CloudSecrets.read(this@MainActivity)
+                if (source == "cloud" && CloudSecrets.googleProfile(this@MainActivity) != null) {
+                    PlaybackService.requestCloudStats(month) { data ->
+                        if (musicSource == source && CloudSecrets.read(this@MainActivity) == token)
+                            sendScript("window.WRLD.receiveListeningStats(" + (data ?: JSONObject()).toString() + ");")
+                    }
+                } else {
+                    val data = PlaybackService.listeningReport(month) ?: JSONObject()
+                    sendScript("window.WRLD.receiveListeningStats(" + data.toString() + ");")
+                }
             }
         }
 
@@ -1048,6 +1069,7 @@ class MainActivity : Activity() {
                 if (index > player.currentMediaItemIndex &&
                     index >= 0 && index < player.mediaItemCount &&
                     player.getMediaItemAt(index).mediaId == mediaId) {
+                    PlaybackService.claimCloudPlayback()
                     player.seekTo(index, 0L)
                     player.play()
                 }
@@ -1108,6 +1130,7 @@ class MainActivity : Activity() {
                     return@runOnUiThread
                 }
                 try {
+                    PlaybackService.claimCloudPlayback()
                     if (PlaybackService.rollingShuffle?.playNext(mediaItem(song)) == true) {
                         // The service has already moved/inserted and refilled.
                     } else if (player.mediaItemCount == 0) {
@@ -1152,6 +1175,7 @@ class MainActivity : Activity() {
                     return@runOnUiThread
                 }
                 try {
+                    PlaybackService.claimCloudPlayback()
                     shuffle.start(library.map { mediaItem(it) }, likedIds(), favoriteChance(chance),
                         PlaybackService.recentShuffleIds())
                     sendPlayerState()
@@ -1161,6 +1185,13 @@ class MainActivity : Activity() {
                 } catch (_: Exception) {
                     showError("Could not start shuffle.")
                 }
+            }
+        }
+
+        @JavascriptInterface fun setSyncedLuck(enabled: Boolean, multiplier: Double, initialize: Boolean) {
+            runOnUiThread {
+                if (musicSource == "cloud" && CloudSecrets.googleProfile(this@MainActivity) != null)
+                    PlaybackService.setCloudLuck(JSONObject().put("enabled", enabled).put("multiplier", multiplier).put("initialize", initialize))
             }
         }
 
@@ -1183,6 +1214,7 @@ class MainActivity : Activity() {
                         playlist.add(mediaItem(song))
                     }
                     if (playlist.isEmpty()) return@runOnUiThread
+                    PlaybackService.claimCloudPlayback()
                     PlaybackService.rollingShuffle?.cancel()
                     player.setMediaItems(playlist, index.coerceIn(0, playlist.lastIndex), 0L)
                     player.prepare()
@@ -1199,6 +1231,7 @@ class MainActivity : Activity() {
                 val player = controller ?: return@runOnUiThread
                 if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) player.pause()
                 else if (player.mediaItemCount > 0) {
+                    PlaybackService.claimCloudPlayback()
                     if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
                     if (player.playbackState == Player.STATE_IDLE) player.prepare()
                     player.play()
@@ -1208,12 +1241,13 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface fun next() {
-            runOnUiThread { controller?.seekToNextMediaItem(); sendPlayerState() }
+            runOnUiThread { PlaybackService.claimCloudPlayback(); controller?.seekToNextMediaItem(); sendPlayerState() }
         }
 
         @JavascriptInterface fun previous() {
             runOnUiThread {
                 controller?.let {
+                    PlaybackService.claimCloudPlayback()
                     if (it.currentPosition > 3000) it.seekTo(0)
                     else it.seekToPreviousMediaItem()
                 }
@@ -1222,11 +1256,12 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface fun seek(position: Long) {
-            runOnUiThread { controller?.seekTo(position.coerceAtLeast(0L)); sendPlayerState() }
+            runOnUiThread { PlaybackService.claimCloudPlayback(); controller?.seekTo(position.coerceAtLeast(0L)); sendPlayerState() }
         }
 
         @JavascriptInterface fun setRepeat(mode: String) {
             runOnUiThread {
+                PlaybackService.claimCloudPlayback()
                 controller?.repeatMode = when (mode) {
                     "all" -> Player.REPEAT_MODE_ALL
                     "one" -> Player.REPEAT_MODE_ONE
@@ -1358,6 +1393,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         updateSortMenuBack(false)
+        PlaybackService.cloudObserver = null
         webReady = false
         googleCancel?.cancel()
         googleCancel = null

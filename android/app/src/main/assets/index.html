@@ -546,6 +546,7 @@ const call=function(method){try{if(!window.WRLDNative)return;var args=Array.prot
 const app={songs:[],map:new Map(),liked:new Set(),playlists:[],history:[],cloud:{source:"device",url:"https://wrld-cloud.zaavangonzaless.workers.dev",configured:false,role:"",profile:null,signingIn:false,status:"Sign in with Google to connect to WRLD Cloud."},settings:{fadeIn:false,fadeOut:false,gapless:true,fadeDurationMs:2000},view:"all",playlistId:"",query:"",sort:"title",sortReversed:false,visible:[],displayed:0,player:{id:"",playing:false,position:0,duration:0,volume:0.1,repeat:"off"},menuSong:"",permission:false,libraryLoading:true,durationProgress:"",sharedDurationProgress:"",version:"2.0.30",listeningMs:0,updates:{state:"idle",latest:"",message:"Not checked yet."}};
 const setup={stage:"pending",localChoice:false};
 const luck={enabled:false,multiplier:3};
+var luckStorageKey="wrld-android-luck",cloudLuckSeeded=false;
 function clampLuck(value){
  var n=Number(value);
  return Number.isFinite(n)?Math.max(1,Math.min(10,Math.round(n*2)/2)):3;
@@ -558,9 +559,28 @@ try{
 function shuffleChance(){return luck.enabled?luck.multiplier/40:-1}
 function luckLabel(){return luck.multiplier+"× · "+Number((luck.multiplier*2.5).toFixed(2))+"%"}
 function saveLuck(){
- try{localStorage.setItem("wrld-android-luck",JSON.stringify(luck))}catch(_){}
+ try{localStorage.setItem(luckStorageKey,JSON.stringify(luck))}catch(_){}
+ if(app.cloud.source==="cloud"&&app.cloud.playbackScope)call("setSyncedLuck",luck.enabled,luck.multiplier,false);
  renderLuckIndicator();
  call("updateShuffleLuck",shuffleChance());
+}
+function switchLuckScope(source,scope){
+ var next=source==="cloud"?"wrld-android-cloud-luck-"+(scope||"legacy"):"wrld-android-luck";
+ if(next===luckStorageKey)return;
+ var fallback={enabled:false,multiplier:3};
+ cloudLuckSeeded=false;
+ luckStorageKey=next;
+ try{
+  var stored=JSON.parse(localStorage.getItem(next)||"null");
+  if(stored)fallback=stored;
+  else if(source==="cloud"&&scope&&!localStorage.getItem("wrld-cloud-luck-migrated")){
+   fallback={enabled:luck.enabled,multiplier:luck.multiplier};
+   localStorage.setItem("wrld-cloud-luck-migrated","1");
+   localStorage.setItem(next,JSON.stringify(fallback));
+  }
+ }catch(_){}
+ luck.enabled=fallback.enabled===true;luck.multiplier=clampLuck(fallback.multiplier);
+ renderLuckIndicator();call("updateShuffleLuck",shuffleChance());
 }
 function renderLuckIndicator(){
  var indicator=el("luckIndicator");
@@ -1630,7 +1650,7 @@ function renderListeningStats(data){
  '<div class="stats-summary"><div class="stats-total"><small>Listening time</small><strong>'+esc(fmtStatDuration(data.listeningMs))+'</strong></div>'+
  '<div class="stats-total"><small>Different songs</small><strong>'+Math.max(0,Number(data.trackCount)||0)+'</strong></div></div>'+
  '<strong>Most listened</strong>'+(top||'<p class="stats-note">No listening activity this month.</p>')+
- '<p class="stats-note">Listening on this device · tracked from this update.</p>';
+ '<p class="stats-note">'+(data.cloudSynced===true?'Synced across your Google-connected WRLD devices.':data.cloudSynced===false?'Cloud sync unavailable · showing this device.':'Listening on this device · tracked from this update.')+'</p>';
  renderStatsPeriodPicker(focusAction);
 }
 el("statsTrigger").addEventListener("click",openListeningStats);
@@ -2248,6 +2268,22 @@ window.WRLD={
   // Every manual check must end with visible feedback, even when up to date.
   if(app.updates.state==="available"||app.updates.state==="current"||app.updates.state==="error")notice(app.updates.message);
  },
+ receiveCloudPlaybackSync:function(data){
+  if(app.cloud.source!=="cloud"||!app.cloud.playbackScope||!data)return;
+  if(!data.luck&&!cloudLuckSeeded){
+   cloudLuckSeeded=true;call("setSyncedLuck",luck.enabled,luck.multiplier,true);
+  }
+  if(data.luck&&typeof data.luck.enabled==="boolean"){
+   var enabled=data.luck.enabled,multiplier=clampLuck(data.luck.multiplier);
+   if(enabled!==luck.enabled||multiplier!==luck.multiplier){
+    luck.enabled=enabled;luck.multiplier=multiplier;
+    try{localStorage.setItem(luckStorageKey,JSON.stringify(luck))}catch(_){}
+    renderLuckIndicator();
+    if(app.view==="settings")renderSettings();
+   }
+  }
+  if(data.lifetimeMs!=null)window.WRLD.receiveListeningTime(data.lifetimeMs);
+ },
  receiveListeningStats:renderListeningStats,
  receiveListeningTime:function(ms){
   app.listeningMs=Math.max(0,Number(ms)||0);
@@ -2263,6 +2299,8 @@ window.WRLD={
    if(el("listeningStats")&&el("overlay").classList.contains("open"))hideSheet();
   }
   app.cloud.source=source;
+  app.cloud.playbackScope=String(data.playbackScope||"");
+  switchLuckScope(source,app.cloud.playbackScope);
   app.cloud.url=String(data.url||"");
   app.cloud.configured=!!data.configured;
   app.cloud.role=String(data.role||"");app.cloud.profile=data.profile||null;app.cloud.signingIn=!!data.signingIn;

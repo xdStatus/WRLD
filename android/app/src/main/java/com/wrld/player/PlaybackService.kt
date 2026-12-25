@@ -17,6 +17,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
+import org.json.JSONObject
 import android.app.PendingIntent
 import android.content.Intent
 
@@ -43,9 +44,28 @@ class PlaybackService : MediaLibraryService() {
         internal fun totalListeningMs(): Long = instance?.let {
             it.refreshPlaybackProfile()
             it.accumulateListeningTime()
-            it.memory?.totalMs() ?: 0L
+            it.cloudLifetime ?: it.memory?.totalMs() ?: 0L
         } ?: 0L
-        internal fun checkpoint() { instance?.saveResume() }
+        internal var cloudObserver: ((JSONObject) -> Unit)? = null
+        internal fun checkpoint() { instance?.let { it.saveResume(); it.cloudPulse(force = true) } }
+        internal fun cloudCatalog(songs: List<Song>, likes: Set<String>) {
+            instance?.let {
+                it.refreshPlaybackProfile()
+                it.updateCloudLink()
+                if (it.cloudLink == null) return
+                it.cloudCatalog = songs.associateBy { song -> song.id }
+                it.cloudLikes = likes
+                it.cloudPulse(force = true, restore = true)
+            }
+        }
+        internal fun cloudLikes(likes: Set<String>) { instance?.cloudLikes = likes }
+        internal fun refreshCloudPlayback() { instance?.let { it.refreshPlaybackProfile(); it.updateCloudLink(); it.cloudPulse(force = true, restore = true) } }
+        internal fun claimCloudPlayback() { instance?.markCloudAction() }
+        internal fun setCloudLuck(data: JSONObject) { instance?.setLuck(data) }
+        internal fun requestCloudStats(month: String, callback: (JSONObject?) -> Unit) {
+            val service = instance
+            if (service == null) callback(null) else service.cloudReport(month, callback)
+        }
     }
     private var mediaSession: MediaLibrarySession? = null
     private lateinit var autoLibrary: AutoMediaLibrary
@@ -59,6 +79,7 @@ class PlaybackService : MediaLibraryService() {
             if (::autoLibrary.isInitialized) autoLibrary.invalidate()
             refreshCloudAuthorization()
             refreshPlaybackProfile()
+            updateCloudLink()
             cancelNetworkRetry()
             refreshCloudPrefetch()
         }
@@ -133,6 +154,149 @@ class PlaybackService : MediaLibraryService() {
         mainHandler.removeCallbacks(retryNetworkPlayback)
         mainHandler.postDelayed(retryNetworkPlayback, CloudPlaybackPolicy.retryDelay(retryAttempts++))
     }
+    private var cloudLink: CloudPlaybackLink? = null
+    private var syncToken = ""
+    private var cloudCatalog = emptyMap<String, Song>()
+    private var cloudLikes = emptySet<String>()
+    private var cloudLifetime: Long? = null
+    private var cloudLuck: JSONObject? = null
+    private var pendingLuck: JSONObject? = null
+    private var cloudClaim = false
+    private var cloudEngaged = false
+    private var cloudActionEpoch = 0L
+    private var cloudSeenRevision = 0L
+    private var cloudLastPulse = 0L
+    private var cloudLastStats = 0L
+    private var cloudDeferred = false
+    private var cloudRestoreDeferred = false
+    private val cloudRetry = Runnable { cloudPulse(force = true) }
+
+    private fun updateCloudLink() {
+        val token = if (profile?.cloud == true && CloudSecrets.googleProfile(this) != null)
+            CloudSecrets.read(this) else ""
+        val valid = token.takeIf { it.matches(Regex("gacct_[a-f0-9]{64}")) }.orEmpty()
+        if (valid == syncToken) return
+        cloudLink?.close()
+        mainHandler.removeCallbacks(cloudRetry)
+        syncToken = valid
+        cloudLink = if (valid.isNotBlank()) CloudPlaybackLink(this, valid) else null
+        cloudCatalog = emptyMap(); cloudLikes = emptySet()
+        cloudLifetime = null; cloudLuck = null; pendingLuck = null
+        cloudClaim = false; cloudEngaged = false; cloudActionEpoch++
+        cloudSeenRevision = 0L; cloudLastPulse = 0L; cloudLastStats = 0L
+        cloudDeferred = false; cloudRestoreDeferred = false
+        if (cloudLink != null) {
+            val stored = getSharedPreferences("wrld-cloud-luck-" + profile?.key, MODE_PRIVATE)
+            pendingLuck = runCatching { JSONObject(stored.getString("pending", "{}")) }
+                .getOrNull()?.takeIf { it.has("enabled") }
+        }
+    }
+
+    private fun markCloudAction() {
+        if (cloudLink == null || restoring) return
+        cloudActionEpoch++
+        cloudClaim = true; cloudEngaged = true
+        mainHandler.removeCallbacks(cloudRetry)
+        mainHandler.postDelayed(cloudRetry, 500L)
+    }
+
+    private fun setLuck(data: JSONObject) {
+        if (cloudLink == null) return
+        val value = data.optDouble("multiplier", Double.NaN)
+        if (!value.isFinite() || value !in 1.0..10.0 || !data.has("enabled")) return
+        val luck = JSONObject().put("enabled", data.optBoolean("enabled")).put("multiplier", value).put("initialize", data.optBoolean("initialize"))
+        pendingLuck = luck; cloudLuck = luck
+        getSharedPreferences("wrld-cloud-luck-" + profile?.key, MODE_PRIVATE).edit()
+            .putString("pending", luck.toString()).apply()
+        mainHandler.removeCallbacks(cloudRetry)
+        mainHandler.postDelayed(cloudRetry, 650L)
+    }
+
+    private fun cloudPulse(force: Boolean = false, restore: Boolean = false) {
+        val link = cloudLink ?: return
+        if (profile?.cloud != true || restoring) return
+        val now = SystemClock.elapsedRealtime()
+        if (!force && !cloudClaim && pendingLuck == null && now - cloudLastPulse < 12_000L) return
+        if (link.busy) {
+            if (force || cloudClaim || pendingLuck != null) cloudDeferred = true
+            cloudRestoreDeferred = cloudRestoreDeferred || restore
+            return
+        }
+        val player = activePlayer ?: return
+        val epoch = cloudActionEpoch
+        val claim = cloudClaim
+        val snapshot = if (cloudEngaged) profile?.let { CloudPlaybackLink.snapshot(player, rollingShuffle, it) } else null
+        val luck = pendingLuck
+        val statsDue = cloudLastStats == 0L || now - cloudLastStats >= 45_000L || (force && !player.playWhenReady && now - cloudLastStats >= 5000L)
+        val stats = if (statsDue) memory?.exportCloudStats(cloudLastStats == 0L).orEmpty() else emptyMap()
+        if (!link.exchange(snapshot, claim, luck, stats) { result ->
+            if (cloudLink !== link) return@exchange
+            if (result != null) {
+                cloudLastStats = if (statsDue) now else cloudLastStats
+                val remoteLuck = result.optJSONObject("luck")?.optJSONObject("data")
+                if (luck != null && pendingLuck?.toString() == luck.toString() && remoteLuck != null) {
+                    pendingLuck = null
+                    getSharedPreferences("wrld-cloud-luck-" + profile?.key, MODE_PRIVATE).edit().remove("pending").apply()
+                }
+                if (pendingLuck == null && remoteLuck != null) {
+                    cloudLuck = remoteLuck
+                    rollingShuffle?.updateLuck(luckChance())
+                }
+                result.optJSONObject("report")?.let { cloudLifetime = it.optLong("lifetimeMs") }
+                val session = result.optJSONObject("session")
+                val revision = session?.optLong("revision") ?: 0L
+                val remote = session?.optJSONObject("data")
+                // Never interrupt active playback or apply a stale response
+                // after an explicit tap. Remote checkpoints restore paused.
+                if (restore && !claim && epoch == cloudActionEpoch && !player.playWhenReady &&
+                    revision > cloudSeenRevision && remote != null && cloudCatalog.isNotEmpty() &&
+                    (session?.optString("device") != link.device || player.mediaItemCount == 0)) {
+                    restoring = true
+                    try { rollingShuffle?.let { CloudPlaybackLink.restore(remote, player, it, cloudCatalog, cloudLikes, luckChance()) } }
+                    finally { restoring = false }
+                    queueDirty = true
+                    cloudEngaged = false
+                    saveResume()
+                }
+                if (session?.optString("device") == link.device ||
+                    (restore && !claim && epoch == cloudActionEpoch && !player.playWhenReady && cloudCatalog.isNotEmpty()))
+                    cloudSeenRevision = maxOf(cloudSeenRevision, revision)
+                cloudObserver?.invoke(JSONObject().put("luck", cloudLuck ?: JSONObject.NULL)
+                    .put("lifetimeMs", cloudLifetime ?: JSONObject.NULL))
+            }
+            val deferred = cloudDeferred || cloudClaim || (pendingLuck != null && result != null)
+            val restoreAgain = cloudRestoreDeferred
+            cloudDeferred = false; cloudRestoreDeferred = false
+            if (deferred || restoreAgain) mainHandler.postDelayed({ cloudPulse(force = true, restore = restoreAgain) }, 250L)
+        }) return
+        cloudLastPulse = now
+        if (claim) cloudClaim = false
+    }
+
+    private fun luckChance(): Double? = cloudLuck?.takeIf { it.optBoolean("enabled") }
+        ?.optDouble("multiplier")?.takeIf { it.isFinite() }?.times(.025)
+
+    private fun cloudReport(month: String, callback: (JSONObject?) -> Unit) {
+        refreshPlaybackProfile()
+        accumulateListeningTime()
+        val local = memory?.report(month)
+        val link = cloudLink
+        if (link == null || local == null) { callback(local); return }
+        val selected = local.optString("month")
+        link.report(selected, memory?.exportCloudStats(all = cloudLastStats == 0L, requested = selected).orEmpty()) { report ->
+            if (cloudLink !== link) return@report
+            if (report == null) { callback(local.put("cloudSynced", false)); return@report }
+            val rows = report.optJSONArray("top") ?: org.json.JSONArray()
+            for (i in 0 until rows.length()) {
+                val row = rows.optJSONObject(i) ?: continue
+                val song = cloudCatalog[row.optString("id")]
+                row.put("title", song?.title ?: "Unavailable song").put("artist", song?.artist.orEmpty())
+            }
+            cloudLifetime = report.optLong("lifetimeMs")
+            callback(report.put("months", local.optJSONArray("months")).put("cloudSynced", true))
+        }
+    }
+
     private var profile: PlaybackProfile? = null
     private var memory: ListeningMemory? = null
     private var resumeStore: PlaybackResumeStore? = null
@@ -176,6 +340,7 @@ class PlaybackService : MediaLibraryService() {
         catch (_: Exception) { return }
         queueDirty = false
         lastResumeMs = SystemClock.elapsedRealtime()
+        cloudPulse()
     }
 
     // Persist actual playback time in the audio service, including background listening.
@@ -269,6 +434,7 @@ class PlaybackService : MediaLibraryService() {
         instance = this
         rollingShuffle = RollingShuffle(player) { scheduleResume(true) }
         refreshPlaybackProfile()
+        updateCloudLink()
         audioStore.prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
         cloudPrefs.registerOnSharedPreferenceChangeListener(cloudListener)
 
@@ -282,6 +448,7 @@ class PlaybackService : MediaLibraryService() {
                         profile = next
                         memory = ListeningMemory(this@PlaybackService, next)
                         resumeStore = PlaybackResumeStore(this@PlaybackService, next)
+                        updateCloudLink()
                     }
                 }
                 if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
@@ -341,7 +508,13 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                if (!playWhenReady) cancelNetworkRetry()
+                if (!playWhenReady) {
+                    cancelNetworkRetry()
+                    if (cloudEngaged && !restoring) {
+                        mainHandler.removeCallbacks(cloudRetry)
+                        mainHandler.postDelayed(cloudRetry, 300L)
+                    }
+                } else if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) markCloudAction()
                 // Non-gapless mode deliberately inserts a small pause between
                 // automatically advancing tracks. Manual pause remains manual.
                 if (!playWhenReady && !audioSettings.gapless &&
@@ -401,6 +574,8 @@ class PlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         saveResume()
         mainHandler.removeCallbacks(resumeTick)
+        mainHandler.removeCallbacks(cloudRetry)
+        cloudLink?.close(); cloudLink = null
         mainHandler.removeCallbacks(fadeTick)
         mainHandler.removeCallbacks(listeningTick)
         mainHandler.removeCallbacks(prefetchTick)

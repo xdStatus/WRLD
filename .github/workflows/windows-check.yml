@@ -35,6 +35,8 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Verify desktop rolling queue
         run: node tests/test_windows_queue.cjs
+      - name: Test Google-only cloud playback sync
+        run: node tests/test_windows_playback_sync.cjs
       - name: Browser smoke test
         run: node tests/desktop_webview_smoke.cjs
       - name: Compile Windows executable without publishing

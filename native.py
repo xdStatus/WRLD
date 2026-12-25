@@ -153,6 +153,12 @@ class NativeAPI:
         change_setup(localEnabled=bool(enabled))
         return self.setup_info()
 
+    def cloud_playback_sync(self, scope, payload=None, month=""):
+        from cloud_sync import playback_request
+        if not get_setup()["complete"]:
+            raise ValueError("Complete Google setup first.")
+        return playback_request(scope, payload, month)
+
     def prefetch_cloud(self, ids):
         from cloud_backend import prefetch_tracks
         prefetch_tracks(ids)
