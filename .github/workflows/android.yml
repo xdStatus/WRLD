@@ -48,6 +48,8 @@ jobs:
           Path("/tmp/wrld-android-ui.js").write_text(matches[0], encoding="utf-8")
           PY
           node --check /tmp/wrld-android-ui.js
+      - name: Verify Android Auto media-library integration
+        run: node android/scripts/test-android-auto.js
       - name: Test Android reverse sorting
         run: node android/scripts/test-sort.js
       - name: Test local and cloud UI parity

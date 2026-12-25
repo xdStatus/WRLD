@@ -1,0 +1,237 @@
+package com.wrld.player
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.os.SystemClock
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService.LibraryParams
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
+import androidx.media3.session.MediaSession
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.Executors
+
+/** The car uses the existing player, auth, source selection and smart-streaming data source.
+ * The library exists even when the phone Activity has never been opened in this process. */
+@OptIn(UnstableApi::class)
+internal class AutoMediaLibrary(private val context: Context) : MediaLibrarySession.Callback {
+    private val executor = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private val historyExecutor = Executors.newSingleThreadExecutor()
+    private var carScope: Scope? = null
+    private var lastCarHistory = ""
+    private val prefs = context.getSharedPreferences("wrld-cloud", Context.MODE_PRIVATE)
+    private val setup = context.getSharedPreferences("wrld-onboarding", Context.MODE_PRIVATE)
+    private val local = CollectionStore(context)
+    private val history = HistoryStore(context)
+    private data class Scope(val source: String, val token: String = "")
+    private data class Snapshot(val scope: Scope, val songs: Map<String, Song>, val tree: CarBrowseTree, val at: Long)
+    @Volatile private var cached: Snapshot? = null
+    @Volatile private var closed = false
+
+    fun close() { closed = true; cached = null; carScope = null; executor.shutdownNow(); historyExecutor.shutdownNow() }
+    fun invalidate() { cached = null; carScope = null; lastCarHistory = "" }
+
+    private fun scope(): Scope? {
+        // First-time login/setup and local media permission must happen on the phone.
+        if (!setup.getBoolean("setup_complete", false)) return null
+        val source = prefs.getString("source", "cloud")
+        if (source == "device") {
+            if (!setup.getBoolean("local_enabled", false)) return null
+            val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+            if (context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) return null
+            return Scope("device")
+        }
+        if (source != "cloud") return null
+        val token = CloudSecrets.read(context)
+        return if (token.isBlank()) null else Scope("cloud", token)
+    }
+
+    private fun ids(rows: JSONArray?): List<String> =
+        if (rows == null) emptyList() else (0 until rows.length()).map { rows.optString(it) }.filter { it.isNotBlank() }
+    private fun allowed(song: Song, scope: Scope): Boolean =
+        if (scope.source == "device") song.uri.scheme == "content" && !song.id.startsWith("r2_")
+        else song.id.startsWith("r2_") && song.uri.scheme == "https" &&
+            song.uri.host == android.net.Uri.parse(CloudLibrary.BASE_URL).host &&
+            song.uri.encodedPath?.startsWith("/api/stream/") == true
+
+    private fun snapshot(scope: Scope): Snapshot {
+        cached?.let { if (it.scope == scope && SystemClock.elapsedRealtime() - it.at < 30_000) return it }
+        val tracks = if (scope.source == "device") LibraryRepository.scan(context) else CloudLibrary.fetch(scope.token).songs
+        val songs = tracks.filter { allowed(it, scope) }.associateBy { it.id }
+        val data = if (scope.source == "device") local.read() else try { CloudSync.fetch(scope.token).data } catch (_: Exception) { JSONObject() }
+        val raw = data.optJSONArray("playlists") ?: JSONArray()
+        val playlists = (0 until minOf(raw.length(), 500)).mapNotNull { i ->
+            val p = raw.optJSONObject(i) ?: return@mapNotNull null
+            val id = p.optString("id")
+            if (id.isBlank()) null else CarBrowseTree.Playlist(id, p.optString("name", "Playlist"), ids(p.optJSONArray("ids")))
+        }
+        val recent = if (scope.source == "device") history.read() else data.optJSONArray("history")
+        val tree = CarBrowseTree(songs.values.map { CarBrowseTree.Track(it.id, it.title, it.artist) },
+            ids(data.optJSONArray("liked")), playlists, ids(recent))
+        return Snapshot(scope, songs, tree, SystemClock.elapsedRealtime()).also { if (!closed && scope() == scope) cached = it }
+    }
+
+    // Network/MediaStore work never runs on the player's main looper. Verify the
+    // source and account again immediately before any result is given to the host.
+    private fun <T> load(unavailable: () -> T, result: (Snapshot) -> T): ListenableFuture<T> {
+        val future = SettableFuture.create<T>()
+        if (closed) { future.set(unavailable()); return future }
+        try {
+            executor.execute {
+                val data = try { scope()?.let(::snapshot) } catch (_: Exception) { null }
+                main.post {
+                    try {
+                        future.set(if (!closed && !future.isCancelled && data != null && scope() == data.scope) result(data) else unavailable())
+                    } catch (_: Exception) { future.set(unavailable()) }
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) { future.set(unavailable()) }
+        return future
+    }
+
+    private fun own(controller: MediaSession.ControllerInfo) = controller.uid == Process.myUid()
+    private fun trusted(controller: MediaSession.ControllerInfo): Boolean {
+        if (own(controller) || controller.isTrusted) return true
+        // The Android Auto companion can use the legacy browser protocol. Do
+        // not trust a package-name string alone: check its actual UID and signature.
+        val pm = context.packageManager
+        return controller.packageName == "com.google.android.projection.gearhead" &&
+            pm.getPackagesForUid(controller.uid)?.contains(controller.packageName) == true &&
+            pm.checkSignatures(controller.packageName, "com.google.android.gms") == PackageManager.SIGNATURE_MATCH
+    }
+
+    override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
+        if (trusted(controller)) super.onConnect(session, controller) else MediaSession.ConnectionResult.reject()
+
+    private fun node(node: CarBrowseTree.Node): MediaItem = MediaItem.Builder().setMediaId(node.id)
+        .setMediaMetadata(MediaMetadata.Builder().setTitle(node.title).setArtist(node.subtitle)
+            .setIsBrowsable(!node.playable).setIsPlayable(node.playable)
+            .setMediaType(if (node.playable) MediaMetadata.MEDIA_TYPE_MUSIC else MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+            .build()).build()
+
+    private fun playable(song: Song): MediaItem = MediaItem.Builder().setMediaId(song.id)
+        .setUri(CloudPlaybackCache.mediaUri(song))
+        .setMediaMetadata(MediaMetadata.Builder().setTitle(song.title).setArtist(song.artist)
+            .setAlbumTitle(song.album).setIsBrowsable(false).setIsPlayable(true)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).build()).build()
+
+    override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo,
+                                  params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> =
+        Futures.immediateFuture(if (trusted(browser)) LibraryResult.ofItem(node(CarBrowseTree.Node(CarBrowseTree.ROOT, "WRLD")), params)
+            else LibraryResult.ofError(LibraryResult.RESULT_ERROR_PERMISSION_DENIED))
+
+    override fun onGetChildren(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String,
+                               page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+        if (!trusted(browser)) return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_PERMISSION_DENIED))
+        if (parentId == CarBrowseTree.ROOT)
+            return Futures.immediateFuture(LibraryResult.ofItemList(CarBrowseTree.rootNodes().map(::node), params))
+        // Android Auto ignores pagination, so the hierarchy itself bounds the list.
+        return load({ LibraryResult.ofError(LibraryResult.RESULT_ERROR_IO) }) { data ->
+            data.tree.children(parentId)?.let { LibraryResult.ofItemList(it.map(::node), params) }
+                ?: LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+        }
+    }
+
+    override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo,
+                           mediaId: String): ListenableFuture<LibraryResult<MediaItem>> {
+        if (!trusted(browser)) return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_PERMISSION_DENIED))
+        return load({ LibraryResult.ofError(LibraryResult.RESULT_ERROR_IO) }) { data ->
+            data.tree.item(mediaId)?.let { LibraryResult.ofItem(node(it), null) }
+                ?: LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+        }
+    }
+
+    override fun onSearch(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String,
+                          params: LibraryParams?): ListenableFuture<LibraryResult<Void>> {
+        if (!trusted(browser)) return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_PERMISSION_DENIED))
+        return load({ LibraryResult.ofError(LibraryResult.RESULT_ERROR_IO) }) { data ->
+            session.notifySearchResultChanged(browser, query, data.tree.search(query).size, params)
+            LibraryResult.ofVoid(params)
+        }
+    }
+
+    override fun onGetSearchResult(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String,
+                                   page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+        if (!trusted(browser)) return Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_PERMISSION_DENIED))
+        return load({ LibraryResult.ofError(LibraryResult.RESULT_ERROR_IO) }) { data ->
+            LibraryResult.ofItemList(data.tree.search(query).map(::node), params)
+        }
+    }
+
+    private fun selected(data: Snapshot, item: MediaItem): CarBrowseTree.Selection? {
+        val query = item.requestMetadata.searchQuery
+        return if (query != null) data.tree.search(query).firstOrNull()?.let { data.tree.selection(it.id) }
+            else data.tree.selection(item.mediaId)
+    }
+
+    override fun onAddMediaItems(session: MediaSession, controller: MediaSession.ControllerInfo,
+                                 mediaItems: List<MediaItem>): ListenableFuture<List<MediaItem>> {
+        // The existing phone UI already resolves and filters its own catalog.
+        if (own(controller)) return super.onAddMediaItems(session, controller, mediaItems)
+        if (!trusted(controller)) return Futures.immediateFuture(emptyList())
+        return load({ emptyList() }) { data ->
+            mediaItems.mapNotNull { item -> selected(data, item)?.let { data.songs[it.ids[it.index]] }?.let(::playable) }
+        }
+    }
+
+    override fun onSetMediaItems(session: MediaSession, controller: MediaSession.ControllerInfo,
+                                 mediaItems: List<MediaItem>, startIndex: Int,
+                                 startPositionMs: Long): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+        if (own(controller)) {
+            carScope = null
+            return super.onSetMediaItems(session, controller, mediaItems, startIndex, startPositionMs)
+        }
+        if (!trusted(controller)) return Futures.immediateFailedFuture(SecurityException("Untrusted media controller"))
+        val unavailable = { MediaSession.MediaItemsWithStartPosition(emptyList(), C.INDEX_UNSET, C.TIME_UNSET) }
+        return load(unavailable) { data ->
+            val chosen = mediaItems.getOrNull(startIndex.coerceAtLeast(0)) ?: return@load unavailable()
+            val selection = selected(data, chosen) ?: return@load unavailable()
+            val queue = selection.ids.mapNotNull { data.songs[it]?.let(::playable) }
+            if (queue.isEmpty()) return@load unavailable()
+            PlaybackService.rollingShuffle?.cancel()
+            carScope = data.scope
+            lastCarHistory = ""
+            MediaSession.MediaItemsWithStartPosition(queue, selection.index, C.TIME_UNSET)
+        }
+    }
+
+    /** Cloud history for car-initiated playback, even when the phone UI is closed.
+     * Merge with latest server revision so existing phone/cloud edits are retained. */
+    fun recordCarHistory(id: String) {
+        val account = carScope ?: return
+        if (account.source != "cloud" || !id.startsWith("r2_") || id == lastCarHistory || closed) return
+        lastCarHistory = id
+        try {
+            historyExecutor.execute {
+                try {
+                    if (closed || scope() != account) return@execute
+                    var value = CloudSync.fetch(account.token)
+                    repeat(3) {
+                        if (closed || scope() != account) return@execute
+                        if (value.data.optJSONArray("history")?.optString(0) == id) return@execute
+                        try {
+                            CloudSync.save(account.token, value.revision, CloudCollectionMerge.addHistory(value.data, id))
+                            cached = null
+                            return@execute
+                        } catch (conflict: CloudSync.Conflict) { value = conflict.current }
+                    }
+                } catch (_: Exception) { /* Keep playback working if sync is unavailable. */ }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {}
+    }
+
+}

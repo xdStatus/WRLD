@@ -15,21 +15,25 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
+import android.app.PendingIntent
+import android.content.Intent
 
 /**
  * Owns audio processing so fades and the gapless preference continue to work
  * through Bluetooth, notification controls, and background playback.
  */
 @OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
     companion object {
         // Activity and service share the default app process and main looper.
         // The pool lives with this service, not with a particular Activity.
         internal var rollingShuffle: RollingShuffle? = null
             private set
     }
-    private var mediaSession: MediaSession? = null
+    private var mediaSession: MediaLibrarySession? = null
+    private lateinit var autoLibrary: AutoMediaLibrary
     private var activePlayer: ExoPlayer? = null
     private lateinit var audioStore: AudioSettingsStore
     private var audioSettings = AudioSettings()
@@ -37,6 +41,7 @@ class PlaybackService : MediaSessionService() {
     private val cloudPrefs by lazy { getSharedPreferences("wrld-cloud", MODE_PRIVATE) }
     private val cloudListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == "worker_token_ciphertext" || key == "worker_token_nonce" || key == "source") {
+            if (::autoLibrary.isInitialized) autoLibrary.invalidate()
             refreshCloudAuthorization()
             cancelNetworkRetry()
             refreshCloudPrefetch()
@@ -226,13 +231,19 @@ class PlaybackService : MediaSessionService() {
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (mediaItem?.mediaId != retryTrack) cancelNetworkRetry()
-                if (player.isPlaying && mediaItem != null) history.record(mediaItem.mediaId)
+                if (player.isPlaying && mediaItem != null) {
+                    history.record(mediaItem.mediaId)
+                    if (::autoLibrary.isInitialized) autoLibrary.recordCarHistory(mediaItem.mediaId)
+                }
                 refreshEnvelopeLoop()
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
-                    player.currentMediaItem?.mediaId?.let { history.record(it) }
+                    player.currentMediaItem?.mediaId?.let {
+                        history.record(it)
+                        if (::autoLibrary.isInitialized) autoLibrary.recordCarHistory(it)
+                    }
                 }
                 refreshEnvelopeLoop()
                 refreshListeningLoop()
@@ -255,7 +266,11 @@ class PlaybackService : MediaSessionService() {
                 }
             }
         })
-        mediaSession = MediaSession.Builder(this, player).build()
+        autoLibrary = AutoMediaLibrary(applicationContext)
+        val activity = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        mediaSession = MediaLibrarySession.Builder(this, player, autoLibrary)
+            .setSessionActivity(activity).build()
     }
 
     private fun refreshEnvelopeLoop() {
@@ -285,7 +300,7 @@ class PlaybackService : MediaSessionService() {
         player.volume = gain.coerceIn(0f, 1f)
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaSession
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(fadeTick)
@@ -304,6 +319,7 @@ class PlaybackService : MediaSessionService() {
         mediaSession?.player?.release()
         mediaSession?.release()
         mediaSession = null
+        if (::autoLibrary.isInitialized) autoLibrary.close()
         if (::cloudCache.isInitialized) cloudCache.close()
         super.onDestroy()
     }
