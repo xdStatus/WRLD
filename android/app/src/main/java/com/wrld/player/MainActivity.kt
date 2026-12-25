@@ -79,7 +79,19 @@ class MainActivity : Activity() {
     private var cloudCollectionsReady = false
     private var cloudSyncBusy = false
     private var cloudSyncEpoch = 0L
-    private var lastCloudPlayedId = ""
+    private var cloudCollectionsRevision = -1L
+
+    // Service history saves and UI collection mutations can complete in either
+    // order. Ignore old revisions rather than reverting newer likes/playlists.
+    private fun acceptCloudCollections(token: String, snapshot: CloudSync.Snapshot) {
+        if (musicSource != "cloud" || CloudSecrets.read(this) != token ||
+            snapshot.revision < cloudCollectionsRevision) return
+        cloudCollectionsRevision = snapshot.revision
+        cloudCollections = CloudCollectionMerge.normalized(snapshot.data)
+        cloudCollectionsReady = true
+        sendCollections()
+        sendHistory()
+    }
 
     private fun refreshCloudCollections() {
         if (!playerSetup.complete || musicSource != "cloud" || cloudSyncBusy) return
@@ -92,10 +104,7 @@ class MainActivity : Activity() {
                 val snapshot = CloudSync.fetch(token)
                 runOnUiThread {
                     if (syncEpoch == cloudSyncEpoch && musicSource == "cloud" && CloudSecrets.read(this) == token) {
-                        cloudCollections = CloudCollectionMerge.normalized(snapshot.data)
-                        cloudCollectionsReady = true
-                        sendCollections()
-                        sendHistory()
+                        acceptCloudCollections(token, snapshot)
                     }
                 }
             } catch (error: Exception) {
@@ -135,10 +144,7 @@ class MainActivity : Activity() {
                 val result = saved ?: throw IllegalStateException("Cloud changed repeatedly")
                 runOnUiThread {
                     if (syncEpoch == cloudSyncEpoch && musicSource == "cloud" && CloudSecrets.read(this) == token) {
-                        cloudCollections = CloudCollectionMerge.normalized(result.data)
-                        cloudCollectionsReady = true
-                        sendCollections()
-                        sendHistory()
+                        acceptCloudCollections(token, result)
                     }
                 }
             } catch (error: Exception) {
@@ -309,6 +315,9 @@ class MainActivity : Activity() {
                 sendScript("window.WRLD.receiveCloudPlaybackSync(" + result.toString() + ");")
             }
         }
+        PlaybackService.cloudHistoryObserver = { token, snapshot ->
+            if (!isDestroyed) acceptCloudCollections(token, snapshot)
+        }
         connectPlayer()
     }
 
@@ -433,15 +442,6 @@ class MainActivity : Activity() {
                         override fun onEvents(player: Player, events: Player.Events) {
                             sendPlayerState()
                             refreshPlayerTick()
-                            if (musicSource == "cloud" &&
-                                (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
-                                    events.contains(Player.EVENT_IS_PLAYING_CHANGED)) && player.isPlaying) {
-                                val id = player.currentMediaItem?.mediaId ?: ""
-                                if (id.startsWith("r2_") && id != lastCloudPlayedId) {
-                                    lastCloudPlayedId = id
-                                    mutateCloudCollections { CloudCollectionMerge.addHistory(it, id) }
-                                }
-                            }
                             if (queueOpened &&
                                 (events.contains(Player.EVENT_TIMELINE_CHANGED) ||
                                     events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION))) {
@@ -866,7 +866,7 @@ class MainActivity : Activity() {
         cloudCollectionsReady = false
         cloudCollections = JSONObject().put("liked", JSONArray()).put("playlists", JSONArray())
             .put("history", JSONArray()).put("listeningMs", 0L)
-        lastCloudPlayedId = ""
+        cloudCollectionsRevision = -1L
         if (wasCloud && playerSetup.canUseSource("device")) {
             NativeBridge().setMusicSource("device")
         } else {
@@ -919,7 +919,7 @@ class MainActivity : Activity() {
             cloudCollectionsReady = false
             cloudCollections = JSONObject().put("liked", JSONArray()).put("playlists", JSONArray())
                 .put("history", JSONArray()).put("listeningMs", 0L)
-            lastCloudPlayedId = ""
+            cloudCollectionsRevision = -1L
         }
         musicSource = "cloud"
         getSharedPreferences("wrld-cloud", MODE_PRIVATE).edit().putString("source", "cloud").apply()
@@ -984,8 +984,10 @@ class MainActivity : Activity() {
                 resetCloudMetadata()
                 songs = emptyList()
                 musicSource = value
+                cloudSyncEpoch++
+                cloudSyncBusy = false
                 if (value == "cloud") cloudCollectionsReady = false
-                lastCloudPlayedId = ""
+                cloudCollectionsRevision = -1L
                 getSharedPreferences("wrld-cloud", MODE_PRIVATE).edit()
                     .putString("source", value).apply()
                 sendCloudConfig()
@@ -1397,6 +1399,7 @@ class MainActivity : Activity() {
         updateSortMenuBack(false)
         PlaybackService.setCloudForeground(false)
         PlaybackService.cloudObserver = null
+        PlaybackService.cloudHistoryObserver = null
         webReady = false
         googleCancel?.cancel()
         googleCancel = null

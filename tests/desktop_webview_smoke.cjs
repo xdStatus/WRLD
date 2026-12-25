@@ -88,7 +88,10 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
  await page.waitForFunction(()=>document.getElementById('queueMeta').textContent.includes('10 upcoming'));
  assert.equal(await page.locator('#queueList .queue-row').count(),11);
  await page.locator('#queueClose').click();
+ await page.locator('#repeatBtn').click();await page.locator('#repeatBtn').click();
+ assert.equal(await page.locator('#repeatBtn').getAttribute('data-mode'),'one');
  await page.locator('#songList [data-more]').first().click();await page.locator('[data-option="next"]').click();
+ assert.equal(await page.locator('#repeatBtn').getAttribute('data-mode'),'off');
  await page.locator('#openQueueButton').click();
  assert.equal(await page.locator('#queueList .queue-row').count(),11);
  await page.locator('#queueClose').click();

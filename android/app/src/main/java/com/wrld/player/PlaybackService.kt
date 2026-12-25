@@ -47,6 +47,7 @@ class PlaybackService : MediaLibraryService() {
             it.cloudLifetime ?: it.memory?.totalMs() ?: 0L
         } ?: 0L
         internal var cloudObserver: ((JSONObject) -> Unit)? = null
+        internal var cloudHistoryObserver: ((String, CloudSync.Snapshot) -> Unit)? = null
         internal fun checkpoint() { instance?.let { it.saveResume(); it.cloudPulse(force = true) } }
         internal fun cloudCatalog(songs: List<Song>, likes: Set<String>) {
             instance?.let {
@@ -242,6 +243,7 @@ class PlaybackService : MediaLibraryService() {
     private fun cloudPulse(force: Boolean = false, restore: Boolean = false) {
         val link = cloudLink ?: return
         if (profile?.cloud != true || restoring) return
+        if (::autoLibrary.isInitialized) autoLibrary.flushCloudHistory()
         val now = SystemClock.elapsedRealtime()
         if (!force && now - cloudLastPulse < cloudHeartbeatMs) return
         if (link.busy) {
@@ -508,6 +510,19 @@ class PlaybackService : MediaLibraryService() {
                         updateCloudLink()
                     }
                 }
+                // History belongs to the service, not the Activity or the car.
+                // A paused remote checkpoint is not a listening event.
+                if (!restoring && player.isPlaying &&
+                    (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
+                        events.contains(Player.EVENT_IS_PLAYING_CHANGED))) {
+                    val item = player.currentMediaItem
+                    val scope = profile
+                    if (item != null && scope != null && scope.allows(item)) {
+                        if (scope.cloud && ::autoLibrary.isInitialized)
+                            autoLibrary.recordCloudHistory(item.mediaId, syncToken)
+                        else if (!scope.cloud) history.record(item.mediaId)
+                    }
+                }
                 if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
                     events.contains(Player.EVENT_TIMELINE_CHANGED)) {
                     try {
@@ -545,21 +560,11 @@ class PlaybackService : MediaLibraryService() {
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (mediaItem?.mediaId != retryTrack) cancelNetworkRetry()
-                if (player.isPlaying && mediaItem != null) {
-                    history.record(mediaItem.mediaId)
-                    if (::autoLibrary.isInitialized) autoLibrary.recordCarHistory(mediaItem.mediaId)
-                }
                 refreshEnvelopeLoop()
                 refreshListeningLoop()
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) {
-                    player.currentMediaItem?.mediaId?.let {
-                        history.record(it)
-                        if (::autoLibrary.isInitialized) autoLibrary.recordCarHistory(it)
-                    }
-                }
                 refreshEnvelopeLoop()
                 refreshListeningLoop()
             }
@@ -587,7 +592,9 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
         })
-        autoLibrary = AutoMediaLibrary(applicationContext)
+        autoLibrary = AutoMediaLibrary(applicationContext) { token, snapshot ->
+            if (syncToken == token && profile?.cloud == true) cloudHistoryObserver?.invoke(token, snapshot)
+        }
         val activity = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         mediaSession = MediaLibrarySession.Builder(this, player, autoLibrary)

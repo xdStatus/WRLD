@@ -1905,6 +1905,11 @@ function playNext(id){
  const next=state.playIndex+1;
  state.playOrder=state.playOrder.filter((x,i)=>i<next||x!==id);
  state.rolling?.remove(id);state.playOrder.splice(next,0,id);
+ // An explicit Play Next takes priority over Repeat One, as on Android.
+ if(state.repeatMode==='one'){
+  state.repeatMode='off';renderRepeat();
+  if(state.cloudSource==='local')try{localStorage.setItem('wrld-repeat-mode','off')}catch{}
+ }
  refillRolling();renderQueue();prefetchUpcoming();if(state.cloudSource==="cloud")markCloudAction();toast('Added to Play Next');
  const dock=$('playerDock');dock.classList.remove('queue-landed');void dock.offsetWidth;dock.classList.add('queue-landed');
  setTimeout(()=>dock.classList.remove('queue-landed'),650);
@@ -2137,7 +2142,7 @@ window.addEventListener("focus",()=>{if(cloudContinuity)pulseCloudContinuity(tru
 window.addEventListener("beforeunload",()=>{if(cloudContinuity){persistCloudContinuity();pulseCloudContinuity(true)}});
 function resetPlayback(){
  pendingCloudResume=null;
- ++playbackEpoch;playIntent=false;clearTimeout(retryTimer);retryTimer=0;clearTimeout(stallTimer);retryCount=0;retryPosition=0;
+ ++playbackEpoch;playIntent=false;clearTimeout(retryTimer);retryTimer=0;clearTimeout(stallTimer);clearTimeout(stableTimer);retryCount=0;retryPosition=0;
  audio.pause();audio.removeAttribute('src');audio.load();
  state.currentId=null;state.playIndex=-1;state.playOrder=[];state.rolling=null;
  setQueueOpen(false);syncTrackUI();
@@ -2146,7 +2151,7 @@ async function playTrack(id,preserveOrder=false,index=null,automatic=false){
  const track=trackById(id);if(!track||((state.cloudSource==='cloud')!==id.startsWith('r2_')))return;
  pendingCloudResume=null;
  if(!automatic)markCloudAction();
- ++playbackEpoch;const generation=playbackEpoch;clearTimeout(retryTimer);retryTimer=0;clearTimeout(stallTimer);retryCount=0;retryPosition=0;playIntent=true;
+ ++playbackEpoch;const generation=playbackEpoch;clearTimeout(retryTimer);retryTimer=0;clearTimeout(stallTimer);clearTimeout(stableTimer);retryCount=0;retryPosition=0;playIntent=true;
  if(id!==state.currentId){const text=$('playerTitle').parentElement;text.classList.remove('song-changed');void text.offsetWidth;text.classList.add('song-changed')}
  if(!preserveOrder){state.rolling=null;state.playOrder=state.filtered.map(t=>t.id);if(!state.playOrder.includes(id))state.playOrder.unshift(id);}
  state.playIndex=index===null?state.playOrder.indexOf(id):index;
@@ -2158,9 +2163,16 @@ async function playTrack(id,preserveOrder=false,index=null,automatic=false){
 }
 async function togglePlay(){
  if(!state.currentId){if(state.filtered.length)playTrack(state.filtered[0].id);return}
- if(playIntent){playIntent=false;clearTimeout(retryTimer);retryTimer=0;clearTimeout(stallTimer);audio.pause();syncTrackUI();pulseCloudContinuity(true);return}
+ if(playIntent){
+  ++playbackEpoch;playIntent=false;clearTimeout(retryTimer);retryTimer=0;clearTimeout(stallTimer);clearTimeout(stableTimer);
+  audio.pause();syncTrackUI();pulseCloudContinuity(true);return
+ }
+ const retryFailedStream=state.cloudSource==='cloud'&&retryCount>=3;
  markCloudAction();playIntent=true;syncTrackUI();
- const generation=playbackEpoch;
+ const generation=++playbackEpoch;
+ clearTimeout(stableTimer);retryCount=0;
+ // An explicit Play opens a fresh retry budget and reloads a failed stream.
+ if(retryFailedStream){retryCloudPlayback();return}
  try{
   if(pendingCloudResume!=null){
    const start=pendingCloudResume;
@@ -2189,14 +2201,24 @@ function moveTrack(step,automatic=false){
 }
 function retryCloudPlayback(){
  if(state.cloudSource!=='cloud'||!state.currentId||!playIntent)return;
- if(retryTimer)return;clearTimeout(stallTimer);
- if(retryCount>=3){playIntent=false;syncTrackUI();toast('Cloud playback interrupted. Tap Play to retry.');return}
- const epoch=playbackEpoch,id=state.currentId;retryPosition=Math.max(retryPosition,pendingCloudResume??0,audio.currentTime||0);
+ if(retryTimer)return;clearTimeout(stallTimer);clearTimeout(stableTimer);
+ retryPosition=Math.max(retryPosition,pendingCloudResume??0,audio.currentTime||0);
+ if(retryCount>=3){
+  pendingCloudResume=retryPosition;playIntent=false;audio.pause();syncTrackUI();updateProgress();
+  toast('Cloud playback interrupted. Tap Play to retry.');return
+ }
+ const epoch=playbackEpoch,id=state.currentId;
  $('playerSubtitle').textContent='Buffering · retrying…';
- retryTimer=setTimeout(()=>{retryTimer=0;if(epoch!==playbackEpoch||!playIntent)return;retryCount++;
+ retryTimer=setTimeout(()=>{
+  retryTimer=0;if(epoch!==playbackEpoch||!playIntent)return;
+  const attempt=++retryCount;
+  audio.addEventListener('loadedmetadata',()=>{
+   if(epoch===playbackEpoch&&playIntent&&attempt===retryCount&&Number.isFinite(audio.duration)){
+    audio.currentTime=Math.min(retryPosition,audio.duration);pendingCloudResume=null
+   }
+  },{once:true});
   audio.src='/cloud/media/'+encodeURIComponent(id);
-  audio.addEventListener('loadedmetadata',()=>{if(epoch===playbackEpoch&&Number.isFinite(audio.duration)){audio.currentTime=Math.min(retryPosition,audio.duration);pendingCloudResume=null}},{once:true});
-  audio.play().catch(retryCloudPlayback);
+  audio.play().catch(()=>{if(epoch===playbackEpoch&&playIntent&&attempt===retryCount)retryCloudPlayback()});
  },500*2**retryCount);
 }
 function renderRepeat(){
@@ -2650,6 +2672,11 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeTrackMenu()});
 // The ColorOS-like seek track is a real HTML audio slider with a delicate illuminated head.
 // The white fill advances smoothly between native "timeupdate" events.
 let scrubbing=false;
+function playbackDuration(){
+  const known=Number(currentTrack()?.duration)||0;
+  if(pendingCloudResume!=null&&known>0)return known;
+  return Number.isFinite(audio.duration)&&audio.duration>0?audio.duration:known;
+}
 function displayProgress(value, timeValue){
   const percent=Math.max(0,Math.min(100,Number(value)||0));
   $('seek').value=String(Math.round(percent*10));
@@ -2658,12 +2685,13 @@ function displayProgress(value, timeValue){
   $('scrubTooltip').style.left='clamp(21px, '+percent+'%, calc(100% - 21px))';
   $('scrubTooltip').textContent=fmt(timeValue);
   $('currentTime').textContent=fmt(timeValue);
-  $('duration').textContent=Number.isFinite(audio.duration)&&audio.duration>0?fmt(audio.duration):'0:00';
+  const duration=playbackDuration();
+  $('duration').textContent=duration>0?fmt(duration):'0:00';
 }
 function updateProgress(){
   applyVolumeEnvelope();
   if(scrubbing)return;
-  const duration=pendingCloudResume!=null?Number(currentTrack()?.duration)||0:audio.duration;
+  const duration=playbackDuration();
   const position=pendingCloudResume??audio.currentTime;
   const value=Number.isFinite(duration)&&duration>0?100*position/duration:0;
   displayProgress(value,position);
@@ -2688,14 +2716,18 @@ audio.addEventListener('durationchange',updateProgress);
 audio.addEventListener('seeking',updateProgress);
 audio.addEventListener('play',syncTrackUI);audio.addEventListener('pause',syncTrackUI);
 audio.addEventListener('ended',()=>{
+ if(!playIntent)return;
+ const finishedId=state.currentId,generation=playbackEpoch;
  if(state.repeatMode==='one'){
    audio.currentTime=0;applyVolumeEnvelope();
-   audio.play().then(()=>recordPlayed(state.currentId)).catch(()=>toast('Could not repeat this song'));
+   audio.play().then(()=>{if(generation===playbackEpoch&&playIntent)recordPlayed(finishedId)}).catch(()=>{
+    if(generation===playbackEpoch&&playIntent)toast('Could not repeat this song')
+   });
  }else if(state.settings.gapless){
    moveTrack(1,true);
  }else{
-   const finishedId=state.currentId;
-   setTimeout(()=>{if(state.currentId===finishedId)moveTrack(1,true)},400);
+   // A same-track restart, pause, seek or source switch invalidates this old end event.
+   setTimeout(()=>{if(generation===playbackEpoch&&playIntent&&audio.ended&&state.currentId===finishedId)moveTrack(1,true)},400);
  }
 });
 audio.addEventListener('error',()=>{if(!state.currentId)return;if(state.cloudSource==='cloud'&&playIntent)retryCloudPlayback();else{playIntent=false;syncTrackUI();toast('Audio could not load')}});

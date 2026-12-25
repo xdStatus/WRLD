@@ -27,12 +27,18 @@ import java.util.concurrent.Executors
 /** The car uses the existing player, auth, source selection and smart-streaming data source.
  * The library exists even when the phone Activity has never been opened in this process. */
 @OptIn(UnstableApi::class)
-internal class AutoMediaLibrary(private val context: Context) : MediaLibrarySession.Callback {
+internal class AutoMediaLibrary(
+    private val context: Context,
+    private val historySaved: (String, CloudSync.Snapshot) -> Unit
+) : MediaLibrarySession.Callback {
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val historyExecutor = Executors.newSingleThreadExecutor()
-    private var carScope: Scope? = null
-    private var lastCarHistory = ""
+    private val historyQueue = CloudHistoryQueue()
+    private var historyAccount: Scope? = null
+    private var historyInFlight = false
+    private var historyRetryAt = 0L
+    private var historyEpoch = 0L
     private val prefs = context.getSharedPreferences("wrld-cloud", Context.MODE_PRIVATE)
     private val setup = context.getSharedPreferences("wrld-onboarding", Context.MODE_PRIVATE)
     private val local = CollectionStore(context)
@@ -42,8 +48,14 @@ internal class AutoMediaLibrary(private val context: Context) : MediaLibrarySess
     @Volatile private var cached: Snapshot? = null
     @Volatile private var closed = false
 
-    fun close() { closed = true; cached = null; carScope = null; executor.shutdownNow(); historyExecutor.shutdownNow() }
-    fun invalidate() { cached = null; carScope = null; lastCarHistory = "" }
+    fun close() { closed = true; invalidate(); executor.shutdownNow(); historyExecutor.shutdownNow() }
+    fun invalidate() {
+        cached = null
+        historyAccount = null
+        historyQueue.clear()
+        historyRetryAt = 0L
+        historyEpoch++
+    }
 
     private fun scope(): Scope? {
         // First-time login/setup and local media permission must happen on the phone.
@@ -191,10 +203,7 @@ internal class AutoMediaLibrary(private val context: Context) : MediaLibrarySess
     override fun onSetMediaItems(session: MediaSession, controller: MediaSession.ControllerInfo,
                                  mediaItems: List<MediaItem>, startIndex: Int,
                                  startPositionMs: Long): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-        if (own(controller)) {
-            carScope = null
-            return super.onSetMediaItems(session, controller, mediaItems, startIndex, startPositionMs)
-        }
+        if (own(controller)) return super.onSetMediaItems(session, controller, mediaItems, startIndex, startPositionMs)
         if (!trusted(controller)) return Futures.immediateFailedFuture(SecurityException("Untrusted media controller"))
         val unavailable = { MediaSession.MediaItemsWithStartPosition(emptyList(), C.INDEX_UNSET, C.TIME_UNSET) }
         return load(unavailable) { data ->
@@ -203,35 +212,77 @@ internal class AutoMediaLibrary(private val context: Context) : MediaLibrarySess
             val queue = selection.ids.mapNotNull { data.songs[it]?.let(::playable) }
             if (queue.isEmpty()) return@load unavailable()
             PlaybackService.rollingShuffle?.cancel()
-            carScope = data.scope
-            lastCarHistory = ""
             MediaSession.MediaItemsWithStartPosition(queue, selection.index, C.TIME_UNSET)
         }
     }
 
-    /** Cloud history for car-initiated playback, even when the phone UI is closed.
-     * Merge with latest server revision so existing phone/cloud edits are retained. */
-    fun recordCarHistory(id: String) {
-        val account = carScope ?: return
-        if (account.source != "cloud" || !id.startsWith("r2_") || id == lastCarHistory || closed) return
-        lastCarHistory = id
+    // One writer for phone, notification, Bluetooth and Android Auto playback.
+    // Called only by the service after a track actually starts playing. Token
+    // and source checks prevent an old queue from writing to a new account.
+    fun recordCloudHistory(id: String, token: String) {
+        if (closed || !token.matches(Regex("gacct_[a-f0-9]{64}"))) return
+        val account = Scope("cloud", token)
+        if (!currentGoogleAccount(account)) return
+        if (historyAccount != account) {
+            historyQueue.clear()
+            historyAccount = account
+            historyRetryAt = 0L
+            historyEpoch++
+        }
+        historyQueue.record(id)
+        flushCloudHistory()
+    }
+
+    private fun currentGoogleAccount(account: Scope): Boolean =
+        !closed && account.source == "cloud" && scope() == account &&
+            CloudSecrets.googleProfile(context) != null
+
+    // Failed requests retain pending records. A later track, foreground
+    // refresh or existing playback heartbeat retries after a short cooldown.
+    // Never create an additional idle polling loop.
+    fun flushCloudHistory() {
+        if (closed || historyInFlight || !historyQueue.hasPending ||
+            SystemClock.elapsedRealtime() < historyRetryAt) return
+        val account = historyAccount ?: return
+        if (!currentGoogleAccount(account)) return
+        val batch = historyQueue.batch()
+        val epoch = historyEpoch
+        historyInFlight = true
         try {
             historyExecutor.execute {
-                try {
-                    if (closed || scope() != account) return@execute
-                    var value = CloudSync.fetch(account.token)
-                    repeat(3) {
-                        if (closed || scope() != account) return@execute
-                        if (value.data.optJSONArray("history")?.optString(0) == id) return@execute
-                        try {
-                            CloudSync.save(account.token, value.revision, CloudCollectionMerge.addHistory(value.data, id))
+                val saved = try {
+                    if (currentGoogleAccount(account)) saveHistoryBatch(account, batch) else null
+                } catch (_: Exception) { null }
+                main.post {
+                    historyInFlight = false
+                    if (closed) return@post
+                    if (epoch == historyEpoch && currentGoogleAccount(account)) {
+                        if (saved != null) {
+                            historyQueue.acknowledge(batch)
+                            historyRetryAt = 0L
                             cached = null
-                            return@execute
-                        } catch (conflict: CloudSync.Conflict) { value = conflict.current }
+                            historySaved(account.token, saved)
+                        } else historyRetryAt = SystemClock.elapsedRealtime() + 30_000L
                     }
-                } catch (_: Exception) { /* Keep playback working if sync is unavailable. */ }
+                    flushCloudHistory()
+                }
             }
-        } catch (_: java.util.concurrent.RejectedExecutionException) {}
+        } catch (_: java.util.concurrent.RejectedExecutionException) { historyInFlight = false }
+    }
+
+    private fun saveHistoryBatch(account: Scope, batch: List<Pair<String, Long>>): CloudSync.Snapshot? {
+        var current = CloudSync.fetch(account.token)
+        repeat(3) {
+            if (!currentGoogleAccount(account)) return null
+            val merged = batch.fold(current.data) { data, entry ->
+                CloudCollectionMerge.addHistory(data, entry.first)
+            }
+            if (merged.optJSONArray("history")?.toString() == current.data.optJSONArray("history")?.toString())
+                return current
+            try { return CloudSync.save(account.token, current.revision, merged) }
+            catch (conflict: CloudSync.Conflict) { current = conflict.current }
+        }
+        return null
     }
 
 }
