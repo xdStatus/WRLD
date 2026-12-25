@@ -154,5 +154,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ steps.release.outputs.tag }}"
-          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Google-account-only WRLD Cloud sync for listening statistics, playback position, queue, shuffle progress, Luck and repeat. Local playback remains independent. Updated cloud Worker required. Google sign-in uses the authorized localhost Web OAuth client origins."
+          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Reliable Google-account-only playback checkpoints and active-only live follow. Ten-second sync while playing, no recurring idle requests, paused remote restore, and retryable claims. Local playback remains independent."
           if ($LASTEXITCODE -ne 0) { throw "Windows release publication failed" }
