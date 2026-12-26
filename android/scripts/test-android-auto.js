@@ -38,3 +38,9 @@ assert.match(activity, /CloudSecrets\.read\(this\) != token/);
 assert.match(service, /autoLibrary\.flushCloudHistory\(\)/);
 assert.match(browser, /PlaybackService\.rollingShuffle\?\.cancel\(\)/);
 console.log("Android Auto manifest, shared player, source and account gating, metadata lookup, trusted controllers, and history passed.");
+
+assert.match(manifest, /com\.google\.android\.gms\.car\.application\.theme/);
+assert.match(browser, /prepareForController\(library, data\.tree\.favoriteIds/);
+assert.match(browser, /CloudCollectionMerge\.setLike\(current\.data, id, enabled\)/);
+assert.match(browser, /setMediaButtonPreferences/);
+assert.match(browser, /WrldCarArtwork\.uri\(context, node\.artworkId, node\.favorite\)/);

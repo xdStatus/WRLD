@@ -12,12 +12,13 @@ internal class CarBrowseTree(
 ) {
     data class Track(val id: String, val title: String, val artist: String)
     data class Playlist(val id: String, val name: String, val ids: List<String>)
-    data class Node(val id: String, val title: String, val subtitle: String = "", val playable: Boolean = false)
+    data class Node(val id: String, val title: String, val subtitle: String = "", val playable: Boolean = false, val artworkId: String = id, val favorite: Boolean = false)
     data class Selection(val ids: List<String>, val index: Int)
     companion object {
         const val ROOT = "wrld:auto"
         const val LIMIT = 40
-        fun rootNodes() = listOf(Node("all", "All songs"), Node("liked", "Liked songs"), Node("playlists", "Playlists"), Node("history", "History"))
+        const val SHUFFLE = "shuffle-all"
+        fun rootNodes() = listOf(Node(SHUFFLE, "Shuffle All", "Play your library", true), Node("liked", "Liked songs"), Node("playlists", "Playlists"), Node("all", "All songs"), Node("history", "History"))
         private fun encode(s: String) = Base64.getUrlEncoder().withoutPadding().encodeToString(s.toByteArray(Charsets.UTF_8))
         private fun decode(s: String) = try { String(Base64.getUrlDecoder().decode(s), Charsets.UTF_8) } catch (_: Exception) { "" }
         private fun bucket(title: String): String =
@@ -28,6 +29,7 @@ internal class CarBrowseTree(
     private val byId = sorted.associateBy { it.id }
     private fun known(ids: List<String>) = ids.distinct().mapNotNull(byId::get)
     private val liked = known(likedIds)
+    val favoriteIds = liked.map { it.id }.toSet()
     private val history = known(historyIds)
     private val lists = playlists.distinctBy { it.id }.associateBy { "list:" + encode(it.id) }
     private val buckets = sorted.groupBy { bucket(it.title) }
@@ -52,7 +54,7 @@ internal class CarBrowseTree(
         else -> null
     }
     private fun leaf(track: Track, group: String) =
-        Node("track|" + group + "|" + track.id, track.title, track.artist, true)
+        Node("track|" + group + "|" + track.id, track.title, track.artist, true, track.id, track.id in favoriteIds)
     private fun bounded(parent: String, items: List<Node>): List<Node> =
         if (items.size <= LIMIT) items else items.indices.step(LIMIT).map { start ->
             val end = minOf(start + LIMIT, items.size)
@@ -106,7 +108,7 @@ internal class CarBrowseTree(
         if (id.startsWith("track|")) {
             val selected = selection(id) ?: return null
             val track = byId.getValue(selected.ids[selected.index])
-            return Node(id, track.title, track.artist, true)
+            return Node(id, track.title, track.artist, true, track.id, track.id in favoriteIds)
         }
         return roots.firstOrNull { it.id == id }
             ?: entries("all")?.firstOrNull { it.id == id }

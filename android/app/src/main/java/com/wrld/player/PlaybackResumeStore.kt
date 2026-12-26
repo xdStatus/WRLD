@@ -12,7 +12,7 @@ import org.json.JSONObject
 /** Queue metadata and small position checkpoints are separate so playback does
  * not rewrite a large catalog snapshot every few seconds. No audio is copied. */
 @OptIn(UnstableApi::class)
-internal class PlaybackResumeStore(context: Context, private val profile: PlaybackProfile) {
+internal class PlaybackResumeStore(private val context: Context, private val profile: PlaybackProfile) {
     private val queuePrefs = context.getSharedPreferences("wrld-resume-" + profile.key, Context.MODE_PRIVATE)
     private val positionPrefs = context.getSharedPreferences("wrld-position-" + profile.key, Context.MODE_PRIVATE)
     private var generation = queuePrefs.getLong("generation", 0L)
@@ -34,6 +34,7 @@ internal class PlaybackResumeStore(context: Context, private val profile: Playba
             val item = MediaItem.Builder().setMediaId(id).setUri(Uri.parse(row.getString("uri")))
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(row.optString("title"))
                     .setArtist(row.optString("artist")).setAlbumTitle(row.optString("album"))
+                    .setArtworkUri(WrldCarArtwork.uri(context, id))
                     .setIsPlayable(true).setIsBrowsable(false)
                     .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).build()).build()
             if (!profile.allows(item)) return null

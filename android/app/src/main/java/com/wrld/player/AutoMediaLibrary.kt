@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -12,6 +13,9 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.CommandButton
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
@@ -47,10 +51,38 @@ internal class AutoMediaLibrary(
     private data class Snapshot(val scope: Scope, val songs: Map<String, Song>, val tree: CarBrowseTree, val at: Long)
     @Volatile private var cached: Snapshot? = null
     @Volatile private var closed = false
+    private val addFavorite = SessionCommand("wrld.car.FAVORITE_ADD", Bundle.EMPTY)
+    private val removeFavorite = SessionCommand("wrld.car.FAVORITE_REMOVE", Bundle.EMPTY)
+    private var knownFavorites: Pair<Scope, Set<String>>? = null
+    private var favoriteBusy = false
+
+    fun updateFavorites(session: MediaSession, likes: Set<String>? = null) {
+        val account = scope()
+        if (account != null && likes != null) {
+            if (cached?.tree?.favoriteIds != likes) cached = null
+            knownFavorites = account to likes
+        }
+        val liked = if (account?.source == "device") ids(local.read().optJSONArray("liked")).toSet()
+            else knownFavorites?.takeIf { it.first == account }?.second.orEmpty()
+        val current = session.player.currentMediaItem?.mediaId
+        val selected = current != null && current in liked
+        val canLike = current != null && account != null &&
+            (account.source == "device" || currentGoogleAccount(account))
+        session.setMediaButtonPreferences(if (canLike) listOf(favoriteButton(selected)) else emptyList())
+    }
+
+    private fun favoriteButton(selected: Boolean): CommandButton =
+        CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+            .setCustomIconResId(if (selected) R.drawable.ic_car_heart_filled else R.drawable.ic_car_heart)
+            .setDisplayName(if (selected) "Remove from liked songs" else "Like song")
+            .setSessionCommand(if (selected) removeFavorite else addFavorite)
+            .build()
+
 
     fun close() { closed = true; invalidate(); executor.shutdownNow(); historyExecutor.shutdownNow() }
     fun invalidate() {
         cached = null
+        knownFavorites = null
         historyAccount = null
         historyQueue.clear()
         historyRetryAt = 0L
@@ -126,11 +158,82 @@ internal class AutoMediaLibrary(
             pm.checkSignatures(controller.packageName, "com.google.android.gms") == PackageManager.SIGNATURE_MATCH
     }
 
-    override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
-        if (trusted(controller)) super.onConnect(session, controller) else MediaSession.ConnectionResult.reject()
+    override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+        if (!trusted(controller)) return MediaSession.ConnectionResult.reject()
+        val defaults = super.onConnect(session, controller)
+        return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+            .setAvailableSessionCommands(defaults.availableSessionCommands.buildUpon()
+                .add(addFavorite).add(removeFavorite).build())
+            .setAvailablePlayerCommands(defaults.availablePlayerCommands)
+            .build()
+    }
+
+    override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo,
+        customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
+        if (!trusted(controller)) return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_PERMISSION_DENIED))
+        val enabled = when (customCommand.customAction) {
+            addFavorite.customAction -> true
+            removeFavorite.customAction -> false
+            else -> return super.onCustomCommand(session, controller, customCommand, args)
+        }
+        val account = scope()
+        val item = session.player.currentMediaItem
+        val denied = SessionResult(SessionResult.RESULT_ERROR_PERMISSION_DENIED)
+        if (account == null || item == null || favoriteBusy || closed ||
+            PlaybackProfile.current(context)?.allows(item) != true ||
+            (account.source == "cloud" && !currentGoogleAccount(account))) return Futures.immediateFuture(denied)
+        val id = item.mediaId
+        val future = SettableFuture.create<SessionResult>()
+        favoriteBusy = true
+        try {
+            historyExecutor.execute {
+                var saved: CloudSync.Snapshot? = null
+                val data = try {
+                    if (scope() != account || closed) null
+                    else if (account.source == "device") local.like(id, enabled)
+                    else {
+                        saved = saveFavorite(account, id, enabled)
+                        saved?.data
+                    }
+                } catch (_: Exception) { null }
+                main.post {
+                    favoriteBusy = false
+                    if (closed || scope() != account || data == null) {
+                        future.set(SessionResult(SessionResult.RESULT_ERROR_IO))
+                        return@post
+                    }
+                    val likes = ids(data.optJSONArray("liked")).toSet()
+                    cached = null
+                    knownFavorites = account to likes
+                    PlaybackService.rollingShuffle?.updateLikes(likes)
+                    saved?.let { PlaybackService.cloudLikes(likes); historySaved(account.token, it) }
+                    updateFavorites(session, likes)
+                    if (session is MediaLibrarySession) session.notifyChildrenChanged("liked",
+                        if (likes.size <= CarBrowseTree.LIMIT) likes.size else (likes.size + CarBrowseTree.LIMIT - 1) / CarBrowseTree.LIMIT, null)
+                    future.set(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            favoriteBusy = false
+            future.set(SessionResult(SessionResult.RESULT_ERROR_IO))
+        }
+        return future
+    }
+
+    private fun saveFavorite(account: Scope, id: String, enabled: Boolean): CloudSync.Snapshot? {
+        var current = CloudSync.fetch(account.token)
+        repeat(3) {
+            if (!currentGoogleAccount(account)) return null
+            val merged = CloudCollectionMerge.setLike(current.data, id, enabled)
+            try { return CloudSync.save(account.token, current.revision, merged) }
+            catch (conflict: CloudSync.Conflict) { current = conflict.current }
+        }
+        return null
+    }
 
     private fun node(node: CarBrowseTree.Node): MediaItem = MediaItem.Builder().setMediaId(node.id)
         .setMediaMetadata(MediaMetadata.Builder().setTitle(node.title).setArtist(node.subtitle)
+            .setArtworkUri(WrldCarArtwork.uri(context, node.artworkId, node.favorite))
             .setIsBrowsable(!node.playable).setIsPlayable(node.playable)
             .setMediaType(if (node.playable) MediaMetadata.MEDIA_TYPE_MUSIC else MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
             .build()).build()
@@ -138,7 +241,7 @@ internal class AutoMediaLibrary(
     private fun playable(song: Song): MediaItem = MediaItem.Builder().setMediaId(song.id)
         .setUri(CloudPlaybackCache.mediaUri(song))
         .setMediaMetadata(MediaMetadata.Builder().setTitle(song.title).setArtist(song.artist)
-            .setAlbumTitle(song.album).setIsBrowsable(false).setIsPlayable(true)
+            .setAlbumTitle(song.album).setArtworkUri(WrldCarArtwork.uri(context, song.id)).setIsBrowsable(false).setIsPlayable(true)
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).build()).build()
 
     override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo,
@@ -153,6 +256,7 @@ internal class AutoMediaLibrary(
             return Futures.immediateFuture(LibraryResult.ofItemList(CarBrowseTree.rootNodes().map(::node), params))
         // Android Auto ignores pagination, so the hierarchy itself bounds the list.
         return load({ LibraryResult.ofError(LibraryResult.RESULT_ERROR_IO) }) { data ->
+            updateFavorites(session, data.tree.favoriteIds)
             data.tree.children(parentId)?.let { LibraryResult.ofItemList(it.map(::node), params) }
                 ?: LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
         }
@@ -208,6 +312,19 @@ internal class AutoMediaLibrary(
         val unavailable = { MediaSession.MediaItemsWithStartPosition(emptyList(), C.INDEX_UNSET, C.TIME_UNSET) }
         return load(unavailable) { data ->
             val chosen = mediaItems.getOrNull(startIndex.coerceAtLeast(0)) ?: return@load unavailable()
+            updateFavorites(session, data.tree.favoriteIds)
+            if (chosen.mediaId == CarBrowseTree.SHUFFLE) {
+                val library = data.songs.values.map(::playable)
+                if (library.isEmpty()) return@load unavailable()
+                val shuffle = PlaybackService.rollingShuffle ?: return@load unavailable()
+                val chance = if (data.scope.source == "cloud") PlaybackService.carLuckChance()
+                    else context.getSharedPreferences("wrld", Context.MODE_PRIVATE)
+                        .getString("car_local_luck", "")?.toDoubleOrNull()?.coerceIn(.025, .25)
+                PlaybackService.claimCloudPlayback()
+                session.player.shuffleModeEnabled = false
+                val first = shuffle.prepareForController(library, data.tree.favoriteIds, chance, PlaybackService.recentShuffleIds())
+                return@load MediaSession.MediaItemsWithStartPosition(first, 0, 0L)
+            }
             val selection = selected(data, chosen) ?: return@load unavailable()
             val queue = selection.ids.mapNotNull { data.songs[it]?.let(::playable) }
             if (queue.isEmpty()) return@load unavailable()
@@ -234,7 +351,7 @@ internal class AutoMediaLibrary(
     }
 
     private fun currentGoogleAccount(account: Scope): Boolean =
-        !closed && account.source == "cloud" && scope() == account &&
+        !closed && account.source == "cloud" && account.token.matches(Regex("gacct_[a-f0-9]{64}")) && scope() == account &&
             CloudSecrets.googleProfile(context) != null
 
     // Failed requests retain pending records. A later track, foreground

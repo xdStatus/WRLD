@@ -1,0 +1,5 @@
+<resources>
+    <style name="WrldCarTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#DCE1E8</item>
+    </style>
+</resources>

@@ -12,7 +12,10 @@ class CarBrowseTreeTest {
             assertTrue(children.size <= CarBrowseTree.LIMIT)
             return children.flatMap { if (it.playable) listOf(it) else leaves(it.id) }
         }
-        assertEquals(4, tree.children(CarBrowseTree.ROOT)!!.size)
+        assertEquals(5, tree.children(CarBrowseTree.ROOT)!!.size)
+        assertEquals(CarBrowseTree.SHUFFLE, tree.children(CarBrowseTree.ROOT)!!.first().id)
+        assertTrue(tree.children(CarBrowseTree.ROOT)!!.first().playable)
+        assertTrue(leaves("all").first().favorite)
         assertEquals(20_000, leaves("all").size)
         assertEquals(20_000, leaves("liked").size)
         val selected = tree.selection(leaves("all")[12345].id)!!
@@ -24,6 +27,9 @@ class CarBrowseTreeTest {
         val songs = listOf(CarBrowseTree.Track("a", "Blue Moon", "Test Artist"), CarBrowseTree.Track("b", "Night", "Test Artist"))
         val tree = CarBrowseTree(songs, listOf("missing", "b"), listOf(CarBrowseTree.Playlist("list|id", "Road", listOf("b", "a", "missing"))), listOf("a", "missing"))
         assertEquals("Night", tree.children("liked")!!.single().title)
+        assertTrue(tree.children("liked")!!.single().favorite)
+        assertFalse(tree.search("blue").single().favorite)
+        assertEquals("b", tree.children("liked")!!.single().artworkId)
         val playlist = tree.children("playlists")!!.single()
         val items = tree.children(playlist.id)!!
         assertEquals(listOf("Night", "Blue Moon"), items.map { it.title })

@@ -33,6 +33,7 @@ class PlaybackService : MediaLibraryService() {
         internal var rollingShuffle: RollingShuffle? = null
             private set
         private var instance: PlaybackService? = null
+        internal fun carLuckChance(): Double? = instance?.luckChance()
         internal fun recentShuffleIds(): Set<String> =
             instance?.memory?.recentIds() ?: emptySet()
         internal fun listeningReport(month: String): org.json.JSONObject? =
@@ -59,7 +60,13 @@ class PlaybackService : MediaLibraryService() {
                 it.cloudPulse(force = true, restore = true)
             }
         }
-        internal fun cloudLikes(likes: Set<String>) { instance?.cloudLikes = likes }
+        internal fun cloudLikes(likes: Set<String>) {
+            instance?.let { service ->
+                service.cloudLikes = likes
+                service.refreshCarFavorites(likes)
+            }
+        }
+        internal fun localFavoritesChanged() { instance?.refreshCarFavorites() }
         internal fun refreshCloudPlayback() { instance?.let { it.refreshPlaybackProfile(); it.updateCloudLink(); it.cloudPulse(force = true, restore = true) } }
         internal fun setCloudForeground(visible: Boolean) { instance?.setCloudVisibility(visible) }
         internal fun claimCloudPlayback() { instance?.markCloudAction() }
@@ -68,6 +75,9 @@ class PlaybackService : MediaLibraryService() {
             val service = instance
             if (service == null) callback(null) else service.cloudReport(month, callback)
         }
+    }
+    private fun refreshCarFavorites(likes: Set<String>? = null) {
+        if (::autoLibrary.isInitialized) mediaSession?.let { autoLibrary.updateFavorites(it, likes) }
     }
     private var mediaSession: MediaLibrarySession? = null
     private lateinit var autoLibrary: AutoMediaLibrary
@@ -297,7 +307,7 @@ class PlaybackService : MediaLibraryService() {
                             player.seekTo(index, remote.optLong("positionMs").coerceIn(0L, 86400000L))
                             restored = true
                         } else {
-                            restored = rollingShuffle?.let { CloudPlaybackLink.restore(remote, player, it, cloudCatalog, cloudLikes, luckChance()) } == true
+                            restored = rollingShuffle?.let { CloudPlaybackLink.restore(remote, player, it, cloudCatalog, cloudLikes, luckChance(), this) } == true
                         }
                     } finally { restoring = false }
                     if (restored) {
@@ -559,6 +569,7 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (::autoLibrary.isInitialized) mediaSession?.let { autoLibrary.updateFavorites(it) }
                 if (mediaItem?.mediaId != retryTrack) cancelNetworkRetry()
                 refreshEnvelopeLoop()
                 refreshListeningLoop()
@@ -604,6 +615,7 @@ class PlaybackService : MediaLibraryService() {
             rollingShuffle?.let { resumeStore?.restore(player, it) }
         } finally { restoring = false }
         queueDirty = false
+        mediaSession?.let { autoLibrary.updateFavorites(it) }
     }
 
     private fun refreshEnvelopeLoop() {

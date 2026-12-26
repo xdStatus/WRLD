@@ -480,7 +480,8 @@ class MainActivity : Activity() {
         val data = currentCollections()
         if (musicSource != "cloud" || cloudCollectionsReady)
             PlaybackService.rollingShuffle?.updateLikes(likedIds(data))
-        if (musicSource == "cloud") PlaybackService.cloudLikes(likedIds(data))
+        if (musicSource == "cloud" && cloudCollectionsReady) PlaybackService.cloudLikes(likedIds(data))
+        else if (musicSource == "device") PlaybackService.localFavoritesChanged()
         sendScript("window.WRLD.receiveCollections(" + data.toString() + ");")
     }
 
@@ -1119,7 +1120,7 @@ class MainActivity : Activity() {
             .setMediaMetadata(MediaMetadata.Builder()
                 .setTitle(song.title)
                 .setArtist(song.artist)
-                .setAlbumTitle(song.album).build())
+                .setAlbumTitle(song.album).setArtworkUri(WrldCarArtwork.uri(this@MainActivity, song.id)).build())
             .build()
 
         @JavascriptInterface fun playNext(id: String) {
@@ -1180,6 +1181,7 @@ class MainActivity : Activity() {
                 }
                 try {
                     PlaybackService.claimCloudPlayback()
+                    if (musicSource == "device") rememberCarLuck(chance)
                     shuffle.start(library.map { mediaItem(it) }, likedIds(), favoriteChance(chance),
                         PlaybackService.recentShuffleIds())
                     sendPlayerState()
@@ -1199,8 +1201,16 @@ class MainActivity : Activity() {
             }
         }
 
+        private fun rememberCarLuck(chance: Double) {
+            getSharedPreferences("wrld", MODE_PRIVATE).edit()
+                .putString("car_local_luck", favoriteChance(chance)?.toString() ?: "").apply()
+        }
+
         @JavascriptInterface fun updateShuffleLuck(chance: Double) {
-            runOnUiThread { PlaybackService.rollingShuffle?.updateLuck(favoriteChance(chance)) }
+            runOnUiThread {
+                if (musicSource == "device") rememberCarLuck(chance)
+                PlaybackService.rollingShuffle?.updateLuck(favoriteChance(chance))
+            }
         }
 
         @JavascriptInterface fun playQueue(ids: String, index: Int) {

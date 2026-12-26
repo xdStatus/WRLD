@@ -13,6 +13,7 @@ internal class RollingShuffle(private val player: Player, private val onChanged:
 
     private var pool: RollingShufflePool<MediaItem>? = null
     private var mutating = false
+    private var pendingInitial: List<String>? = null
     val active: Boolean get() = pool != null
     val remainingCount: Int get() = pool?.count ?: 0
 
@@ -24,6 +25,7 @@ internal class RollingShuffle(private val player: Player, private val onChanged:
     }
 
     fun restore(items: List<MediaItem>, index: Int, position: Long, saved: Snapshot) {
+        pendingInitial = null
         pool = RollingShufflePool(saved.remaining, { it.mediaId }, likedIds = saved.likedIds,
             favoriteChance = saved.favoriteChance, recentIds = saved.recentIds)
         pool?.postpone(saved.postponed)
@@ -37,10 +39,8 @@ internal class RollingShuffle(private val player: Player, private val onChanged:
     fun start(items: List<MediaItem>, likedIds: Set<String>, favoriteChance: Double?,
               recentIds: Set<String> = emptySet()) {
         require(items.isNotEmpty())
-        val bag = RollingShufflePool(items, { it.mediaId }, likedIds = likedIds,
-            favoriteChance = favoriteChance, recentIds = recentIds)
-        val initial = bag.take(UPCOMING_LIMIT + 1)
-        pool = bag
+        val initial = prepareForController(items, likedIds, favoriteChance, recentIds)
+        pendingInitial = null
         mutating = true
         try {
             player.setMediaItems(initial, 0, 0L)
@@ -54,7 +54,20 @@ internal class RollingShuffle(private val player: Player, private val onChanged:
         }
     }
 
-    fun cancel() { pool = null }
+    // Media3 sets the returned queue after its asynchronous browse callback.
+    // Do not refill the previously playing timeline while waiting for that set.
+    fun prepareForController(items: List<MediaItem>, likedIds: Set<String>, favoriteChance: Double?,
+                             recentIds: Set<String>): List<MediaItem> {
+        require(items.isNotEmpty())
+        val bag = RollingShufflePool(items, { it.mediaId }, likedIds = likedIds,
+            favoriteChance = favoriteChance, recentIds = recentIds)
+        val initial = bag.take(UPCOMING_LIMIT + 1)
+        pool = bag
+        pendingInitial = initial.map { it.mediaId }
+        return initial
+    }
+
+    fun cancel() { pool = null; pendingInitial = null }
 
     // The service may already be playing while a recreated Activity connects.
     fun clearPlayback() {
@@ -73,6 +86,11 @@ internal class RollingShuffle(private val player: Player, private val onChanged:
     fun reconcile() {
         val bag = pool ?: return
         if (mutating) return
+        pendingInitial?.let { expected ->
+            if (player.mediaItemCount != expected.size ||
+                expected.indices.any { player.getMediaItemAt(it).mediaId != expected[it] }) return
+            pendingInitial = null
+        }
         if (player.mediaItemCount == 0) { cancel(); return }
         val current = player.currentMediaItemIndex
         if (current !in 0 until player.mediaItemCount) return

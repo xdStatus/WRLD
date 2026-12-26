@@ -156,12 +156,12 @@ internal class CloudPlaybackLink(context: Context, private val token: String) {
 
         /** Resolve IDs against the authenticated current catalog, never a remote URI. */
         fun restore(data: JSONObject, player: Player, shuffle: RollingShuffle, catalog: Map<String, Song>,
-                    likes: Set<String>, chance: Double?): Boolean {
+                    likes: Set<String>, chance: Double?, context: android.content.Context): Boolean {
             fun item(id: String): MediaItem? {
                 val s = catalog[id] ?: return null
                 if (!idPattern.matches(id)) return null
                 return MediaItem.Builder().setMediaId(id).setUri(CloudPlaybackCache.mediaUri(s))
-                    .setMediaMetadata(MediaMetadata.Builder().setTitle(s.title).setArtist(s.artist).setAlbumTitle(s.album).build()).build()
+                    .setMediaMetadata(MediaMetadata.Builder().setTitle(s.title).setArtist(s.artist).setAlbumTitle(s.album).setArtworkUri(WrldCarArtwork.uri(context, id)).build()).build()
             }
             val source = data.optJSONArray("items") ?: return false
             val currentIndex = data.optInt("index", -1)
