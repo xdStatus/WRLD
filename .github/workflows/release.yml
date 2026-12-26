@@ -161,5 +161,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ steps.release.outputs.tag }}"
-          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Adds the Android-style half-step luck scrubber and refined header icons. Fixes interrupted cloud playback retry and resume, Play Next under Repeat One, stale delayed auto-advance, and duration display on paused cloud checkpoints."
+          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Removed artificial top and bottom scrolling gaps from the song list. Song centering and alphabet jumps now stop at the natural first and last track boundaries."
           if ($LASTEXITCODE -ne 0) { throw "Windows release publication failed" }
