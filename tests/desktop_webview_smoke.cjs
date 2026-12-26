@@ -53,6 +53,34 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
  await page.locator('#setupLocal').check();await page.locator('#setupContinue').click();
  await page.waitForFunction(()=>document.getElementById('countText').textContent.includes('900'));
  assert.ok(await page.locator('#songList .song').count()<45);
+ // The scrollbar must represent exactly 900 rows, with no extra top/bottom page.
+ const boundaries=await page.evaluate(ids=>{
+   const wrap=document.getElementById('listWrap'),list=document.getElementById('songList');
+   const metrics=()=>{
+     const r=wrap.getBoundingClientRect(),rows=list.querySelectorAll('.song');
+     return {scrollTop:wrap.scrollTop,max:wrap.scrollHeight-wrap.clientHeight,extent:list.offsetHeight,
+       viewport:wrap.clientHeight,firstGap:rows[0].getBoundingClientRect().top-r.top,
+       lastGap:r.bottom-rows[rows.length-1].getBoundingClientRect().bottom};
+   };
+   state.currentId=ids[0];positionDesktopTabScroll('all');const top=metrics();
+   state.currentId=ids[1];positionDesktopTabScroll('all');
+   const active=list.querySelector('[data-id="'+ids[1]+'"]'),middle=active.getBoundingClientRect(),frame=wrap.getBoundingClientRect();
+   const centerError=Math.abs((middle.top+middle.bottom-frame.top-frame.bottom)/2);
+   state.currentId=ids[2];positionDesktopTabScroll('all');const bottom=metrics();
+   // Extra manual scroll input at either end cannot move farther.
+   wrap.scrollTop=1e9;renderVirtualRows(true);const beyondBottom=metrics();
+   wrap.scrollTop=-1e9;renderVirtualRows(true);const beyondTop=metrics();
+   state.currentId=null;positionDesktopTabScroll('all');
+   return {top,bottom,beyondBottom,beyondTop,centerError};
+ },[cloud[0].id,cloud[450].id,cloud[899].id]);
+ assert.equal(boundaries.top.extent,900*60);
+ assert.equal(boundaries.top.scrollTop,0);
+ assert.ok(Math.abs(boundaries.top.firstGap)<=1,JSON.stringify(boundaries));
+ assert.ok(boundaries.centerError<=1,JSON.stringify(boundaries));
+ assert.equal(boundaries.bottom.scrollTop,boundaries.bottom.max);
+ assert.ok(Math.abs(boundaries.bottom.lastGap)<=1,JSON.stringify(boundaries));
+ assert.equal(boundaries.beyondBottom.scrollTop,boundaries.bottom.max);
+ assert.equal(boundaries.beyondTop.scrollTop,0);
  assert.equal(calls.filter(x=>x==='/api/tracks'||x==='/api/rescan').length,0);
  await page.locator('#settingsGear').click();
  assert.equal(await page.getByText('Launch animation',{exact:true}).count(),0);
@@ -107,6 +135,7 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
  await page.waitForFunction(()=>document.getElementById('countText').textContent.includes('1 SONG')||document.getElementById('cloudConnectionStatus').textContent.includes('Local'));
  await page.locator('#settingsGear').click();await page.locator('#songList .song').filter({hasText:'Offline test track'}).waitFor();
  assert.equal(await page.locator('#playerTitle').textContent(),'Choose a track');
+ assert.equal(await page.locator('#listWrap').evaluate(el=>el.scrollHeight-el.clientHeight),0,'A one-song library does not scroll');
  // Local luck remains separate and remembers half-step adjustments.
  await page.locator('#settingsGear').click();
  await page.locator('#luckEnabled').check();

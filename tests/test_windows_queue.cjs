@@ -53,3 +53,16 @@ console.log('Windows rolling probability, 900-track no-repeat pass, ten upcoming
  assert.equal(api.setLuckMultiplier(8),false);
  console.log('Windows inline luck scrubber: drag, tooltip, bounds, fractional settings, persistence/sync hooks and keyboard passed.');
 }
+
+// The centering calculation must not create an artificial scrollable region.
+{
+ const first=js.indexOf('const ROW_HEIGHT=60;'),last=js.indexOf('let virtualFrame=',first);
+ const offset=new Function(js.slice(first,last)+';return desktopSongOffset')();
+ assert.equal(offset(0,900,720,true),0);
+ assert.equal(offset(450,900,720,true),450*60-330);
+ assert.equal(offset(899,900,720,true),900*60-720);
+ assert.equal(offset(899,900,720,false),900*60-720);
+ assert.equal(offset(0,1,720,true),0);
+ assert.equal(offset(3,4,720,false),0);
+ console.log('Windows song centering and alphabet jumps clamp to exact natural scroll boundaries.');
+}

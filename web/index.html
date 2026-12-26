@@ -1432,10 +1432,11 @@ function moveCollectionIndicator(initial=false){
 // the destination view; then center that song before the row animations run.
 function positionDesktopTabScroll(view){
  cancelAlphabetJump();$('playlistGrid').scrollTop=0;$('settingsPanel').scrollTop=0;
- const scroller=$('listWrap');virtualTop=0;scroller.scrollTop=0;
- if(view==='settings'||view==='playlists')return;
+ const scroller=$('listWrap');
+ if(view==='settings'||view==='playlists'){scroller.scrollTop=0;return}
  const index=state.filtered.findIndex(t=>t.id===state.currentId);
- if(index>=0){virtualTop=Math.max(0,(scroller.clientHeight-ROW_HEIGHT)/2);renderVirtualRows(true);scroller.scrollTop=index*ROW_HEIGHT;}
+ // Center when possible; near either edge use the natural scroll boundary.
+ scroller.scrollTop=index<0?0:desktopSongOffset(index,state.filtered.length,scroller.clientHeight,true);
  renderVirtualRows(true);
 }
 function setView(view,playlistId=null){
@@ -1618,10 +1619,9 @@ function jumpToLetter(letter){
  }
  const index=state.filtered.findIndex(startsWithLetter);
  const scroller=$('listWrap'),list=$('songList');
- // offsetTop is relative to the song-list container, unlike viewport rects,
- // so animation and changing scroll positions cannot affect the destination.
- // An end spacer lets even Z align with the top of the viewport.
- const destination=()=>Math.max(0,Math.min(virtualTop+index*ROW_HEIGHT,scroller.scrollHeight-scroller.clientHeight));
+ // Alphabet jumps use the actual list extent. Near Z, stop at the
+ // natural bottom instead of scrolling into an artificial blank page.
+ const destination=()=>desktopSongOffset(index,state.filtered.length,scroller.clientHeight,false);
  const from=scroller.scrollTop,target=destination(),distance=target-from;
  for(const b of alphabetRail.children)b.classList.toggle('is-current',b.dataset.letter===letter);
  if(reducedMotion||Math.abs(distance)<1){
@@ -1652,15 +1652,20 @@ $('listWrap').addEventListener('wheel',cancelAlphabetJump,{passive:true});
 $('listWrap').addEventListener('touchstart',cancelAlphabetJump,{passive:true});
 
 const ROW_HEIGHT=60;
-let virtualTop=0,virtualFrame=0,virtualRange='';
+function desktopSongOffset(index,count,viewport,center=false){
+ const max=Math.max(0,count*ROW_HEIGHT-viewport);
+ const offset=index*ROW_HEIGHT-(center?Math.max(0,(viewport-ROW_HEIGHT)/2):0);
+ return Math.max(0,Math.min(max,offset));
+}
+let virtualFrame=0,virtualRange='';
 const artCache=new Map();
 function renderVirtualRows(force=false){
  if(state.view==='settings'||state.view==='playlists')return;
  const list=$('songList'),scroller=$('listWrap'),count=state.filtered.length;
- const maxOffset=Math.max(0,count*ROW_HEIGHT+virtualTop+scroller.clientHeight);
- const first=Math.max(0,Math.min(Math.max(0,count-1),Math.floor((Math.min(scroller.scrollTop,maxOffset)-virtualTop)/ROW_HEIGHT)-6));
+ const maxOffset=Math.max(0,count*ROW_HEIGHT-scroller.clientHeight);
+ const offset=Math.max(0,Math.min(scroller.scrollTop,maxOffset));
+ const first=Math.max(0,Math.min(Math.max(0,count-1),Math.floor(offset/ROW_HEIGHT)-6));
  const last=Math.min(count,first+Math.ceil(Math.max(1,scroller.clientHeight)/ROW_HEIGHT)+13);
- const tail=state.sort==='title'&&!state.sortReversed&&['all','liked'].includes(state.view)?scroller.clientHeight:virtualTop;
  const range=first+':'+last+':'+count;
  if(!force&&range===virtualRange)return;
  virtualRange=range;
@@ -1671,8 +1676,9 @@ function renderVirtualRows(force=false){
   row.innerHTML=`<div class="song-art" data-track-id="${clean(t.id)}"></div><div class="song-info"><div class="song-title">${clean(t.title)}</div><div class="song-sub">${clean(t.artist||'Juice WRLD')} · ${clean(t.format||'Audio')}</div></div><div class="song-format" title="Song length">${Number.isFinite(t.duration)&&t.duration>0?fmt(t.duration):''}</div><button class="song-tool like-action ${liked?'is-liked':''}" data-like="${clean(t.id)}" type="button" aria-label="${liked?'Unlike':'Like'} ${clean(t.title)}" aria-pressed="${liked}">${heartSVG()}</button><button class="song-tool add-action" data-more="${clean(t.id)}" type="button" aria-label="Song options for ${clean(t.title)}">${moreSVG()}</button>`;
   frag.appendChild(row);
  }
- list.style.paddingTop=(virtualTop+first*ROW_HEIGHT)+'px';
- list.style.paddingBottom=((count-last)*ROW_HEIGHT+Math.max(0,tail))+'px';
+ // Virtual padding stands in ONLY for unmounted songs, never empty space.
+ list.style.paddingTop=(first*ROW_HEIGHT)+'px';
+ list.style.paddingBottom=((count-last)*ROW_HEIGHT)+'px';
  list.replaceChildren(frag);
     observeSongArtwork();
 }
@@ -1692,8 +1698,8 @@ function applyFilter(){
   const settingsView=state.view==='settings',gridView=state.view==='playlists';
   $('sortControl').classList.toggle('hidden',settingsView||state.view==='history'||state.view==='playlist'||gridView);
   const list=$('songList');
-  // A fresh render invalidates any centering spacer from the previous view.
-  virtualTop=0;virtualRange='';
+  // A fresh render invalidates the cached virtual range.
+  virtualRange='';
   $('libraryTitle').textContent=settingsView?'Settings':state.view==='history'?'Recently Played':state.view==='liked'?'Liked Songs':gridView?'Your Playlists':state.view==='playlist'?(playlist?.name||'Playlist'):'Library';
   $('folderText').textContent=settingsView?'Playback and general preferences':state.view==='history'?'Up to 50 recent songs':state.folder?'Folder: '+state.folder:'Choose a folder to begin';
   $('playlistGrid').classList.toggle('hidden',!gridView);
