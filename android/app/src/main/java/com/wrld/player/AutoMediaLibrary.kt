@@ -140,7 +140,8 @@ internal class AutoMediaLibrary(
                 val buttons = mutableListOf<CommandButton>()
                 if (selected != null) buttons.add(favoriteButton(selected, notification = true))
                 if (canControl) buttons.add(
-                    CommandButton.Builder(CommandButton.ICON_SHUFFLE_OFF)
+                    CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                        .setCustomIconResId(R.drawable.ic_notification_shuffle)
                         .setDisplayName("Shuffle All")
                         .setSessionCommand(notificationShuffle)
                         .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
