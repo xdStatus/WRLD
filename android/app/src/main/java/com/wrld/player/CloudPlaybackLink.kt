@@ -161,7 +161,7 @@ internal class CloudPlaybackLink(context: Context, private val token: String) {
                 val s = catalog[id] ?: return null
                 if (!idPattern.matches(id)) return null
                 return MediaItem.Builder().setMediaId(id).setUri(CloudPlaybackCache.mediaUri(s))
-                    .setMediaMetadata(MediaMetadata.Builder().setTitle(s.title).setArtist(s.artist).setDurationMs(s.durationMs.takeIf { it > 0L }).setAlbumTitle(s.album).setArtworkUri(WrldCarArtwork.nowPlayingUri(context)).build()).build()
+                    .setMediaMetadata(MediaMetadata.Builder().setTitle(s.title).setArtist(s.artist).setDurationMs(s.durationMs.takeIf { it > 0L }).setAlbumTitle(s.album).setArtworkUri(WrldCarArtwork.nowPlayingUri(context)).setExtras(WrldCarArtwork.thumbnailExtras(context, id)).build()).build()
             }
             val source = data.optJSONArray("items") ?: return false
             val currentIndex = data.optInt("index", -1)
