@@ -36,7 +36,7 @@ internal class PlaybackResumeStore(private val context: Context, private val pro
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(row.optString("title"))
                     .setArtist(row.optString("artist")).setAlbumTitle(row.optString("album"))
                     .setDurationMs(row.optLong("durationMs", 0L).takeIf { it > 0L })
-                    .setArtworkUri(WrldCarArtwork.uri(context, id))
+                    .setArtworkUri(WrldCarArtwork.nowPlayingUri(context))
                     .setIsPlayable(true).setIsBrowsable(false)
                     .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).build()).build()
             if (!profile.allows(item)) return null
