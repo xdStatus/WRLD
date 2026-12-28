@@ -166,12 +166,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p android/dist
-          cp android/app/build/outputs/apk/release/app-release.apk android/dist/WRLD-Android-v2.0.40.apk
+          cp android/app/build/outputs/apk/release/app-release.apk android/dist/WRLD-Android-v2.0.41.apk
           cd android/dist
-          sha256sum WRLD-Android-v2.0.40.apk > WRLD-Android-v2.0.40.apk.sha256
+          sha256sum WRLD-Android-v2.0.41.apk > WRLD-Android-v2.0.41.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: WRLD-Android-v2.0.40
+          name: WRLD-Android-v2.0.41
           path: android/dist/*
           if-no-files-found: error
       - name: Publish permanently signed Android beta
@@ -181,7 +181,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="android-v2.0.40"
+          TAG="android-v2.0.41"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "::error::$TAG already exists. Refusing to overwrite an existing signed release."
             exit 1
@@ -189,6 +189,6 @@ jobs:
           # Target the current default branch rather than an older workflow-changing
           # commit. GitHub's workflow-file protection can reject release/tag
           # creation with 403 even when the Actions token has Contents: write.
-          gh release create "$TAG" android/dist/WRLD-Android-v2.0.40.apk android/dist/WRLD-Android-v2.0.40.apk.sha256 \
-            --target main --title "WRLD Android v2.0.40" \
-            --notes "Android v2.0.40: Supplies known cloud audio byte lengths to progressive playback, enables fallback MP3 indexing and supported constant-bitrate seeking, and prevents unsupported in-app seek requests from restarting playback. Existing system media controls and diagnostics are retained."
+          gh release create "$TAG" android/dist/WRLD-Android-v2.0.41.apk android/dist/WRLD-Android-v2.0.41.apk.sha256 \
+            --target main --title "WRLD Android v2.0.41" \
+            --notes "Android v2.0.41: Uses a constant flat charcoal now-playing artwork across all tracks and pure white app-owned notification heart and Shuffle All icons. Android may apply its own system accent tint. Android Auto browse artwork and existing playback and seeking controls are retained."
