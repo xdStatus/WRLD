@@ -60,3 +60,13 @@ assert.match(activity, /PlaybackService\.phonePlaybackObserver = phonePlaybackOb
 assert.match(activity, /PlaybackService\.phonePlaybackObserver === phonePlaybackObserver/);
 assert.match(activity, /fun togglePlay\(\)[\s\S]*?val player = phonePlayer\(\)/);
 console.log("Phone now-playing state and controls use the service player; car controls are gated on a connected car.");
+
+// Give the platform notification real, known song lengths before buffering.
+const remotePlayback = read("java/com/wrld/player/CloudPlaybackLink.kt");
+const resume = read("java/com/wrld/player/PlaybackResumeStore.kt");
+assert.match(activity, /\.setDurationMs\(song\.durationMs\.takeIf \{ it > 0L \}\)/);
+assert.match(browser, /\.setDurationMs\(song\.durationMs\.takeIf \{ it > 0L \}\)/);
+assert.match(remotePlayback, /\.setDurationMs\(s\.durationMs\.takeIf \{ it > 0L \}\)/);
+assert.match(resume, /\.put\("durationMs", item\.mediaMetadata\.durationMs \?: 0L\)/);
+assert.match(resume, /\.setDurationMs\(row\.optLong\("durationMs", 0L\)\.takeIf \{ it > 0L \}\)/);
+console.log("Known track duration is included in phone, car, synced and restored media metadata.");
