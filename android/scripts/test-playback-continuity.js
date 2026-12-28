@@ -69,3 +69,14 @@ assert.equal(calls.filter(x=>x[0]==="moveQueued").length,1); // cannot move ahea
 list.emit("keydown",{key:"ArrowUp",target:rows[3].handle,preventDefault(){}});
 assert.deepEqual(calls.at(-1),["moveQueued",13,"song3",12,"song2"]);
 console.log("Playback continuity: scoped paused resume, memory, metered prefetch, private statistics, queue reorder, cancellation and keyboard guards passed.");
+
+// Seeking is a player capability, not a metadata-duration assumption.
+assert.match(service,/setConstantBitrateSeekingEnabled\(true\)/);
+assert.match(service,/setMp3ExtractorFlags\(Mp3Extractor\.FLAG_ENABLE_INDEX_SEEKING\)/);
+assert.match(service,/DefaultMediaSourceFactory\(cloudCache\.dataSourceFactory, extractors\)/);
+assert.match(cache,/spec\.length == C\.LENGTH_UNSET\.toLong\(\) && revision != null && CloudPlaybackPolicy\.validRevision\(revision\)/);
+assert.match(cache,/remainingPlaybackBytes\(size, spec\.position\)\?\.let \{ builder\.setLength\(it\) \}/);
+const seek=activity.slice(activity.indexOf("fun seek(position: Long)"),activity.indexOf("@JavascriptInterface",activity.indexOf("fun seek(position: Long)")+1));
+assert.match(seek,/!player\.isCurrentMediaItemSeekable \|\| !player\.isCommandAvailable\(Player\.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM\)/);
+assert.match(seek,/return@runOnUiThread[\s\S]*player\.seekTo\(target\)/);
+console.log("Progressive media seek configuration, cloud byte bounds and unsupported seek guard passed.");
