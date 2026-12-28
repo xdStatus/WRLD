@@ -7,6 +7,9 @@ import android.database.Cursor
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.Paint
 import android.graphics.Path
 import android.net.Uri
@@ -27,9 +30,22 @@ class WrldCarArtwork : ContentProvider() {
                 append(hex[b shr 4]); append(hex[b and 15])
             } }
             return Uri.Builder().scheme("content").authority(context.packageName + ".carart")
-                .appendPath(seed).appendPath(if (favorite) "heart" else "star").build()
+                .appendPath(seed).appendPath(if (favorite) "heart" else "star")
+                .appendQueryParameter("v", "2").build()
         }
         private val seedPattern = Regex("[a-f0-9]{16}")
+
+        // A broad, chromatic nebula gives SystemUI useful artwork colors to
+        // extract. Keep the palette stable per track, independent of playback.
+        private data class GalaxyPalette(val shadow: Int, val nebula: Int, val glow: Int)
+        private val palettes = listOf(
+            GalaxyPalette(0xFF160D32.toInt(), 0xFF49268D.toInt(), 0xFF9766E2.toInt()), // Violet
+            GalaxyPalette(0xFF091731.toInt(), 0xFF214CA0.toInt(), 0xFF568DF0.toInt()), // Deep blue
+            GalaxyPalette(0xFF06282B.toInt(), 0xFF12777E.toInt(), 0xFF65CEC9.toInt()), // Teal
+            GalaxyPalette(0xFF0B251B.toInt(), 0xFF216B49.toInt(), 0xFF65C997.toInt()), // Emerald
+            GalaxyPalette(0xFF2B0B1B.toInt(), 0xFF88294A.toInt(), 0xFFE06A8D.toInt()), // Crimson
+            GalaxyPalette(0xFF17202C.toInt(), 0xFF52657E.toInt(), 0xFFB5C8E2.toInt())  // Lunar silver
+        )
     }
 
     override fun onCreate() = true
@@ -60,7 +76,20 @@ class WrldCarArtwork : ContentProvider() {
         val bmp = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        canvas.drawColor(Color.rgb(9, 11, 15))
+        val seed = uri.pathSegments[0]
+        val palette = palettes[(seed.takeLast(8).toLong(16) % palettes.size).toInt()]
+        val end = Color.rgb(9, 11, 15)
+        // Draw a full-size gradient rather than coloring only tiny stars:
+        // the OS samples the artwork to determine its media control accents.
+        paint.shader = LinearGradient(0f, 0f, 256f, 256f,
+            intArrayOf(palette.nebula, palette.shadow, end),
+            floatArrayOf(0f, .65f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, 256f, 256f, paint)
+        paint.shader = RadialGradient(91f, 73f, 190f,
+            intArrayOf(palette.glow, palette.nebula, Color.TRANSPARENT),
+            floatArrayOf(0f, .42f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, 256f, 256f, paint)
+        paint.shader = null
         repeat(52) {
             val alpha = random.nextInt(45, 140)
             paint.color = Color.argb(alpha, 220, 225, 235)
