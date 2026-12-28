@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
@@ -104,11 +105,17 @@ internal class CloudPlaybackCache(context: Context) {
         val key = if (revision != null && CloudPlaybackPolicy.validRevision(revision))
             CloudPlaybackPolicy.cacheKey(account.scope, revision)
         else CloudPlaybackPolicy.cacheKey(account.scope, java.util.UUID.randomUUID().toString())
-        return spec.buildUpon()
+        val builder = spec.buildUpon()
             .setKey(key)
             .setFlags(spec.flags or DataSpec.FLAG_ALLOW_CACHE_FRAGMENTATION)
             .setHttpRequestHeaders(spec.httpRequestHeaders + ("Authorization" to "Bearer ${account.token}"))
-            .build()
+        // Only bound open-ended playback requests for versioned cloud items.
+        // Prefetch requests already contain an explicit length; never expand them.
+        if (spec.length == C.LENGTH_UNSET.toLong() && revision != null && CloudPlaybackPolicy.validRevision(revision)) {
+            val size = spec.uri.getQueryParameter(SIZE)?.toLongOrNull() ?: 0L
+            CloudPlaybackPolicy.remainingPlaybackBytes(size, spec.position)?.let { builder.setLength(it) }
+        }
+        return builder.build()
     }
 
     /** Call on the main looper whenever the selected source or credential changes. */
