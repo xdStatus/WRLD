@@ -44,3 +44,19 @@ assert.match(browser, /prepareForController\(library, data\.tree\.favoriteIds/);
 assert.match(browser, /CloudCollectionMerge\.setLike\(current\.data, id, enabled\)/);
 assert.match(browser, /setMediaButtonPreferences/);
 assert.match(browser, /WrldCarArtwork\.uri\(context, node\.artworkId, node\.favorite\)/);
+
+// Phone state must not depend on Android Auto's compatibility session.
+assert.match(browser, /if \(own\(controller\)\) return super\.onConnect\(session, controller\)/);
+assert.match(browser, /if \(carControllers\.isEmpty\(\)\) return/);
+assert.match(browser, /onPostConnect[\s\S]*?com\.google\.android\.projection\.gearhead/);
+assert.match(browser, /onDisconnected[\s\S]*?carControllers\.remove/);
+assert.match(browser, /main\.post \{[\s\S]*?session\.setMediaButtonPreferences/);
+assert.match(service, /internal fun phonePlayer\(\): Player\? = instance\?\.activePlayer/);
+assert.match(service, /phonePlaybackObserver\?\.invoke\(events\)/);
+assert.match(activity, /private fun phonePlayer\(\): Player\? = PlaybackService\.phonePlayer\(\)/);
+assert.match(activity, /private fun sendPlayerState\(\) \{[\s\S]*?val player = phonePlayer\(\)/);
+assert.match(activity, /private fun sendQueue\(\) \{[\s\S]*?val player = phonePlayer\(\)/);
+assert.match(activity, /PlaybackService\.phonePlaybackObserver = phonePlaybackObserver/);
+assert.match(activity, /PlaybackService\.phonePlaybackObserver === phonePlaybackObserver/);
+assert.match(activity, /fun togglePlay\(\)[\s\S]*?val player = phonePlayer\(\)/);
+console.log("Phone now-playing state and controls use the service player; car controls are gated on a connected car.");

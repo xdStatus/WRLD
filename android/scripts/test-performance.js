@@ -98,7 +98,7 @@ assert.equal(el("playButton").getAttribute("aria-label"),"Play");
 // Verify lifecycle/worker guards and the existing release workflow integration.
 assert.match(activity,/override fun onPause\(\)[\s\S]*?handler.removeCallbacks\(tick\)[\s\S]*?web.onPause\(\)/);
 assert.match(activity,/override fun onResume\(\)[\s\S]*?web.onResume\(\)[\s\S]*?refreshPlayerTick\(\)/);
-assert.match(activity,/if \(!uiActive \|\| !webReady \|\| controller\?\.isPlaying != true\) return/);
+assert.match(activity,/if \(!uiActive \|\| !webReady \|\| phonePlayer\(\)\?\.isPlaying != true\) return/);
 assert.match(activity,/if \(payload == lastPlayerPayload\) return/);
 assert.match(activity,/val scanned = LibraryRepository.scan\(applicationContext\)\s+val payload = libraryPayload\(scanned\)\s+runOnUiThread/);
 assert.match(js,/visibleRows.forEach/);

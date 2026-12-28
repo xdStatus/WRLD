@@ -55,20 +55,39 @@ internal class AutoMediaLibrary(
     private val removeFavorite = SessionCommand("wrld.car.FAVORITE_REMOVE", Bundle.EMPTY)
     private var knownFavorites: Pair<Scope, Set<String>>? = null
     private var favoriteBusy = false
+    private val carControllers = mutableSetOf<MediaSession.ControllerInfo>()
+    private var lastCarFavorite: Boolean? = null
+    private var carButtonsVisible = false
 
     fun updateFavorites(session: MediaSession, likes: Set<String>? = null) {
+        if (closed || (carControllers.isEmpty() && likes == null)) return
         val account = scope()
         if (account != null && likes != null) {
             if (cached?.tree?.favoriteIds != likes) cached = null
             knownFavorites = account to likes
         }
+        // Do not touch the compatibility session on ordinary phone playback.
+        if (carControllers.isEmpty()) return
         val liked = if (account?.source == "device") ids(local.read().optJSONArray("liked")).toSet()
             else knownFavorites?.takeIf { it.first == account }?.second.orEmpty()
         val current = session.player.currentMediaItem?.mediaId
         val selected = current != null && current in liked
         val canLike = current != null && account != null &&
             (account.source == "device" || currentGoogleAccount(account))
-        session.setMediaButtonPreferences(if (canLike) listOf(favoriteButton(selected)) else emptyList())
+        val desired = if (canLike) selected else null
+        if (desired == lastCarFavorite && carButtonsVisible == canLike) return
+        // Defer outside ExoPlayer's event dispatch so even a host-specific
+        // compatibility failure cannot interrupt phone playback notifications.
+        main.post {
+            if (closed || carControllers.isEmpty()) return@post
+            try {
+                session.setMediaButtonPreferences(if (desired != null) listOf(favoriteButton(desired)) else emptyList())
+                lastCarFavorite = desired
+                carButtonsVisible = desired != null
+            } catch (error: Exception) {
+                android.util.Log.w("WRLDCar", "Could not update car controls", error)
+            }
+        }
     }
 
     private fun favoriteButton(selected: Boolean): CommandButton =
@@ -160,12 +179,36 @@ internal class AutoMediaLibrary(
 
     override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
         if (!trusted(controller)) return MediaSession.ConnectionResult.reject()
+        // Preserve the original in-app controller handshake.
+        if (own(controller)) return super.onConnect(session, controller)
         val defaults = super.onConnect(session, controller)
         return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
             .setAvailableSessionCommands(defaults.availableSessionCommands.buildUpon()
                 .add(addFavorite).add(removeFavorite).build())
             .setAvailablePlayerCommands(defaults.availablePlayerCommands)
             .build()
+    }
+
+    override fun onPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) {
+        super.onPostConnect(session, controller)
+        if (controller.packageName == "com.google.android.projection.gearhead" && trusted(controller)) {
+            carControllers.add(controller)
+            updateFavorites(session)
+        }
+    }
+
+    override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
+        super.onDisconnected(session, controller)
+        if (carControllers.remove(controller) && carControllers.isEmpty()) {
+            lastCarFavorite = null
+            carButtonsVisible = false
+            main.post {
+                if (!closed && carControllers.isEmpty()) {
+                    try { session.setMediaButtonPreferences(emptyList()) }
+                    catch (error: Exception) { android.util.Log.w("WRLDCar", "Could not clear car controls", error) }
+                }
+            }
+        }
     }
 
     override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo,

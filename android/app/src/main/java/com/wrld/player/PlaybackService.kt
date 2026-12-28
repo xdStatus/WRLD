@@ -33,6 +33,8 @@ class PlaybackService : MediaLibraryService() {
         internal var rollingShuffle: RollingShuffle? = null
             private set
         private var instance: PlaybackService? = null
+        internal fun phonePlayer(): Player? = instance?.activePlayer
+        internal var phonePlaybackObserver: ((Player.Events) -> Unit)? = null
         internal fun carLuckChance(): Double? = instance?.luckChance()
         internal fun recentShuffleIds(): Set<String> =
             instance?.memory?.recentIds() ?: emptySet()
@@ -77,7 +79,10 @@ class PlaybackService : MediaLibraryService() {
         }
     }
     private fun refreshCarFavorites(likes: Set<String>? = null) {
-        if (::autoLibrary.isInitialized) mediaSession?.let { autoLibrary.updateFavorites(it, likes) }
+        if (::autoLibrary.isInitialized) mediaSession?.let {
+            try { autoLibrary.updateFavorites(it, likes) }
+            catch (error: Exception) { android.util.Log.w("WRLDCar", "Could not refresh car favorites", error) }
+        }
     }
     private var mediaSession: MediaLibrarySession? = null
     private lateinit var autoLibrary: AutoMediaLibrary
@@ -557,6 +562,10 @@ class PlaybackService : MediaLibraryService() {
                     events.contains(Player.EVENT_POSITION_DISCONTINUITY) ||
                     events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) ||
                     (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && player.playbackState == Player.STATE_ENDED)) scheduleResume()
+                // Do not wait for the compatibility session's asynchronous
+                // player-info/artwork updates to reach the phone WebView.
+                try { phonePlaybackObserver?.invoke(events) }
+                catch (error: Exception) { android.util.Log.w("WRLDPhone", "Could not refresh UI", error) }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -569,7 +578,7 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                if (::autoLibrary.isInitialized) mediaSession?.let { autoLibrary.updateFavorites(it) }
+                refreshCarFavorites()
                 if (mediaItem?.mediaId != retryTrack) cancelNetworkRetry()
                 refreshEnvelopeLoop()
                 refreshListeningLoop()
@@ -615,7 +624,7 @@ class PlaybackService : MediaLibraryService() {
             rollingShuffle?.let { resumeStore?.restore(player, it) }
         } finally { restoring = false }
         queueDirty = false
-        mediaSession?.let { autoLibrary.updateFavorites(it) }
+        refreshCarFavorites()
     }
 
     private fun refreshEnvelopeLoop() {

@@ -59,6 +59,18 @@ class MainActivity : Activity() {
     private val cloudMetadataTick = Runnable { refreshCloudMetadata() }
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
+    // Same-process service owns the authoritative timeline. The MediaController
+    // still keeps the session connected, but its replicated state can lag when
+    // external controllers or artwork cause compatibility-session updates.
+    private fun phonePlayer(): Player? = PlaybackService.phonePlayer()
+    private val phonePlaybackObserver: (Player.Events) -> Unit = { events ->
+        if (!isDestroyed && !isFinishing) {
+            sendPlayerState()
+            refreshPlayerTick()
+            if (queueOpened && (events.contains(Player.EVENT_TIMELINE_CHANGED) ||
+                    events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION))) sendQueue()
+        }
+    }
     private var songs: List<Song> = emptyList()
     private var localSongs: List<Song> = emptyList()
     private var localSongsPayload: String? = null
@@ -176,7 +188,7 @@ class MainActivity : Activity() {
 
     private val tick = object : Runnable {
         override fun run() {
-            if (!uiActive || !webReady || controller?.isPlaying != true) return
+            if (!uiActive || !webReady || phonePlayer()?.isPlaying != true) return
             sendPlayerState()
             handler.postDelayed(this, 600L)
         }
@@ -186,7 +198,7 @@ class MainActivity : Activity() {
     // the Activity is visible and the song is actually advancing.
     private fun refreshPlayerTick() {
         handler.removeCallbacks(tick)
-        if (uiActive && webReady && controller?.isPlaying == true) {
+        if (uiActive && webReady && phonePlayer()?.isPlaying == true) {
             handler.postDelayed(tick, 600L)
         }
     }
@@ -318,6 +330,7 @@ class MainActivity : Activity() {
         PlaybackService.cloudHistoryObserver = { token, snapshot ->
             if (!isDestroyed) acceptCloudCollections(token, snapshot)
         }
+        PlaybackService.phonePlaybackObserver = phonePlaybackObserver
         connectPlayer()
     }
 
@@ -437,19 +450,8 @@ class MainActivity : Activity() {
         controllerFuture = future
         future.addListener({
             try {
-                controller = future.get().also { player ->
-                    player.addListener(object : Player.Listener {
-                        override fun onEvents(player: Player, events: Player.Events) {
-                            sendPlayerState()
-                            refreshPlayerTick()
-                            if (queueOpened &&
-                                (events.contains(Player.EVENT_TIMELINE_CHANGED) ||
-                                    events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION))) {
-                                sendQueue()
-                            }
-                        }
-                    })
-                }
+                if (isDestroyed || isFinishing) return@addListener
+                controller = future.get()
                 sendPlayerState()
                 sendListeningTime()
                 if (musicSource == "cloud" && songs.isNotEmpty()) PlaybackService.cloudCatalog(songs, likedIds())
@@ -495,7 +497,7 @@ class MainActivity : Activity() {
 
     private fun sendQueue() {
         if (!queueOpened || !uiActive || !webReady) return
-        val player = controller ?: run {
+        val player = phonePlayer() ?: run {
             sendScript("window.WRLD.receiveQueue(" +
                 JSONObject().put("items", JSONArray()).toString() + ");")
             return
@@ -726,7 +728,7 @@ class MainActivity : Activity() {
 
     private fun sendPlayerState() {
         if (!uiActive || !webReady || isFinishing) return
-        val player = controller
+        val player = phonePlayer()
         val duration = player?.duration ?: 0L
         if (musicSource == "cloud" && CloudDurationPolicy.valid(duration)) {
             val id = player?.currentMediaItem?.mediaId
@@ -857,8 +859,8 @@ class MainActivity : Activity() {
         if (wasCloud) {
             val serviceQueue = PlaybackService.rollingShuffle
             if (serviceQueue != null) serviceQueue.clearPlayback() else {
-                controller?.stop()
-                controller?.clearMediaItems()
+                phonePlayer()?.stop()
+                phonePlayer()?.clearMediaItems()
             }
         }
         CloudSecrets.clear(this)
@@ -910,8 +912,8 @@ class MainActivity : Activity() {
             ++cloudRequestVersion
             val serviceQueue = PlaybackService.rollingShuffle
             if (serviceQueue != null) serviceQueue.clearPlayback() else {
-                controller?.stop()
-                controller?.clearMediaItems()
+                phonePlayer()?.stop()
+                phonePlayer()?.clearMediaItems()
             }
             songs = emptyList()
             // Never display the previous profile's likes or history.
@@ -977,8 +979,8 @@ class MainActivity : Activity() {
                 // stream cannot resume from the local library while offline.
                 val serviceQueue = PlaybackService.rollingShuffle
                 if (serviceQueue != null) serviceQueue.clearPlayback() else {
-                    controller?.stop()
-                    controller?.clearMediaItems()
+                    phonePlayer()?.stop()
+                    phonePlayer()?.clearMediaItems()
                 }
                 ++cloudRequestVersion
                 stopCloudDurations()
@@ -1023,7 +1025,7 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun removeQueued(index: Int, mediaId: String) {
             runOnUiThread {
-                val player = controller ?: return@runOnUiThread
+                val player = phonePlayer() ?: return@runOnUiThread
                 PlaybackService.claimCloudPlayback()
                 if (PlaybackService.rollingShuffle?.removeQueued(index, mediaId) != true &&
                     index > player.currentMediaItemIndex &&
@@ -1037,7 +1039,7 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun moveQueued(from: Int, id: String, to: Int, targetId: String) {
             runOnUiThread {
-                val player = controller ?: return@runOnUiThread
+                val player = phonePlayer() ?: return@runOnUiThread
                 val current = player.currentMediaItemIndex
                 // A transition/removal may have happened during the drag. Only
                 // move verified, still-upcoming rows, never the playing song.
@@ -1070,7 +1072,7 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun jumpToQueued(index: Int, mediaId: String) {
             runOnUiThread {
-                val player = controller ?: return@runOnUiThread
+                val player = phonePlayer() ?: return@runOnUiThread
                 if (index > player.currentMediaItemIndex &&
                     index >= 0 && index < player.mediaItemCount &&
                     player.getMediaItemAt(index).mediaId == mediaId) {
@@ -1125,7 +1127,7 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun playNext(id: String) {
             runOnUiThread {
-                val player = controller ?: run {
+                val player = phonePlayer() ?: run {
                     showError("Audio service is still starting. Try again.")
                     return@runOnUiThread
                 }
@@ -1170,7 +1172,7 @@ class MainActivity : Activity() {
         @JavascriptInterface fun startShuffle(chance: Double) {
             runOnUiThread {
                 val shuffle = PlaybackService.rollingShuffle
-                if (controller == null || shuffle == null) {
+                if (phonePlayer() == null || shuffle == null) {
                     showError("Audio service is still starting. Try again.")
                     return@runOnUiThread
                 }
@@ -1215,7 +1217,7 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun playQueue(ids: String, index: Int) {
             runOnUiThread {
-                val player = controller ?: return@runOnUiThread
+                val player = phonePlayer() ?: return@runOnUiThread
                 try {
                     val source = JSONArray(ids)
                     // Only queue songs from the currently selected source.
@@ -1242,7 +1244,7 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun togglePlay() {
             runOnUiThread {
-                val player = controller ?: return@runOnUiThread
+                val player = phonePlayer() ?: return@runOnUiThread
                 if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) player.pause()
                 else if (player.mediaItemCount > 0) {
                     PlaybackService.claimCloudPlayback()
@@ -1255,12 +1257,12 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface fun next() {
-            runOnUiThread { PlaybackService.claimCloudPlayback(); controller?.seekToNextMediaItem(); sendPlayerState() }
+            runOnUiThread { PlaybackService.claimCloudPlayback(); phonePlayer()?.seekToNextMediaItem(); sendPlayerState() }
         }
 
         @JavascriptInterface fun previous() {
             runOnUiThread {
-                controller?.let {
+                phonePlayer()?.let {
                     PlaybackService.claimCloudPlayback()
                     if (it.currentPosition > 3000) it.seekTo(0)
                     else it.seekToPreviousMediaItem()
@@ -1270,13 +1272,13 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface fun seek(position: Long) {
-            runOnUiThread { PlaybackService.claimCloudPlayback(); controller?.seekTo(position.coerceAtLeast(0L)); sendPlayerState() }
+            runOnUiThread { PlaybackService.claimCloudPlayback(); phonePlayer()?.seekTo(position.coerceAtLeast(0L)); sendPlayerState() }
         }
 
         @JavascriptInterface fun setRepeat(mode: String) {
             runOnUiThread {
                 PlaybackService.claimCloudPlayback()
-                controller?.repeatMode = when (mode) {
+                phonePlayer()?.repeatMode = when (mode) {
                     "all" -> Player.REPEAT_MODE_ALL
                     "one" -> Player.REPEAT_MODE_ONE
                     else -> Player.REPEAT_MODE_OFF
@@ -1410,6 +1412,7 @@ class MainActivity : Activity() {
         PlaybackService.setCloudForeground(false)
         PlaybackService.cloudObserver = null
         PlaybackService.cloudHistoryObserver = null
+        if (PlaybackService.phonePlaybackObserver === phonePlaybackObserver) PlaybackService.phonePlaybackObserver = null
         webReady = false
         googleCancel?.cancel()
         googleCancel = null
