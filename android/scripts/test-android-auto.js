@@ -70,3 +70,14 @@ assert.match(remotePlayback, /\.setDurationMs\(s\.durationMs\.takeIf \{ it > 0L 
 assert.match(resume, /\.put\("durationMs", item\.mediaMetadata\.durationMs \?: 0L\)/);
 assert.match(resume, /\.setDurationMs\(row\.optLong\("durationMs", 0L\)\.takeIf \{ it > 0L \}\)/);
 console.log("Known track duration is included in phone, car, synced and restored media metadata.");
+
+// System media controls must not mutate the Activity's compatibility controller.
+assert.match(browser, /session\.mediaNotificationControllerInfo/);
+assert.match(browser, /session\.setAvailableCommands\(controller,/);
+assert.match(browser, /session\.setMediaButtonPreferences\(controller, buttons\)/);
+assert.doesNotMatch(browser, /session\.setMediaButtonPreferences\(emptyList\(\)\)/);
+assert.match(browser, /\.setSessionCommand\(notificationShuffle\)/);
+assert.match(browser, /controller != session\.mediaNotificationControllerInfo/);
+assert.match(browser, /shuffle\.start\(library, data\.tree\.favoriteIds, chance, PlaybackService\.recentShuffleIds\(\)\)/);
+assert.match(browser, /data\.scope != requestedScope/);
+console.log("Notification controls use isolated controller preferences, verified account and the rolling shuffle queue.");
