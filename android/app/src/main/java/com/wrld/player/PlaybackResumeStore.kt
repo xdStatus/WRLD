@@ -23,6 +23,7 @@ internal class PlaybackResumeStore(private val context: Context, private val pro
         .put("title", item.mediaMetadata.title?.toString().orEmpty())
         .put("artist", item.mediaMetadata.artist?.toString().orEmpty())
         .put("album", item.mediaMetadata.albumTitle?.toString().orEmpty())
+        .put("durationMs", item.mediaMetadata.durationMs ?: 0L)
 
     private fun decode(rows: JSONArray): List<MediaItem>? {
         if (rows.length() > maxItems) return null
@@ -34,6 +35,7 @@ internal class PlaybackResumeStore(private val context: Context, private val pro
             val item = MediaItem.Builder().setMediaId(id).setUri(Uri.parse(row.getString("uri")))
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(row.optString("title"))
                     .setArtist(row.optString("artist")).setAlbumTitle(row.optString("album"))
+                    .setDurationMs(row.optLong("durationMs", 0L).takeIf { it > 0L })
                     .setArtworkUri(WrldCarArtwork.uri(context, id))
                     .setIsPlayable(true).setIsBrowsable(false)
                     .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).build()).build()
