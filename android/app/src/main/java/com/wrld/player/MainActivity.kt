@@ -1124,7 +1124,7 @@ class MainActivity : Activity() {
                 .setTitle(song.title)
                 .setArtist(song.artist)
                 .setDurationMs(song.durationMs.takeIf { it > 0L })
-                .setAlbumTitle(song.album).setArtworkUri(WrldCarArtwork.uri(this@MainActivity, song.id)).build())
+                .setAlbumTitle(song.album).setArtworkUri(WrldCarArtwork.nowPlayingUri(this@MainActivity)).build())
             .build()
 
         @JavascriptInterface fun playNext(id: String) {
