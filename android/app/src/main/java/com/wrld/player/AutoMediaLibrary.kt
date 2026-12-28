@@ -402,7 +402,7 @@ internal class AutoMediaLibrary(
         .setUri(CloudPlaybackCache.mediaUri(song))
         .setMediaMetadata(MediaMetadata.Builder().setTitle(song.title).setArtist(song.artist)
             .setDurationMs(song.durationMs.takeIf { it > 0L })
-            .setAlbumTitle(song.album).setArtworkUri(WrldCarArtwork.uri(context, song.id)).setIsBrowsable(false).setIsPlayable(true)
+            .setAlbumTitle(song.album).setArtworkUri(WrldCarArtwork.nowPlayingUri(context)).setIsBrowsable(false).setIsPlayable(true)
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).build()).build()
 
     override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo,
