@@ -22,6 +22,15 @@ class CloudPlaybackPolicyTest {
         assertEquals(10 * mib, CloudPlaybackPolicy.targetBytes(10 * mib, 0, false, 45000L))
     }
 
+    @Test fun remainingPlaybackLengthIsPositiveAndAccountsForOffset() {
+        assertEquals(1000L, CloudPlaybackPolicy.remainingPlaybackBytes(1000L, 0L))
+        assertEquals(750L, CloudPlaybackPolicy.remainingPlaybackBytes(1000L, 250L))
+        assertNull(CloudPlaybackPolicy.remainingPlaybackBytes(0L, 0L))
+        assertNull(CloudPlaybackPolicy.remainingPlaybackBytes(1000L, 1000L))
+        assertNull(CloudPlaybackPolicy.remainingPlaybackBytes(1000L, 1001L))
+        assertNull(CloudPlaybackPolicy.remainingPlaybackBytes(1000L, -1L))
+    }
+
     @Test fun currentPlaybackTakesPriority() {
         assertFalse(CloudPlaybackPolicy.hasSafeBuffer(10_000, 34_999, 150_000))
         assertTrue(CloudPlaybackPolicy.hasSafeBuffer(10_000, 35_000, 150_000))
