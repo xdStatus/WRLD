@@ -14,6 +14,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.os.Bundle
 import java.io.FileNotFoundException
 import java.security.MessageDigest
 import kotlin.random.Random
@@ -38,6 +39,13 @@ class WrldCarArtwork : ContentProvider() {
             .authority(context.packageName + ".carart")
             .appendPath("now-playing").appendPath("plain")
             .appendQueryParameter("v", "3").build()
+
+        // Supply a distinct display-only thumbnail where platform/OEM clients
+        // honor that field independently of the main album-art URI.
+        fun thumbnailExtras(context: Context, id: String): Bundle = Bundle().apply {
+            putString(android.media.MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI,
+                uri(context, id).toString())
+        }
 
         private val seedPattern = Regex("[a-f0-9]{16}")
 
