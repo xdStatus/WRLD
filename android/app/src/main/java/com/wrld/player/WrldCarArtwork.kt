@@ -33,10 +33,16 @@ class WrldCarArtwork : ContentProvider() {
                 .appendPath(seed).appendPath(if (favorite) "heart" else "star")
                 .appendQueryParameter("v", "2").build()
         }
+        /** Same unpatterned neutral artwork for all current tracks. No song seed or user details. */
+        fun nowPlayingUri(context: Context): Uri = Uri.Builder().scheme("content")
+            .authority(context.packageName + ".carart")
+            .appendPath("now-playing").appendPath("plain")
+            .appendQueryParameter("v", "3").build()
+
         private val seedPattern = Regex("[a-f0-9]{16}")
 
-        // A broad, chromatic nebula gives SystemUI useful artwork colors to
-        // extract. Keep the palette stable per track, independent of playback.
+        // Chromatic nebula palettes are reserved for library browsing.
+        // Keep the palette stable per browse item, independent of playback.
         private data class GalaxyPalette(val shadow: Int, val nebula: Int, val glow: Int)
         private val palettes = listOf(
             GalaxyPalette(0xFF160D32.toInt(), 0xFF49268D.toInt(), 0xFF9766E2.toInt()), // Violet
@@ -49,8 +55,9 @@ class WrldCarArtwork : ContentProvider() {
     }
 
     override fun onCreate() = true
-    private fun valid(uri: Uri) = uri.pathSegments.size == 2 &&
-        seedPattern.matches(uri.pathSegments[0]) && uri.pathSegments[1] in listOf("heart", "star")
+    private fun isNowPlaying(uri: Uri) = uri.pathSegments == listOf("now-playing", "plain")
+    private fun valid(uri: Uri) = isNowPlaying(uri) || (uri.pathSegments.size == 2 &&
+        seedPattern.matches(uri.pathSegments[0]) && uri.pathSegments[1] in listOf("heart", "star"))
     override fun getType(uri: Uri): String? = if (valid(uri)) "image/png" else null
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
                        selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
@@ -72,6 +79,10 @@ class WrldCarArtwork : ContentProvider() {
     }
 
     private fun render(uri: Uri): Bitmap {
+        // SystemUI derives background and accents from session artwork. Give it
+        // the identical achromatic image for every song, without stars or gradients.
+        if (isNowPlaying(uri)) return Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+            .apply { eraseColor(Color.rgb(24, 24, 24)) }
         val random = Random(uri.pathSegments[0].take(8).toLong(16))
         val bmp = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
@@ -79,8 +90,7 @@ class WrldCarArtwork : ContentProvider() {
         val seed = uri.pathSegments[0]
         val palette = palettes[(seed.takeLast(8).toLong(16) % palettes.size).toInt()]
         val end = Color.rgb(9, 11, 15)
-        // Draw a full-size gradient rather than coloring only tiny stars:
-        // the OS samples the artwork to determine its media control accents.
+        // Draw the full-size decorative gradient for Android Auto browsing.
         paint.shader = LinearGradient(0f, 0f, 256f, 256f,
             intArrayOf(palette.nebula, palette.shadow, end),
             floatArrayOf(0f, .65f, 1f), Shader.TileMode.CLAMP)
