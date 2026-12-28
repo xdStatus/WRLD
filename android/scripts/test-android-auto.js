@@ -85,3 +85,14 @@ assert.match(browser, /controller != session\.mediaNotificationControllerInfo/);
 assert.match(browser, /shuffle\.start\(library, data\.tree\.favoriteIds, chance, PlaybackService\.recentShuffleIds\(\)\)/);
 assert.match(browser, /data\.scope != requestedScope/);
 console.log("Notification controls use isolated controller preferences, verified account and the rolling shuffle queue.");
+
+// All playing-item builders use one identical monochrome artwork URI; browse nodes keep their artwork.
+const artwork = read("java/com/wrld/player/WrldCarArtwork.kt");
+assert.match(artwork, /fun nowPlayingUri\(context: Context\): Uri[\s\S]*?appendPath\("now-playing"\)\.appendPath\("plain"\)/);
+assert.match(artwork, /if \(isNowPlaying\(uri\)\) return Bitmap\.createBitmap[\s\S]*?eraseColor\(Color\.rgb\(24, 24, 24\)\)/);
+assert.match(activity, /setArtworkUri\(WrldCarArtwork\.nowPlayingUri\(this@MainActivity\)\)/);
+assert.match(browser, /setArtworkUri\(WrldCarArtwork\.nowPlayingUri\(context\)\)/);
+assert.match(remotePlayback, /setArtworkUri\(WrldCarArtwork\.nowPlayingUri\(context\)\)/);
+assert.match(resume, /setArtworkUri\(WrldCarArtwork\.nowPlayingUri\(context\)\)/);
+assert.match(browser, /WrldCarArtwork\.uri\(context, node\.artworkId, node\.favorite\)/);
+console.log("Now-playing artwork is constant and neutral across phone, car, sync and restored queues; browse artwork remains separate.");
