@@ -1274,7 +1274,20 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface fun seek(position: Long) {
-            runOnUiThread { PlaybackService.claimCloudPlayback(); phonePlayer()?.seekTo(position.coerceAtLeast(0L)); sendPlayerState() }
+            runOnUiThread {
+                val player = phonePlayer() ?: return@runOnUiThread
+                if (!player.isCurrentMediaItemSeekable || !player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) {
+                    // An unsupported seek can reset a progressive extractor to byte zero.
+                    showError("Seeking is not available for this track yet.")
+                    sendPlayerState()
+                    return@runOnUiThread
+                }
+                PlaybackService.claimCloudPlayback()
+                val target = if (player.duration > 0L) position.coerceIn(0L, player.duration)
+                    else position.coerceAtLeast(0L)
+                player.seekTo(target)
+                sendPlayerState()
+            }
         }
 
         @JavascriptInterface fun setRepeat(mode: String) {
