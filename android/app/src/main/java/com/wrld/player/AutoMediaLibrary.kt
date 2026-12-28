@@ -61,6 +61,8 @@ internal class AutoMediaLibrary(
     private var notificationPreferenceResult: String? = null
 
     fun notificationDiagnostics(): String = "Control registration: ${notificationController != null}\n" +
+        "Notification controller trusted: ${notificationController?.isTrusted}\n" +
+        "Notification controller own UID: ${notificationController?.let(::own)}\n" +
         "Custom controls requested: ${notificationButtons != null}\n" +
         "Control update result: ${notificationPreferenceResult ?: "not reported"}\n" +
         "Control error: ${notificationControlError ?: "none"}"
@@ -117,11 +119,10 @@ internal class AutoMediaLibrary(
             val controller = session.mediaNotificationControllerInfo ?: return@post
             try {
                 if (notificationController != controller) {
-                    val defaults = super.onConnect(session, controller)
-                    session.setAvailableCommands(controller,
-                        defaults.availableSessionCommands.buildUpon()
-                            .add(addFavorite).add(removeFavorite).add(notificationShuffle).build(),
-                        defaults.availablePlayerCommands)
+                    // Commands were granted in onConnect, before Media3 created
+                    // the platform controller. Do not replace those commands here:
+                    // the framework default may be read-only for an app-owned
+                    // controller that the platform has not marked trusted.
                     notificationController = controller
                     notificationButtons = null
                 }
@@ -148,7 +149,12 @@ internal class AutoMediaLibrary(
                 val result = session.setMediaButtonPreferences(controller, buttons)
                 notificationPreferenceResult = "pending"
                 result.addListener({
-                    notificationPreferenceResult = try { result.get().resultCode.toString() }
+                    notificationPreferenceResult = try {
+                        val code = result.get().resultCode
+                        if (code == SessionResult.RESULT_ERROR_NOT_SUPPORTED)
+                            "$code (controller does not acknowledge preference updates; check platform actions)"
+                        else code.toString()
+                    }
                         catch (error: Exception) { error.javaClass.simpleName }
                 }, java.util.concurrent.Executor { task -> main.post(task) })
                 notificationButtons = state
@@ -250,13 +256,18 @@ internal class AutoMediaLibrary(
 
     override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
         if (!trusted(controller)) return MediaSession.ConnectionResult.reject()
-        // Preserve the original in-app controller handshake.
-        if (own(controller)) return super.onConnect(session, controller)
-        val defaults = super.onConnect(session, controller)
+        // We already verified the caller above, including our own UID and
+        // signature-checked Android Auto. The framework's default onConnect
+        // can still return READ_ONLY commands for controllers it does not mark
+        // trusted (notably the internal media notification controller).
+        // Grant the full normal playback commands at connection time; Media3
+        // intersects this set with the actual capabilities of the player.
+        val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+            .add(addFavorite).add(removeFavorite)
+        if (own(controller)) commands.add(notificationShuffle)
         return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
-            .setAvailableSessionCommands(defaults.availableSessionCommands.buildUpon()
-                .add(addFavorite).add(removeFavorite).build())
-            .setAvailablePlayerCommands(defaults.availablePlayerCommands)
+            .setAvailableSessionCommands(commands.build())
+            .setAvailablePlayerCommands(MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
             .build()
     }
 
