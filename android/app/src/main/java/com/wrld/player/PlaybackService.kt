@@ -685,7 +685,10 @@ class PlaybackService : MediaLibraryService() {
                 val metadata = platform.metadata
                 val state = platform.playbackState
                 val durationKey = android.media.MediaMetadata.METADATA_KEY_DURATION
+                val displayIcon = metadata?.getString(android.media.MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+                val albumArtwork = metadata?.getString(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
                 appendLine("Platform metadata present: ${metadata != null}")
+                appendLine("Platform separate thumbnail: ${!displayIcon.isNullOrBlank() && !albumArtwork.isNullOrBlank() && displayIcon != albumArtwork}")
                 appendLine("Platform duration ms: ${metadata?.takeIf { it.containsKey(durationKey) }?.getLong(durationKey)}")
                 appendLine("Platform playback state: ${state?.state}")
                 appendLine("Platform action mask: ${state?.actions}")
