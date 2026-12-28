@@ -14,6 +14,8 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
@@ -489,8 +491,13 @@ class PlaybackService : MediaLibraryService() {
 
         cloudCache = CloudPlaybackCache(applicationContext)
         refreshCloudAuthorization()
+        // Use proper container seek maps when available, with indexed MP3 seeking
+        // for tracks that lack a usable VBR table and CBR seeking for supported formats.
+        val extractors = DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+            .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(cloudCache.dataSourceFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(cloudCache.dataSourceFactory, extractors))
             // Change streaming buffer policy only; on-device playback retains its defaults.
             .setLoadControl(DefaultLoadControl.Builder()
                 .setBufferDurationsMsForStreaming(45_000, 90_000, 1_500, 4_000)
@@ -664,6 +671,7 @@ class PlaybackService : MediaLibraryService() {
         appendLine("Player playing: ${player?.isPlaying}")
         appendLine("Player state: ${player?.playbackState}")
         appendLine("Player queue size: ${player?.mediaItemCount}")
+        appendLine("Player source: ${if (player?.currentMediaItem?.mediaId?.startsWith("r2_") == true) "cloud" else "device"}")
         appendLine("Player duration ms: ${player?.duration}")
         appendLine("Item metadata duration ms: ${player?.currentMediaItem?.mediaMetadata?.durationMs}")
         appendLine("Player seekable: ${player?.isCurrentMediaItemSeekable}")
