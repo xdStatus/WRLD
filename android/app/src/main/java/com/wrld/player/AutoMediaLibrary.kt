@@ -57,6 +57,13 @@ internal class AutoMediaLibrary(
     private var notificationController: MediaSession.ControllerInfo? = null
     private var notificationButtons: Pair<Boolean?, Boolean>? = null
     private var notificationRefreshPosted = false
+    private var notificationControlError: String? = null
+    private var notificationPreferenceResult: String? = null
+
+    fun notificationDiagnostics(): String = "Control registration: ${notificationController != null}\n" +
+        "Custom controls requested: ${notificationButtons != null}\n" +
+        "Control update result: ${notificationPreferenceResult ?: "not reported"}\n" +
+        "Control error: ${notificationControlError ?: "none"}"
     private var knownFavorites: Pair<Scope, Set<String>>? = null
     private var favoriteBusy = false
     private val carControllers = mutableSetOf<MediaSession.ControllerInfo>()
@@ -138,9 +145,16 @@ internal class AutoMediaLibrary(
                         .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
                         .build()
                 )
-                session.setMediaButtonPreferences(controller, buttons)
+                val result = session.setMediaButtonPreferences(controller, buttons)
+                notificationPreferenceResult = "pending"
+                result.addListener({
+                    notificationPreferenceResult = try { result.get().resultCode.toString() }
+                        catch (error: Exception) { error.javaClass.simpleName }
+                }, java.util.concurrent.Executor { task -> main.post(task) })
                 notificationButtons = state
+                notificationControlError = null
             } catch (error: Exception) {
+                notificationControlError = error.javaClass.simpleName
                 android.util.Log.w("WRLDNotification", "Could not refresh system media controls", error)
             }
         }
