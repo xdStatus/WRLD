@@ -284,6 +284,7 @@ internal class AutoMediaLibrary(
     private fun playable(song: Song): MediaItem = MediaItem.Builder().setMediaId(song.id)
         .setUri(CloudPlaybackCache.mediaUri(song))
         .setMediaMetadata(MediaMetadata.Builder().setTitle(song.title).setArtist(song.artist)
+            .setDurationMs(song.durationMs.takeIf { it > 0L })
             .setAlbumTitle(song.album).setArtworkUri(WrldCarArtwork.uri(context, song.id)).setIsBrowsable(false).setIsPlayable(true)
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).build()).build()
 
