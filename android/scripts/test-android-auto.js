@@ -96,3 +96,9 @@ assert.match(remotePlayback, /setArtworkUri\(WrldCarArtwork\.nowPlayingUri\(cont
 assert.match(resume, /setArtworkUri\(WrldCarArtwork\.nowPlayingUri\(context\)\)/);
 assert.match(browser, /WrldCarArtwork\.uri\(context, node\.artworkId, node\.favorite\)/);
 console.log("Now-playing artwork is constant and neutral across phone, car, sync and restored queues; browse artwork remains separate.");
+
+// App-owned notification glyphs are pure white; Android owns the system tint.
+assert.match(browser, /setCustomIconResId\(R\.drawable\.ic_notification_shuffle\)/);
+assert.match(read("res/drawable/ic_notification_shuffle.xml"), /strokeColor="#FFFFFF"/);
+assert.match(read("res/drawable/ic_car_heart.xml"), /strokeColor="#FFFFFF"/);
+assert.match(read("res/drawable/ic_car_heart_filled.xml"), /fillColor="#FFFFFF"/);
