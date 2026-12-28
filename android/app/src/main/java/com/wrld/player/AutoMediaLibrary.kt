@@ -53,6 +53,10 @@ internal class AutoMediaLibrary(
     @Volatile private var closed = false
     private val addFavorite = SessionCommand("wrld.car.FAVORITE_ADD", Bundle.EMPTY)
     private val removeFavorite = SessionCommand("wrld.car.FAVORITE_REMOVE", Bundle.EMPTY)
+    private val notificationShuffle = SessionCommand("wrld.notification.SHUFFLE_ALL", Bundle.EMPTY)
+    private var notificationController: MediaSession.ControllerInfo? = null
+    private var notificationButtons: Pair<Boolean?, Boolean>? = null
+    private var notificationRefreshPosted = false
     private var knownFavorites: Pair<Scope, Set<String>>? = null
     private var favoriteBusy = false
     private val carControllers = mutableSetOf<MediaSession.ControllerInfo>()
@@ -60,13 +64,14 @@ internal class AutoMediaLibrary(
     private var carButtonsVisible = false
 
     fun updateFavorites(session: MediaSession, likes: Set<String>? = null) {
-        if (closed || (carControllers.isEmpty() && likes == null)) return
+        if (closed) return
         val account = scope()
         if (account != null && likes != null) {
             if (cached?.tree?.favoriteIds != likes) cached = null
             knownFavorites = account to likes
         }
-        // Do not touch the compatibility session on ordinary phone playback.
+        refreshNotificationControls(session)
+        // Car controls remain separate from the platform notification controller.
         if (carControllers.isEmpty()) return
         val liked = if (account?.source == "device") ids(local.read().optJSONArray("liked")).toSet()
             else knownFavorites?.takeIf { it.first == account }?.second.orEmpty()
@@ -81,7 +86,10 @@ internal class AutoMediaLibrary(
         main.post {
             if (closed || carControllers.isEmpty()) return@post
             try {
-                session.setMediaButtonPreferences(if (desired != null) listOf(favoriteButton(desired)) else emptyList())
+                carControllers.toList().forEach { controller ->
+                    session.setMediaButtonPreferences(controller,
+                        if (desired != null) listOf(favoriteButton(desired)) else emptyList())
+                }
                 lastCarFavorite = desired
                 carButtonsVisible = desired != null
             } catch (error: Exception) {
@@ -90,11 +98,60 @@ internal class AutoMediaLibrary(
         }
     }
 
-    private fun favoriteButton(selected: Boolean): CommandButton =
+    // The notification controller is created internally by Media3. Configure it
+    // only after connection, never change the phone Activity's handshake or
+    // broadcast preferences to every controller.
+    private fun refreshNotificationControls(session: MediaSession) {
+        if (closed || notificationRefreshPosted) return
+        notificationRefreshPosted = true
+        main.post {
+            notificationRefreshPosted = false
+            if (closed) return@post
+            val controller = session.mediaNotificationControllerInfo ?: return@post
+            try {
+                if (notificationController != controller) {
+                    val defaults = super.onConnect(session, controller)
+                    session.setAvailableCommands(controller,
+                        defaults.availableSessionCommands.buildUpon()
+                            .add(addFavorite).add(removeFavorite).add(notificationShuffle).build(),
+                        defaults.availablePlayerCommands)
+                    notificationController = controller
+                    notificationButtons = null
+                }
+                val account = scope()
+                val current = session.player.currentMediaItem
+                val canControl = account != null && current != null &&
+                    PlaybackProfile.current(context)?.allows(current) == true &&
+                    (account.source == "device" || currentGoogleAccount(account))
+                val liked = if (account?.source == "device")
+                    ids(local.read().optJSONArray("liked")).toSet()
+                else knownFavorites?.takeIf { it.first == account }?.second
+                val selected = if (canControl && liked != null && current != null) current.mediaId in liked else null
+                val state = selected to canControl
+                if (state == notificationButtons) return@post
+                val buttons = mutableListOf<CommandButton>()
+                if (selected != null) buttons.add(favoriteButton(selected, notification = true))
+                if (canControl) buttons.add(
+                    CommandButton.Builder(CommandButton.ICON_SHUFFLE_OFF)
+                        .setDisplayName("Shuffle All")
+                        .setSessionCommand(notificationShuffle)
+                        .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
+                        .build()
+                )
+                session.setMediaButtonPreferences(controller, buttons)
+                notificationButtons = state
+            } catch (error: Exception) {
+                android.util.Log.w("WRLDNotification", "Could not refresh system media controls", error)
+            }
+        }
+    }
+
+    private fun favoriteButton(selected: Boolean, notification: Boolean = false): CommandButton =
         CommandButton.Builder(CommandButton.ICON_UNDEFINED)
             .setCustomIconResId(if (selected) R.drawable.ic_car_heart_filled else R.drawable.ic_car_heart)
             .setDisplayName(if (selected) "Remove from liked songs" else "Like song")
             .setSessionCommand(if (selected) removeFavorite else addFavorite)
+            .apply { if (notification) setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW) }
             .build()
 
 
@@ -192,9 +249,13 @@ internal class AutoMediaLibrary(
     override fun onPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) {
         super.onPostConnect(session, controller)
         if (controller.packageName == "com.google.android.projection.gearhead" && trusted(controller)) {
-            carControllers.add(controller)
+            if (carControllers.add(controller)) {
+                lastCarFavorite = null
+                carButtonsVisible = false
+            }
             updateFavorites(session)
         }
+        refreshNotificationControls(session)
     }
 
     override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
@@ -202,18 +263,21 @@ internal class AutoMediaLibrary(
         if (carControllers.remove(controller) && carControllers.isEmpty()) {
             lastCarFavorite = null
             carButtonsVisible = false
-            main.post {
-                if (!closed && carControllers.isEmpty()) {
-                    try { session.setMediaButtonPreferences(emptyList()) }
-                    catch (error: Exception) { android.util.Log.w("WRLDCar", "Could not clear car controls", error) }
-                }
-            }
+        }
+        if (notificationController == controller) {
+            notificationController = null
+            notificationButtons = null
         }
     }
 
     override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo,
         customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
         if (!trusted(controller)) return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_PERMISSION_DENIED))
+        if (customCommand.customAction == notificationShuffle.customAction) {
+            if (controller != session.mediaNotificationControllerInfo)
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_PERMISSION_DENIED))
+            return shuffleFromNotification(session)
+        }
         val enabled = when (customCommand.customAction) {
             addFavorite.customAction -> true
             removeFavorite.customAction -> false
@@ -261,6 +325,34 @@ internal class AutoMediaLibrary(
             future.set(SessionResult(SessionResult.RESULT_ERROR_IO))
         }
         return future
+    }
+
+    private fun shuffleFromNotification(session: MediaSession): ListenableFuture<SessionResult> {
+        val requestedScope = scope()
+        val requestedTrack = session.player.currentMediaItem
+        val denied = SessionResult(SessionResult.RESULT_ERROR_PERMISSION_DENIED)
+        if (requestedScope == null || requestedTrack == null ||
+            PlaybackProfile.current(context)?.allows(requestedTrack) != true ||
+            (requestedScope.source == "cloud" && !currentGoogleAccount(requestedScope))) {
+            return Futures.immediateFuture(denied)
+        }
+        return load({ SessionResult(SessionResult.RESULT_ERROR_IO) }) { data ->
+            // Don't replace a new track or a new account that was selected while loading.
+            if (data.scope != requestedScope ||
+                session.player.currentMediaItem?.mediaId != requestedTrack.mediaId ||
+                (data.scope.source == "cloud" && !currentGoogleAccount(data.scope))) return@load denied
+            val library = data.songs.values.map(::playable)
+            val shuffle = PlaybackService.rollingShuffle
+            if (library.isEmpty() || shuffle == null) return@load SessionResult(SessionResult.RESULT_ERROR_IO)
+            val chance = if (data.scope.source == "cloud") PlaybackService.carLuckChance()
+                else context.getSharedPreferences("wrld", Context.MODE_PRIVATE)
+                    .getString("car_local_luck", "")?.toDoubleOrNull()?.coerceIn(.025, .25)
+            PlaybackService.claimCloudPlayback()
+            session.player.shuffleModeEnabled = false
+            shuffle.start(library, data.tree.favoriteIds, chance, PlaybackService.recentShuffleIds())
+            updateFavorites(session, data.tree.favoriteIds)
+            SessionResult(SessionResult.RESULT_SUCCESS)
+        }
     }
 
     private fun saveFavorite(account: Scope, id: String, enabled: Boolean): CloudSync.Snapshot? {
