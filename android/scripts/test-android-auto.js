@@ -46,7 +46,11 @@ assert.match(browser, /setMediaButtonPreferences/);
 assert.match(browser, /WrldCarArtwork\.uri\(context, node\.artworkId, node\.favorite\)/);
 
 // Phone state must not depend on Android Auto's compatibility session.
-assert.match(browser, /if \(own\(controller\)\) return super\.onConnect\(session, controller\)/);
+assert.match(browser, /if \(!trusted\(controller\)\) return MediaSession\.ConnectionResult\.reject\(\)/);
+assert.match(browser, /\.setAvailablePlayerCommands\(MediaSession\.ConnectionResult\.DEFAULT_PLAYER_COMMANDS\)/);
+assert.match(browser, /MediaSession\.ConnectionResult\.DEFAULT_SESSION_AND_LIBRARY_COMMANDS\.buildUpon\(\)/);
+assert.match(browser, /if \(own\(controller\)\) commands\.add\(notificationShuffle\)/);
+assert.doesNotMatch(browser, /super\.onConnect\(session, controller\)/);
 assert.match(browser, /if \(carControllers\.isEmpty\(\)\) return/);
 assert.match(browser, /onPostConnect[\s\S]*?com\.google\.android\.projection\.gearhead/);
 assert.match(browser, /onDisconnected[\s\S]*?carControllers\.remove/);
@@ -73,7 +77,7 @@ console.log("Known track duration is included in phone, car, synced and restored
 
 // System media controls must not mutate the Activity's compatibility controller.
 assert.match(browser, /session\.mediaNotificationControllerInfo/);
-assert.match(browser, /session\.setAvailableCommands\(controller,/);
+assert.doesNotMatch(browser, /session\.setAvailableCommands\(controller,/);
 assert.match(browser, /session\.setMediaButtonPreferences\(controller, buttons\)/);
 assert.doesNotMatch(browser, /session\.setMediaButtonPreferences\(emptyList\(\)\)/);
 assert.match(browser, /\.setSessionCommand\(notificationShuffle\)/);
