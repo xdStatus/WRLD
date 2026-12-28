@@ -1122,6 +1122,7 @@ class MainActivity : Activity() {
             .setMediaMetadata(MediaMetadata.Builder()
                 .setTitle(song.title)
                 .setArtist(song.artist)
+                .setDurationMs(song.durationMs.takeIf { it > 0L })
                 .setAlbumTitle(song.album).setArtworkUri(WrldCarArtwork.uri(this@MainActivity, song.id)).build())
             .build()
 
