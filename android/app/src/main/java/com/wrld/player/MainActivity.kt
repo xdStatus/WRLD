@@ -1361,6 +1361,21 @@ class MainActivity : Activity() {
             }
         }
 
+        @JavascriptInterface fun showMediaDiagnostics() {
+            runOnUiThread {
+                val report = "WRLD Android " + appVersion() + "\n" + PlaybackService.mediaDiagnostics()
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Media controls diagnostics")
+                    .setMessage(report)
+                    .setPositiveButton("Copy report") { _, _ ->
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("WRLD diagnostics", report))
+                    }
+                    .setNegativeButton("Close", null)
+                    .show()
+            }
+        }
+
         @JavascriptInterface fun checkForUpdates() {
             // The WebView itself is restricted to offline assets. Android performs
             // this public HTTPS request outside WebView on the existing executor.
