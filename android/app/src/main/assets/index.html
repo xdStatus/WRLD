@@ -1394,6 +1394,7 @@ function renderSettings(){
    '<div class="settings-about-version">Android v'+esc(app.version)+' (beta)</div>'+ 
    '<div class="settings-about-listening">Total listening time: <strong id="totalListeningTime">'+fmtListening(app.listeningMs)+'</strong></div>'+
    '<button class="settings-action" type="button" data-listening-stats="1"><span>Listening statistics<small>Monthly listening on this device</small></span><span aria-hidden="true">›</span></button>'+
+   '<button class="settings-action" type="button" data-media-diagnostics="1"><span>Media controls diagnostics<small>Compare playback state with Android notifications</small></span><span aria-hidden="true">›</span></button>'+
    '<div class="settings-about-desc">Local and private WRLD Cloud playback powered by Android Media3. Cloud music streams from your private Cloudflare R2 library over HTTPS. Your playback preferences stay on this device.</div></div></div>'+
   '</div>';
  el("list").innerHTML=out;
@@ -1678,6 +1679,7 @@ function openTrackMenu(id){
 }
 function createDialog(){showSheet("New playlist",'<p>Name your collection.</p><input id="newPlaylistName" maxlength="70" placeholder="Playlist name" autocomplete="off"><button class="sheet-primary" id="confirmPlaylist">Create playlist</button>');setTimeout(function(){el("newPlaylistName")&&el("newPlaylistName").focus()},100)}
 el("list").addEventListener("click",function(event){
+ if(event.target.closest("[data-media-diagnostics]")){call("showMediaDiagnostics");return}
  if(event.target.closest("[data-listening-stats]")){openListeningStats();return}
  var b=event.target.closest("[data-like],[data-menu],[data-create],[data-open],[data-delete],[data-back],[data-song],[data-check-updates],[data-download-update],[data-music-source],[data-connect-cloud],[data-sign-in-google],[data-sign-out-google]");
  if(!b)return;
