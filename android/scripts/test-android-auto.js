@@ -102,3 +102,13 @@ assert.match(browser, /setCustomIconResId\(R\.drawable\.ic_notification_shuffle\
 assert.match(read("res/drawable/ic_notification_shuffle.xml"), /strokeColor="#FFFFFF"/);
 assert.match(read("res/drawable/ic_car_heart.xml"), /strokeColor="#FFFFFF"/);
 assert.match(read("res/drawable/ic_car_heart_filled.xml"), /fillColor="#FFFFFF"/);
+
+// Keep the neutral main album art, and offer an independent platform display icon URI.
+assert.match(artwork, /fun thumbnailExtras\(context: Context, id: String\): Bundle/);
+assert.match(artwork, /METADATA_KEY_DISPLAY_ICON_URI,\s*uri\(context, id\)\.toString\(\)/);
+assert.match(activity, /setExtras\(WrldCarArtwork\.thumbnailExtras\(this@MainActivity, song\.id\)\)/);
+assert.match(browser, /setExtras\(WrldCarArtwork\.thumbnailExtras\(context, song\.id\)\)/);
+assert.match(remotePlayback, /setExtras\(WrldCarArtwork\.thumbnailExtras\(context, id\)\)/);
+assert.match(resume, /setExtras\(WrldCarArtwork\.thumbnailExtras\(context, id\)\)/);
+assert.match(service, /Platform separate thumbnail:/);
+console.log("Independent display thumbnail metadata is supplied without replacing the neutral album art.");
