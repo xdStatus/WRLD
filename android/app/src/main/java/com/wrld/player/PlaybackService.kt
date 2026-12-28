@@ -34,6 +34,7 @@ class PlaybackService : MediaLibraryService() {
             private set
         private var instance: PlaybackService? = null
         internal fun phonePlayer(): Player? = instance?.activePlayer
+        internal fun mediaDiagnostics(): String = instance?.mediaDiagnosticsSnapshot() ?: "Playback service is not running."
         internal var phonePlaybackObserver: ((Player.Events) -> Unit)? = null
         internal fun carLuckChance(): Double? = instance?.luckChance()
         internal fun recentShuffleIds(): Set<String> =
@@ -652,6 +653,51 @@ class PlaybackService : MediaLibraryService() {
                 gain = minOf(gain, (duration - position).coerceAtLeast(0L).toFloat() / fadeLength)
         }
         player.volume = gain.coerceIn(0f, 1f)
+    }
+
+    // Local, on-demand read-only diagnostic. Never include account details,
+    // track IDs/titles, URLs, or credentials, and never perform network work.
+    private fun mediaDiagnosticsSnapshot(): String = buildString {
+        val player = activePlayer
+        val session = mediaSession
+        appendLine("Android SDK: ${android.os.Build.VERSION.SDK_INT}")
+        appendLine("Player playing: ${player?.isPlaying}")
+        appendLine("Player state: ${player?.playbackState}")
+        appendLine("Player queue size: ${player?.mediaItemCount}")
+        appendLine("Player duration ms: ${player?.duration}")
+        appendLine("Item metadata duration ms: ${player?.currentMediaItem?.mediaMetadata?.durationMs}")
+        appendLine("Player seekable: ${player?.isCurrentMediaItemSeekable}")
+        appendLine("Player seek command: ${player?.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)}")
+        appendLine("Media session exists: ${session != null}")
+        appendLine("Notification controller connected: ${session?.mediaNotificationControllerInfo != null}")
+        if (::autoLibrary.isInitialized) appendLine(autoLibrary.notificationDiagnostics())
+        if (session != null) {
+            try {
+                val platform = android.media.session.MediaController(this@PlaybackService, session.platformToken)
+                val metadata = platform.metadata
+                val state = platform.playbackState
+                val durationKey = android.media.MediaMetadata.METADATA_KEY_DURATION
+                appendLine("Platform metadata present: ${metadata != null}")
+                appendLine("Platform duration ms: ${metadata?.takeIf { it.containsKey(durationKey) }?.getLong(durationKey)}")
+                appendLine("Platform playback state: ${state?.state}")
+                appendLine("Platform action mask: ${state?.actions}")
+                appendLine("Platform seek action: ${((state?.actions ?: 0L) and android.media.session.PlaybackState.ACTION_SEEK_TO) != 0L}")
+                appendLine("Platform custom actions: ${state?.customActions?.size}")
+            } catch (e: Exception) {
+                appendLine("Platform diagnostic error: ${e.javaClass.simpleName}")
+            }
+        }
+        try {
+            val manager = getSystemService(android.app.NotificationManager::class.java) ?: error("NotificationManager is unavailable")
+            val notifications = manager.activeNotifications
+            val media = notifications.filter { it.notification.extras?.containsKey(android.app.Notification.EXTRA_MEDIA_SESSION) == true }
+            appendLine("App notifications enabled: ${manager.areNotificationsEnabled()}")
+            appendLine("Posted app notifications: ${notifications.size}")
+            appendLine("Posted media notifications: ${media.size}")
+            appendLine("Media channel importance: ${media.map { manager.getNotificationChannel(it.notification.channelId)?.importance }}")
+        } catch (e: Exception) {
+            appendLine("Notification diagnostic error: ${e.javaClass.simpleName}")
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaSession
