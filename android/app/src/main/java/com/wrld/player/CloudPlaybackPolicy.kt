@@ -34,6 +34,11 @@ internal object CloudPlaybackPolicy {
 
     fun cacheKey(scope: String, revision: String): String = "wrld:$scope:$revision"
 
+    // A versioned object size gives progressive extractors a real stream length.
+    // Keep prefetch ranges intact and fall back to HTTP for unknown/stale sizes.
+    fun remainingPlaybackBytes(size: Long, position: Long): Long? =
+        if (position >= 0L && size > position) size - position else null
+
     fun targetBytes(size: Long, slot: Int, metered: Boolean, bufferedAhead: Long = SAFE_BUFFER_MS): Long {
         if (size <= 0 || slot !in 0 until UPCOMING_LIMIT) return 0
         // On mobile data keep lookahead short, but give the immediate next song
