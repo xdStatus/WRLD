@@ -166,12 +166,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p android/dist
-          cp android/app/build/outputs/apk/release/app-release.apk android/dist/WRLD-Android-v2.0.37.apk
+          cp android/app/build/outputs/apk/release/app-release.apk android/dist/WRLD-Android-v2.0.38.apk
           cd android/dist
-          sha256sum WRLD-Android-v2.0.37.apk > WRLD-Android-v2.0.37.apk.sha256
+          sha256sum WRLD-Android-v2.0.38.apk > WRLD-Android-v2.0.38.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: WRLD-Android-v2.0.37
+          name: WRLD-Android-v2.0.38
           path: android/dist/*
           if-no-files-found: error
       - name: Publish permanently signed Android beta
@@ -181,7 +181,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="android-v2.0.37"
+          TAG="android-v2.0.38"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "::error::$TAG already exists. Refusing to overwrite an existing signed release."
             exit 1
@@ -189,6 +189,6 @@ jobs:
           # Target the current default branch rather than an older workflow-changing
           # commit. GitHub's workflow-file protection can reject release/tag
           # creation with 403 even when the Actions token has Contents: write.
-          gh release create "$TAG" android/dist/WRLD-Android-v2.0.37.apk android/dist/WRLD-Android-v2.0.37.apk.sha256 \
-            --target main --title "WRLD Android v2.0.37" \
-            --notes "Android v2.0.37: Known song durations are included in media metadata for system seek bars. Notification-specific Like and Shuffle All controls use the existing account and rolling-shuffle luck settings, without changing the phone player layout. Actual system control placement and animation depend on the device."
+          gh release create "$TAG" android/dist/WRLD-Android-v2.0.38.apk android/dist/WRLD-Android-v2.0.38.apk.sha256 \
+            --target main --title "WRLD Android v2.0.38" \
+            --notes "Android v2.0.38: Temporary Media controls diagnostics in Settings > About. Compares the actual player state, duration, seek support, platform media session and posted notification status. Reports are generated locally on demand, without track names, account details or network requests. Existing notification controls are unchanged."
