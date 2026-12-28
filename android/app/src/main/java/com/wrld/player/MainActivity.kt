@@ -241,6 +241,7 @@ class MainActivity : Activity() {
         lastPlayerPayload = null
         sendScript("window.WRLD.setUiActive(true);")
         sendPlayerState()
+        if (musicSource == "device") sendCollections()
         if (queueOpened) sendQueue()
         refreshPlayerTick()
         scheduleCloudMetadataRefresh(immediate = true)
