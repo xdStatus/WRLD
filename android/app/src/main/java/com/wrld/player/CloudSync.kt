@@ -56,6 +56,11 @@ object CloudSync {
         return Snapshot(revision, result.getJSONObject("data"))
     }
 
+    fun fetchLyrics(accessKey: String, id: String): JSONObject {
+        require(Regex("r2_[0-9a-f]{24}").matches(id)) { "Invalid lyric track" }
+        return request("GET", accessKey, path = "/api/lyrics?id=$id").second
+    }
+
     fun fetchTags(accessKey: String): JSONObject = request("GET", accessKey, path = "/api/tags").second
 
     fun saveTags(accessKey: String, id: String, tags: org.json.JSONArray): JSONObject =

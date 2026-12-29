@@ -134,6 +134,18 @@ jobs:
         if: steps.release.outputs.publish == 'true'
         run: python scripts/stage_mood_models.py
 
+      - name: Test local lyrics storage and transcription parsing
+        if: steps.release.outputs.publish == 'true'
+        run: |
+          python -m unittest discover -s tests -p test_lyrics_store.py -v
+          node tests/test_lyrics_worker.mjs
+
+      - name: Stage verified Whisper lyrics runtime
+        if: steps.release.outputs.publish == 'true'
+        run: |
+          python scripts/stage_lyrics_runtime.py
+          python scripts/test_lyrics_runtime.py
+
       - name: Verify compact Windows browser layout and direct playback
         if: steps.release.outputs.publish == 'true'
         run: |

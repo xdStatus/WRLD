@@ -478,6 +478,37 @@ function validateSongTags(tags){
  }
  return [...unique.values()];
 }
+// Private, user-derived timestamped lyrics. No public catalog or cross-account access.
+function validateLyrics(lines){
+ if(!Array.isArray(lines)||lines.length>500)return null;
+ let last=-1;const clean=[];
+ for(const row of lines){
+  if(!row||!Number.isSafeInteger(row.start)||!Number.isSafeInteger(row.end)||row.start<0||row.start<last||row.end<=row.start||row.end>1200000||typeof row.text!=="string")return null;
+  const text=row.text.trim();if(!text||text.length>300||/[\u0000-\u001f]/.test(text))return null;
+  clean.push({start:row.start,end:row.end,text});last=row.start;
+ }
+ return new TextEncoder().encode(JSON.stringify(clean)).length<=178976?clean:null;
+}
+async function songLyrics(request,env,identity,url){
+ if(!env.SYNC_DB)return error("Lyrics sync unavailable",503);
+ if(!["GET","POST"].includes(request.method))return error("Method not allowed",405);
+ const id=url.searchParams.get("id")||"";
+ if(!PLAYBACK_TRACK.test(id))return error("Invalid song ID",400);
+ const profile=identity.profile,db=env.SYNC_DB;
+ try{
+  await db.prepare("CREATE TABLE IF NOT EXISTS wrld_song_lyrics (profile_id TEXT NOT NULL, track_id TEXT NOT NULL, lines TEXT NOT NULL, manual INTEGER NOT NULL, PRIMARY KEY(profile_id,track_id))").run();
+  if(request.method==="POST"){
+   let input;try{input=await body(request,180000)}catch{return error("Invalid lyrics",400)}
+   const lines=validateLyrics(input?.lines);
+   if(lines===null||typeof input?.manual!=="boolean")return error("Invalid lyrics",400);
+   await db.prepare("INSERT INTO wrld_song_lyrics(profile_id,track_id,lines,manual) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM wrld_song_lyrics WHERE profile_id=?)<5000 OR EXISTS(SELECT 1 FROM wrld_song_lyrics WHERE profile_id=? AND track_id=?) ON CONFLICT(profile_id,track_id) DO UPDATE SET lines=excluded.lines,manual=excluded.manual WHERE excluded.manual=1 OR wrld_song_lyrics.manual=0")
+    .bind(profile,id,JSON.stringify(lines),input.manual?1:0,profile,profile,id).run();
+  }
+  const row=await db.prepare("SELECT lines,manual FROM wrld_song_lyrics WHERE profile_id=? AND track_id=?").bind(profile,id).first();
+  if(!row&&request.method==="POST")return error("Lyrics storage limit reached",409);
+  return json({lyrics:row?{lines:JSON.parse(row.lines),manual:!!row.manual}:null});
+ }catch{return error("Lyrics sync unavailable",503)}
+}
 async function songTags(request,env,identity){
  if(!env.SYNC_DB)return error("Song tags unavailable",503);
  if(!["GET","POST"].includes(request.method))return error("Method not allowed",405);
@@ -832,6 +863,10 @@ export default {
   if(url.pathname==="/api/connect")return connectDevice(request,env);
   const identity=await auth(request,env);if(!identity)return error("Unauthorized",401);
   if(url.pathname==="/api/sync")return sync(request,env,identity);
+  if(url.pathname==="/api/lyrics"){
+   if(!GOOGLE_SESSION.test((request.headers.get("Authorization")||"").slice(7)))return error("Sign in with Google to sync lyrics",403);
+   return songLyrics(request,env,identity,url);
+  }
   if(url.pathname==="/api/tags"){
    if(!GOOGLE_SESSION.test((request.headers.get("Authorization")||"").slice(7)))return error("Sign in with Google to sync tags",403);
    return songTags(request,env,identity);

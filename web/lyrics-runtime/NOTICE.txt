@@ -1,0 +1,6 @@
+WRLD offline lyric transcription
+
+Whisper model: OpenAI, MIT license, https://github.com/openai/whisper
+Whisper.cpp Windows CPU runtime: ggml authors, MIT license, https://github.com/ggml-org/whisper.cpp/tree/v1.7.6
+Quantized Whisper base.en q5_1: ggerganov/whisper.cpp (MIT), https://huggingface.co/ggerganov/whisper.cpp
+The original unmodified runtime and quantized model files are verified against their pinned SHA-256 digests. SDL2 is licensed under the zlib license: https://github.com/libsdl-org/SDL/blob/SDL2/LICENSE.txt.

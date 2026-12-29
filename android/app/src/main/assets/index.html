@@ -413,6 +413,11 @@ body.is-onboarding #sortPopover,body.is-onboarding #overlay{display:none!importa
 .cloud-source-row.cloud-only{grid-template-columns:1fr}
 .settings-panel>.local-player-setting{border-top:1px solid rgba(255,255,255,.09)}
 @media(max-height:540px){.setup-wave{margin:20px 0 14px}.setup-login-wordmark{margin-bottom:22px}.setup-bottom{padding-top:18px}}
+#phoneLyricsDialog{width:94vw;max-width:520px;max-height:82vh;color:#fff;background:#151515;border:1px solid #383838;border-radius:16px;padding:18px}
+#phoneLyricsDialog::backdrop{background:rgba(0,0,0,.8)}
+#phoneLyricsLines{max-height:55vh;overflow:auto}
+.phone-lyric-line{display:block;width:100%;text-align:left;padding:10px 4px;color:#aaa;line-height:1.5;border-radius:6px}
+.phone-lyric-line.active{color:#fff;font-weight:700;background:rgba(255,255,255,.08)}
 </style>
 </head>
 <body class="setup-pending">
@@ -518,6 +523,7 @@ body.is-onboarding #sortPopover,body.is-onboarding #overlay{display:none!importa
   <button id="previousButton" aria-label="Previous song"><svg viewBox="0 0 24 24"><path d="M6 5v14 M18 6l-9 6 9 6"/></svg></button>
   <button id="playButton" class="play" aria-label="Play"><svg id="playIcon" viewBox="0 0 24 24"><path d="M8.5 5 19 12 8.5 19Z"/></svg></button>
   <button id="nextButton" aria-label="Next song"><svg viewBox="0 0 24 24"><path d="M18 5v14 M6 6l9 6-9 6"/></svg></button>
+  <button id="phoneLyricsBtn" aria-label="Synced lyrics" title="Lyrics"><svg viewBox="0 0 24 24"><path d="M4 4h16v13H9l-5 4zM8 8h8M8 12h8"/></svg></button>
   <button id="likeButton" aria-label="Like current song" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M20.7 5.1a5.6 5.6 0 0 0-7.9 0L12 6l-.8-.9a5.6 5.6 0 0 0-7.9 7.9L12 22l8.7-9a5.6 5.6 0 0 0 0-7.9Z"/></svg></button>
  </div>
 </div></footer>
@@ -537,6 +543,7 @@ body.is-onboarding #sortPopover,body.is-onboarding #overlay{display:none!importa
  <div class="sheet-head"><h2 id="sheetTitle">Options</h2><button type="button" class="close" id="closeSheet" aria-label="Close">×</button></div>
  <div id="sheetBody"></div>
 </div></div>
+<dialog id="phoneLyricsDialog" aria-labelledby="phoneLyricsTitle"><div class="sheet-head"><h2 id="phoneLyricsTitle">Lyrics</h2><button class="close" id="phoneLyricsClose" aria-label="Close lyrics">×</button></div><p id="phoneLyricsStatus" role="status"></p><div id="phoneLyricsLines"></div><button id="phoneLyricsRefresh" class="sheet-button">Refresh lyrics</button></dialog>
 <div id="toast" class="toast" role="status"></div>
 <script>
 (function(){
@@ -2277,7 +2284,43 @@ el("setupSignIn").addEventListener("click",function(){if(setup.stage==="signin")
 el("setupChangeAccount").addEventListener("click",function(){if(setup.stage==="sources")call("signOutGoogle")});
 el("setupLocal").addEventListener("click",function(){if(setup.stage==="sources"){setup.localChoice=!setup.localChoice;renderSetupSelection()}});
 el("setupContinue").addEventListener("click",function(){if(setup.stage==="sources"){el("setupContinue").disabled=true;call("completeOnboarding",setup.localChoice)}});
+
+let phoneLyricsId="",phoneLyricsSerial=0,phoneLyricsRows=[],phoneLyricsActive=-1;
+function loadPhoneLyrics(){
+ if(!el("phoneLyricsDialog").open)return;
+ phoneLyricsId=app.player.id;phoneLyricsRows=[];phoneLyricsActive=-1;
+ el("phoneLyricsLines").replaceChildren();
+ el("phoneLyricsTitle").textContent=(app.map.get(phoneLyricsId)?.title||app.player.title||"Song")+" · Lyrics";
+ if(app.cloud.source!=="cloud"||!phoneLyricsId){el("phoneLyricsStatus").textContent="Play a cloud song to view its synced lyrics.";return}
+ el("phoneLyricsStatus").textContent="Loading synced lyrics…";
+ call("requestLyrics",phoneLyricsId,++phoneLyricsSerial)
+}
+function highlightPhoneLyrics(){
+ if(!el("phoneLyricsDialog").open)return;
+ if(phoneLyricsId!==app.player.id){loadPhoneLyrics();return}
+ let next=-1,now=app.player.position;
+ for(let i=0;i<phoneLyricsRows.length;i++){const l=phoneLyricsRows[i];if(l.start>now)break;if(now<l.end)next=i}
+ if(next===phoneLyricsActive)return;
+ const list=el("phoneLyricsLines");if(phoneLyricsActive>=0)list.children[phoneLyricsActive]?.classList.remove("active");
+ phoneLyricsActive=next;if(next>=0){const row=list.children[next];row?.classList.add("active");row?.scrollIntoView({block:"center",behavior:"smooth"})}
+}
+el("phoneLyricsBtn").addEventListener("click",()=>{if(!el("phoneLyricsDialog").open)el("phoneLyricsDialog").showModal();loadPhoneLyrics()});
+el("phoneLyricsClose").addEventListener("click",()=>el("phoneLyricsDialog").close());
+el("phoneLyricsRefresh").addEventListener("click",loadPhoneLyrics);
+el("phoneLyricsDialog").addEventListener("close",()=>{phoneLyricsSerial++;phoneLyricsRows=[];phoneLyricsId=""});
+
 window.WRLD={
+ receiveLyrics:function(id,serial,data){
+  if(!el("phoneLyricsDialog").open||app.cloud.source!=="cloud"||id!==phoneLyricsId||serial!==phoneLyricsSerial)return;
+  const list=el("phoneLyricsLines");list.replaceChildren();phoneLyricsActive=-1;
+  phoneLyricsRows=Array.isArray(data?.lyrics?.lines)?data.lyrics.lines:[];
+  el("phoneLyricsStatus").textContent=data?.error?"Lyrics sync unavailable. Try again.":phoneLyricsRows.length?"Timestamped lyrics":"No synced lyrics. Generate them in WRLD Windows first.";
+  for(const line of phoneLyricsRows){
+   const row=document.createElement("button");row.className="phone-lyric-line";row.type="button";row.textContent=line.text||"";
+   row.onclick=()=>{if(app.player.id===id)call("seek",Math.floor(line.start))};list.append(row)
+  }
+  highlightPhoneLyrics();
+ },
  dismissSortMenu:function(){return closeSortPopover(true)},
  receiveAppVersion:function(version){
   app.version=String(version||app.version);
@@ -2419,7 +2462,7 @@ window.WRLD={
   };
   if(app.view==="settings")renderSettings();
  },
- receivePlayer:function(data){var previous=app.player.id;app.player={id:String(data.id||""),title:String(data.title||""),artist:String(data.artist||""),playing:!!data.playing,playRequested:data.playRequested===undefined?!!data.playing:!!data.playRequested,buffering:!!data.buffering,position:Number(data.position)||0,duration:Number(data.duration)||0,volume:Number(data.volume==null?.1:data.volume),repeat:data.repeat||"off"};renderNow();if(previous!==app.player.id){
+ receivePlayer:function(data){var previous=app.player.id;app.player={id:String(data.id||""),title:String(data.title||""),artist:String(data.artist||""),playing:!!data.playing,playRequested:data.playRequested===undefined?!!data.playing:!!data.playRequested,buffering:!!data.buffering,position:Number(data.position)||0,duration:Number(data.duration)||0,volume:Number(data.volume==null?.1:data.volume),repeat:data.repeat||"off"};renderNow();highlightPhoneLyrics();if(previous!==app.player.id){
   if(app.player.id && app.view==="history")call("requestHistory");
  }},
  setUiActive:function(value){foreground=!!value;if(!foreground)closeSortPopover(false);updateVisualActivity();if(foreground)scheduleDurationResort()},

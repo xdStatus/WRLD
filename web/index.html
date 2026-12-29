@@ -1033,6 +1033,11 @@ body.wrld-settings-open .app{width:min(100vw,var(--wrld-column));min-width:0;max
 .track-menu-tags{padding:5px 9px 8px;display:flex;flex-wrap:wrap;gap:4px}
 .track-menu-tags .song-tag-chip{padding:3px 6px;font-size:10px;line-height:1.3;border:1px solid rgba(255,255,255,.2);border-radius:5px;color:#eee;overflow-wrap:anywhere;max-width:100%}
 .track-menu-tags .song-tag-empty{font-size:10px;color:#999}
+#lyricsDialog{width:min(94vw,550px);max-height:80vh}
+#lyricsLines{max-height:42vh;overflow-y:auto;overscroll-behavior:contain}
+.lyric-line{width:100%;display:block;text-align:left;padding:10px 6px;background:transparent;color:#aaa;line-height:1.45;border:0;border-radius:6px;font:inherit}
+.lyric-line.active{color:#fff;font-weight:700;background:rgba(255,255,255,.09)}
+#lyricsEdit{width:100%;height:34vh;resize:vertical;background:#171717;color:#fff;border:1px solid #555;padding:8px;font:inherit}
 </style>
 </head>
 <body>
@@ -1083,7 +1088,7 @@ body.wrld-settings-open .app{width:min(100vw,var(--wrld-column));min-width:0;max
         <div class="meta">
           <button class="playlist-manage hidden" id="renamePlaylistBtn" title="Rename playlist" type="button">Rename</button>
           <button class="playlist-manage hidden" id="deletePlaylistBtn" title="Delete playlist" type="button">Delete</button>
-          <button id="tagsBtn" class="playlist-manage" type="button" hidden>Tags</button><div id="sortControl" class="sort-tools"><button type="button" id="sortTrigger" aria-expanded="false" aria-haspopup="menu">Sort ↕</button><select id="sortSelect" hidden aria-label="Sort songs"><option value="title">Title</option><option value="duration">Length</option><option value="added">Date added</option><option value="artist">Artist</option><option value="format">Format</option></select><button type="button" id="sortReverse" hidden aria-label="Reverse sort direction">↕</button></div>
+          <button id="tagsBtn" class="playlist-manage" type="button" hidden>Tags</button><button id="lyricsBtn" class="playlist-manage" type="button" title="Current song lyrics">Lyrics</button><div id="sortControl" class="sort-tools"><button type="button" id="sortTrigger" aria-expanded="false" aria-haspopup="menu">Sort ↕</button><select id="sortSelect" hidden aria-label="Sort songs"><option value="title">Title</option><option value="duration">Length</option><option value="added">Date added</option><option value="artist">Artist</option><option value="format">Format</option></select><button type="button" id="sortReverse" hidden aria-label="Reverse sort direction">↕</button></div>
 <span id="countText">0 songs</span>
           <span id="formatText">Local audio only</span>
         </div>
@@ -1213,6 +1218,7 @@ body.wrld-settings-open .app{width:min(100vw,var(--wrld-column));min-width:0;max
   </div>
  </div>
 </dialog>
+<dialog id="lyricsDialog" class="playlist-dialog" aria-labelledby="lyricsTitle"><div class="dialog-body" style="padding:20px"><div class="update-title"><h3 id="lyricsTitle">Lyrics</h3><button type="button" id="lyricsClose" aria-label="Close lyrics">×</button></div><p id="lyricsStatus" role="status" style="margin:8px 0 12px"></p><div id="lyricsLines"></div><textarea id="lyricsEdit" hidden aria-label="Edit timestamped lyrics"></textarea><div class="dialog-actions" style="margin-top:12px;flex-wrap:wrap"><button type="button" id="lyricsGenerate">Generate lyrics</button><button type="button" id="lyricsScan">Scan library</button><button type="button" id="lyricsSync">Sync saved lyrics</button><button type="button" id="lyricsEditBtn">Edit</button><button type="button" id="lyricsSave" class="primary" hidden>Save edits</button><button type="button" id="lyricsPause" hidden>Pause after song</button></div></div></dialog>
 <dialog id="cloudStatsDialog" class="playlist-dialog"><div style="padding:20px">
  <div class="update-title"><h3>Listening statistics</h3><button type="button" id="closeCloudStats" aria-label="Close">×</button></div>
  <div class="cloud-stats-period"><button type="button" id="cloudStatsPrev" aria-label="Previous month">‹</button><strong id="cloudStatsMonth"></strong><button type="button" id="cloudStatsNext" aria-label="Next month">›</button></div>
@@ -1391,6 +1397,7 @@ function syncTrackUI(){
   $('playBtn').setAttribute('aria-label',playing?'Pause':'Play');
   $('playBtn').title=playing?'Pause':'Play';
   updateNowLike();
+  if($('lyricsDialog').open&&lyricFollow&&!lyricEditing&&!lyricJob&&lyricId!==state.currentId)openLyrics(state.currentId,true);
   if(state.highlightedId!==state.currentId){
     const previous=$('songList').querySelector('.song.playing');
     if(previous)previous.classList.remove('playing');
@@ -2458,10 +2465,12 @@ function correctedSongTags(title,labels){
  // alone, and never call this on manually tagged songs.
  const name=String(title||'').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim();
  if(name==='all alone')return ['Sad',...labels.filter(t=>!['High Energy','Hype','Happy','Sad','Mood Review','Balanced'].includes(t))].slice(0,8);
+ if(name==='love story')return ['Love',...labels.filter(t=>t!=='Love')].slice(0,8);
  if(name==='come and go'||name==='come n go')return ['Fast',...labels.filter(t=>!['Slow','Fast','Balanced'].includes(t))].slice(0,8);
  return labels;
 }
 async function analyzeSongTags(refresh=false){
+ if(lyricJob){toast('Pause the lyrics scan first.');return}
  if(tagScan||!tagScope())return;
  const scope=tagScope(),epoch=sourceEpoch,job={cancelled:false};tagScan=job;
  const status=$('tagsStatus');$('tagsAnalyze').hidden=true;$('tagsRefresh').hidden=true;$('tagsAI').hidden=true;$('tagsCancelScan').hidden=false;
@@ -2499,6 +2508,7 @@ $('tagsRefresh').addEventListener('click',()=>analyzeSongTags(true));
 
 // Worker is created only on demand and destroyed at pause/completion.
 async function analyzeMoodAI(){
+ if(lyricJob){toast('Pause the lyrics scan first.');return}
  if(tagScan||!tagScope())return;
  const scope=tagScope(),epoch=sourceEpoch,job={cancelled:false};tagScan=job;
  const status=$('tagsStatus'),same=()=>epoch===sourceEpoch&&scope===tagScope(),current=()=>same()&&!job.cancelled;
@@ -2533,6 +2543,7 @@ async function analyzeMoodAI(){
   status.textContent='Checking tags and local music files…';
   if(!await fetchSongTags())throw Error('Could not load song tags');
   const plan=await nativeUI().tag_scan_plan(scope);if(!current())return;
+  const lyricThemes=nativeUI()?.lyrics_themes?await nativeUI().lyrics_themes(scope).catch(()=>({})):{};if(!current())return;
   const pending=plan.items.filter(x=>!songTags[x.cloudId]?.manual&&!(checkpoints[x.cloudId]?.[0]===x.bytes&&checkpoints[x.cloudId]?.[1]===signature(songTags[x.cloudId]?.tags)));
   total=pending.length;unmatched=plan.unmatched;
   if(!total){status.textContent='No new or changed songs need AI analysis. '+unmatched+' unmatched local files.';return}
@@ -2549,7 +2560,7 @@ async function analyzeMoodAI(){
     const x=audio.getChannelData(0),len=Math.min(x.length,128000),clips=[...new Set([.15,.5,.85].map(f=>Math.floor((x.length-len)*f)))].map(start=>x.slice(start,start+len));
     const acoustic=classifySongAudio(audio).filter(t=>t==='Fast'||t==='Slow');
     const result=await request('predict',{clips},clips.map(c=>c.buffer));if(!current())break;
-    const tags=requestedAutoTags(trackById(item.cloudId)?.title,[...result.tags,...acoustic]);
+    const tags=requestedAutoTags(trackById(item.cloudId)?.title,[...result.tags,...(lyricThemes[item.cloudId]?.themes||[]),...acoustic]);
     batch.push({id:item.cloudId,tags,bytes:item.bytes});
    }catch(e){if(!current())break;failed++;if(/worker|timed out/i.test(String(e.message)))throw e}
    done++;status.textContent='AI mood scan '+done+' / '+total+' · '+failed+' skipped';
@@ -2569,7 +2580,120 @@ async function analyzeMoodAI(){
 $('tagsAI').addEventListener('click',analyzeMoodAI);
 
 
+
+let lyricId=null,lyricLines=[],lyricSerial=0,lyricActive=-1,lyricJob=null,lyricFollow=true,lyricEditing=false;
+function lyricsControls(){
+ const busy=!!lyricJob;
+ $('lyricsGenerate').hidden=busy||lyricEditing||!lyricId;
+ $('lyricsScan').hidden=busy||lyricEditing;
+ $('lyricsSync').hidden=busy||lyricEditing;
+ $('lyricsEditBtn').hidden=busy||lyricEditing||!lyricId;
+ $('lyricsPause').hidden=!busy;
+ $('lyricsSave').hidden=!lyricEditing;
+}
+function paintLyrics(){
+ const list=$('lyricsLines');list.replaceChildren();lyricActive=-1;
+ for(const [i,line] of lyricLines.entries()){
+  const b=document.createElement('button');b.className='lyric-line';b.type='button';b.textContent=line.text;b.title=formatLyricTime(line.start);
+  b.onclick=()=>{if(state.currentId!==lyricId){toast('Play this song before seeking to its lyrics.');return}audio.currentTime=line.start/1000;markCloudAction();highlightLyrics()};
+  list.append(b);
+ }
+ highlightLyrics();
+}
+function highlightLyrics(){
+ if(!$('lyricsDialog').open||lyricEditing||state.currentId!==lyricId)return;
+ const now=audio.currentTime*1000;let next=-1;
+ for(let i=0;i<lyricLines.length;i++){if(lyricLines[i].start<=now&&now<lyricLines[i].end)next=i;if(lyricLines[i].start>now)break}
+ if(next===lyricActive)return;
+ const node=$('lyricsLines');if(lyricActive>=0)node.children[lyricActive]?.classList.remove('active');lyricActive=next;
+ if(next>=0){const row=node.children[next];row?.classList.add('active');row?.scrollIntoView({block:'center',behavior:'smooth'})}
+}
+function formatLyricTime(ms){
+ const n=Math.floor(ms/10),m=Math.floor(n/6000),sec=Math.floor(n/100)%60,cs=n%100;
+ return String(m).padStart(2,'0')+':'+String(sec).padStart(2,'0')+'.'+String(cs).padStart(2,'0')
+}
+async function openLyrics(id=state.currentId,follow=true){
+ if(!tagScope()||!nativeUI()?.lyrics_get){toast('Lyrics are available for your cloud library on WRLD Windows.');return}
+ if(lyricJob&&$('lyricsDialog').open)return;
+ lyricId=id||null;lyricFollow=follow;lyricLines=[];lyricEditing=false;$('lyricsEdit').hidden=true;$('lyricsLines').hidden=false;
+ $('lyricsTitle').textContent=lyricId?(trackById(lyricId)?.title||'Song')+' · Lyrics':'Lyrics';
+ $('lyricsStatus').textContent=lyricId?'Loading saved lyrics…':'Play a song or scan your local library.';
+ paintLyrics();lyricsControls();
+ if(!$('lyricsDialog').open)$('lyricsDialog').showModal();
+ const serial=++lyricSerial,epoch=sourceEpoch,scope=tagScope();
+ if(!lyricId)return;
+ try{const data=await nativeUI().lyrics_get(scope,lyricId);
+  if(serial!==lyricSerial||epoch!==sourceEpoch||scope!==tagScope())return;
+  lyricLines=data.lines||[];paintLyrics();
+  $('lyricsStatus').textContent=lyricLines.length?(data.pending?'Saved on this PC · cloud sync pending':'Timestamped lyrics'):'No lyrics yet. Generate from your local copy.';
+ }catch(e){if(serial===lyricSerial)$('lyricsStatus').textContent=String(e.message||e)}
+}
+async function applyLyricsThemes(scope,id,themes){
+ if(scope!==tagScope()||songTags[id]?.manual)return;
+ const existing=songTags[id]?.tags||[];
+ const tags=requestedAutoTags(trackById(id)?.title,[...existing,...(themes||[])]);
+ if(!tags.length||JSON.stringify(tags)===JSON.stringify(existing))return;
+ const result=await nativeUI().song_tags(scope,{mode:'auto-refresh',items:[{id,tags}]});
+ if(scope===tagScope()&&result?.tags){songTags=result.tags;tagCloudSynced=result.synced===true;updateSongTagIndicators()}
+}
+async function generateLyrics(all=false){
+ if(lyricJob||tagScan||!tagScope())return;
+ const scope=tagScope(),epoch=sourceEpoch,selected=lyricId,job={paused:false};lyricJob=job;lyricsControls();
+ let done=0,failed=0,saved=0,total=0,unmatched=0,lastError='';
+ const current=()=>epoch===sourceEpoch&&scope===tagScope();
+ try{
+  $('lyricsStatus').textContent='Matching local recordings…';const plan=await nativeUI().lyrics_plan(scope);if(!current())return;
+  await fetchSongTags();if(!current())return;
+  const pending=plan.items.filter(item=>(all||item.cloudId===selected)&&!plan.saved[item.cloudId]);total=pending.length;unmatched=plan.unmatched;
+  if(!total){$('lyricsStatus').textContent=all?'No new matched songs to transcribe.':(plan.saved[selected]?'Lyrics already saved.':'No unique matching local file.');return}
+  for(const item of pending){
+   if(job.paused||!current())break;
+   $('lyricsStatus').textContent='Transcribing '+(done+1)+' / '+total+' · '+(trackById(item.cloudId)?.title||'Song');
+   try{
+    const row=await nativeUI().lyrics_generate(scope,item.cloudId);if(!current())break;
+    saved++;if(item.cloudId===lyricId){lyricLines=row.lines||[];paintLyrics()}
+    await applyLyricsThemes(scope,item.cloudId,row.themes);
+   }catch(e){failed++;lastError=String(e.message||e)}
+   done++;await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  if(current())$('lyricsStatus').textContent=(job.paused?'Paused. ':'Finished. ')+saved+' saved · '+failed+' skipped · '+unmatched+' unmatched.'+(lastError?' Last error: '+lastError:'');
+ }catch(e){if(current())$('lyricsStatus').textContent=String(e.message||e)}
+ finally{if(lyricJob===job)lyricJob=null;lyricsControls()}
+}
+$('lyricsBtn').addEventListener('click',()=>openLyrics());
+$('lyricsClose').addEventListener('click',()=>$('lyricsDialog').close());
+$('lyricsDialog').addEventListener('close',()=>{lyricSerial++;lyricFollow=false});
+$('lyricsGenerate').addEventListener('click',()=>generateLyrics());
+$('lyricsScan').addEventListener('click',()=>generateLyrics(true));
+$('lyricsPause').addEventListener('click',()=>{if(lyricJob){lyricJob.paused=true;$('lyricsStatus').textContent='Pausing after the current song…'}});
+$('lyricsSync').addEventListener('click',async()=>{
+ const scope=tagScope();if(!scope||lyricJob)return;
+ try{$('lyricsStatus').textContent='Syncing saved lyrics…';const r=await nativeUI().lyrics_sync_pending(scope);if(scope===tagScope())$('lyricsStatus').textContent=r.synced+' synced · '+r.remaining+' pending.'}catch(e){$('lyricsStatus').textContent=String(e.message||e)}
+});
+$('lyricsEditBtn').addEventListener('click',()=>{
+ lyricEditing=true;$('lyricsEdit').hidden=false;$('lyricsLines').hidden=true;
+ $('lyricsEdit').value=lyricLines.map(l=>'['+formatLyricTime(l.start)+'] '+l.text).join('\n');
+ $('lyricsStatus').textContent='Edit each line as [mm:ss.xx] text.';lyricsControls()
+});
+$('lyricsSave').addEventListener('click',async()=>{
+ const id=lyricId,scope=tagScope(),epoch=sourceEpoch;if(!id||!scope)return;
+ try{
+  const rows=$('lyricsEdit').value.split(/\r?\n/).filter(s=>s.trim()).map(line=>{
+   const m=/^\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]\s*(.+)$/.exec(line);if(!m||Number(m[2])>=60)throw Error('Use [mm:ss.xx] followed by lyric text.');
+   return {start:+m[1]*60000+(+m[2])*1000+Number((m[3]||'').padEnd(3,'0')),text:m[4]}
+  }).sort((a,b)=>a.start-b.start);
+  rows.forEach((row,i)=>{row.end=rows[i+1]?.start||Math.min(1200000,row.start+5000);if(row.end<=row.start)throw Error('Each lyric needs a distinct timestamp.')});
+  const result=await nativeUI().lyrics_save(scope,id,rows);
+  if(epoch!==sourceEpoch||scope!==tagScope()||id!==lyricId)return;
+  lyricLines=result.lines||[];lyricEditing=false;$('lyricsEdit').hidden=true;$('lyricsLines').hidden=false;paintLyrics();lyricsControls();$('lyricsStatus').textContent=result.pending?'Edits saved locally · cloud sync pending':'Edits saved';
+  await applyLyricsThemes(scope,id,result.themes);
+ }catch(e){$('lyricsStatus').textContent=String(e.message||e)}
+});
+audio.addEventListener('timeupdate',highlightLyrics);
+audio.addEventListener('seeked',highlightLyrics);
+
 function clearSourceState(){
+ if(lyricJob)lyricJob.paused=true;lyricSerial++;if($('lyricsDialog').open)$('lyricsDialog').close();lyricLines=[];lyricId=null;
  if(cloudContinuity){persistCloudContinuity();clearTimeout(cloudContinuity.timer);cloudContinuity=null;}
  if($("cloudStatsDialog").open)$("cloudStatsDialog").close();
  endDesktopDrag();++sourceEpoch;resetPlayback();
@@ -2882,7 +3006,7 @@ function showTrackMenu(id,anchor){
   const menu=$('trackMenu');trackMenuId=id;
   const liked=state.liked.has(id);
   const playlist=activePlaylist();
-  menu.innerHTML=`<div class="track-menu-title">${clean(t.title)}</div>${songTagMenuSummary(id)}<button data-option="next">Play next</button>${state.cloudSource==="cloud"?'<button data-option="tags">Edit song tags</button>':""}<button data-option="like">${liked?'♡ Remove from Liked':'♡ Save to Liked'}</button><div class="track-menu-label">ADD TO PLAYLIST</div>${state.playlists.length?state.playlists.map(p=>`<button data-option="playlist" data-playlist-id="${clean(p.id)}">${p.ids.includes(id)?'✓':'+'} ${clean(p.name)} ${p.ids.includes(id)?'<span class="menu-secondary">Added</span>':''}</button>`).join(''):'<p class="menu-empty">No playlists yet</p>'}<button data-option="create">+ Create new playlist</button>${playlist?.ids.includes(id)?'<div class="track-menu-separator"></div><button data-option="remove">Remove from this playlist</button>':''}`;
+  menu.innerHTML=`<div class="track-menu-title">${clean(t.title)}</div>${songTagMenuSummary(id)}<button data-option="next">Play next</button>${state.cloudSource==="cloud"?'<button data-option="tags">Edit song tags</button><button data-option="lyrics">Lyrics</button>':""}<button data-option="like">${liked?'♡ Remove from Liked':'♡ Save to Liked'}</button><div class="track-menu-label">ADD TO PLAYLIST</div>${state.playlists.length?state.playlists.map(p=>`<button data-option="playlist" data-playlist-id="${clean(p.id)}">${p.ids.includes(id)?'✓':'+'} ${clean(p.name)} ${p.ids.includes(id)?'<span class="menu-secondary">Added</span>':''}</button>`).join(''):'<p class="menu-empty">No playlists yet</p>'}<button data-option="create">+ Create new playlist</button>${playlist?.ids.includes(id)?'<div class="track-menu-separator"></div><button data-option="remove">Remove from this playlist</button>':''}`;
   menu.classList.remove('hidden');
   const rect=anchor.getBoundingClientRect();
   const menuW=244;
@@ -2897,6 +3021,7 @@ $('trackMenu').addEventListener('click',async e=>{
   closeTrackMenu();if(!id)return;
   if(option==='next')return playNext(id);
   if(option==='tags')return openSongTags(id);
+  if(option==='lyrics')return openLyrics(id,false);
   if(option==='like')return changeLike(id,!state.liked.has(id));
   if(option==='create')return openPlaylistDialog('create',null,id);
   if(option==='playlist'){

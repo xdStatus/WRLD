@@ -109,6 +109,7 @@ class NativeAPI:
         self._always_on_top = False
         self._display_signature = None
         self._resize_lock = threading.RLock()
+        self._lyrics_plan = {}
 
     def choose_folder(self) -> str:
         import webview
@@ -169,6 +170,38 @@ class NativeAPI:
         if not get_setup()["complete"]:
             raise ValueError("Complete Google setup first.")
         return scan_plan(scope)
+
+    def lyrics_plan(self, scope):
+        from song_tags import scan_plan
+        from lyrics_store import summaries
+        if not get_setup()["complete"]:
+            raise ValueError("Complete Google setup first.")
+        plan = scan_plan(scope)
+        self._lyrics_plan[scope] = {row["cloudId"]: row for row in plan["items"]}
+        return {**plan, "saved": summaries(scope)}
+
+    def lyrics_get(self, scope, track_id):
+        from lyrics_store import get
+        return get(scope, track_id)
+
+    def lyrics_generate(self, scope, track_id):
+        from lyrics_store import transcribe
+        row = self._lyrics_plan.get(scope, {}).get(track_id)
+        if not row:
+            raise ValueError("No unique matching local file.")
+        return transcribe(scope, track_id, row["localId"], row["bytes"])
+
+    def lyrics_save(self, scope, track_id, lines):
+        from lyrics_store import save
+        return save(scope, track_id, lines)
+
+    def lyrics_themes(self, scope):
+        from lyrics_store import summaries
+        return summaries(scope)
+
+    def lyrics_sync_pending(self, scope):
+        from lyrics_store import sync_pending
+        return sync_pending(scope)
 
     def prefetch_cloud(self, ids):
         from cloud_backend import prefetch_tracks

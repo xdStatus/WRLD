@@ -1096,6 +1096,27 @@ class MainActivity : Activity() {
             }
         }
 
+        @JavascriptInterface fun requestLyrics(id: String, serial: Int) {
+            runOnUiThread {
+                if (!playerSetup.complete || musicSource != "cloud" ||
+                    CloudSecrets.googleProfile(this@MainActivity) == null ||
+                    songs.none { it.id == id && isAllowedSong(it) }) {
+                    sendScript("window.WRLD.receiveLyrics(" + JSONObject.quote(id) + "," + serial + ",{\"error\":true});")
+                    return@runOnUiThread
+                }
+                val token = CloudSecrets.read(this@MainActivity)
+                val epoch = cloudSyncEpoch
+                executor.execute {
+                    val result = try { CloudSync.fetchLyrics(token, id) }
+                        catch (_: Exception) { JSONObject().put("error", true) }
+                    runOnUiThread {
+                        if (musicSource == "cloud" && epoch == cloudSyncEpoch && CloudSecrets.read(this@MainActivity) == token)
+                            sendScript("window.WRLD.receiveLyrics(" + JSONObject.quote(id) + "," + serial + "," + result.toString() + ");")
+                    }
+                }
+            }
+        }
+
         @JavascriptInterface fun requestSongTags() {
             runOnUiThread {
                 if (!playerSetup.complete || musicSource != "cloud" || CloudSecrets.googleProfile(this@MainActivity) == null) return@runOnUiThread
