@@ -72,7 +72,7 @@ console.log('Windows rolling probability, 900-track no-repeat pass, ten upcoming
 // Analyze synthetic signal fixtures only, never real music in CI.
 {
  const start=js.indexOf('function classifySongAudio('),end=js.indexOf('async function analyzeSongTags(',start);
- const {classify,correct}=new Function(js.slice(start,end)+';return {classify:classifySongAudio,correct:correctedSongTags};')();
+ const {classify,correct,requested}=new Function(js.slice(start,end)+';return {classify:classifySongAudio,correct:correctedSongTags,requested:requestedAutoTags};')();
  const fixture=(fn)=>({sampleRate:11025,getChannelData:()=>Float32Array.from({length:11025*12},(_,i)=>fn(i/11025))});
  assert.deepEqual(classify(fixture(()=>0)),['Quiet']);
  const loud=classify(fixture(t=>.5*Math.sin(2*Math.PI*90*t)));
@@ -85,6 +85,9 @@ console.log('Windows rolling probability, 900-track no-repeat pass, ten upcoming
  assert.deepEqual(correct('All Alone',['High Energy','Hype','Bass Heavy']),['Sad','Bass Heavy']);
  assert.deepEqual(correct('Come & Go',['Slow','Bass Heavy']),['Fast','Bass Heavy']);
  assert.deepEqual(correct('Unknown Song',['Slow']),['Slow']);
+ assert.deepEqual(requested('All Alone',['Hype','Fast','Quiet']),['Sad','Fast']);
+ assert.deepEqual(requested('Come & Go',['Slow','Hype','Mood Review']),['Fast','Hype']);
+ assert.deepEqual(requested('Unknown Song',['Quiet','Happy','Fast','Calm','Calm']),['Fast','Calm']);
  assert.match(js,/mode:refresh\?'auto-refresh':'auto',items:batch/);assert.match(js,/mode:'manual',items:/);
  console.log('Acoustic tagging: quiet versus loud, half-time ambiguity, slow tempo, listener corrections and filtered shuffle passed.');
 }

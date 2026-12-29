@@ -12,6 +12,7 @@ MODELS = {
     "happy.onnx": ("classification-heads/mood_happy/mood_happy-discogs-effnet-1.onnx", "0ca322819ef137b4b87e9866bffe7370a630e6f1165184ec106326cef6f81e06", 514097),
     "party.onnx": ("classification-heads/mood_party/mood_party-discogs-effnet-1.onnx", "c50ac2106ec2f209dd04ad48756582df0e3f3512235310d1a4a3fcc453745f04", 514097),
     "relaxed.onnx": ("classification-heads/mood_relaxed/mood_relaxed-discogs-effnet-1.onnx", "8ba6515a1e5943a72b3b475e3a25fc7a2ff04142c3eaa6aa0716fca371efdfff", 514101),
+    "theme.onnx": ("classification-heads/mtg_jamendo_moodtheme/mtg_jamendo_moodtheme-discogs-effnet-1.onnx", "7d6270acaa5f4bba4b115a0d6849aca05ed6bd153dcb6d9da4f6ab9f99ef10ff", 2739322),
     "sad.onnx": ("classification-heads/mood_sad/mood_sad-discogs-effnet-1.onnx", "1a50d11c23181bdfdeabc7d6032a2dad829dfc19c3776d2ee57ef1724cb08805", 514093),
 }
 

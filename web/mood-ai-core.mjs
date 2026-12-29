@@ -29,8 +29,11 @@ export function excerpts(pcm){
  return [...new Set(starts)].map(s=>pcm.slice(s,s+length));
 }
 export const HEADS={sad:1,happy:0,relaxed:1,aggressive:0,party:1};
+// MTG-Jamendo mood/theme model output indices, as defined in model metadata.
+export const THEME_INDICES={calm:5,groovy:25,love:31,melancholic:33,romantic:43,sadTheme:44,energetic:18};
+export const MODEL_KEYS=[...Object.keys(HEADS),'theme'];
 export async function predict(ort,embed,heads,clips){
- const sum=Object.fromEntries(Object.keys(HEADS).map(k=>[k,0]));let count=0;
+ const sum=Object.fromEntries([...Object.keys(HEADS),...Object.keys(THEME_INDICES)].map(k=>[k,0]));let count=0;
  for(const clip of clips){
   if(clip.length<RATE)continue;
   for(const start of new Set([0,Math.floor(Math.max(0,clip.length-PATCH)/2),Math.max(0,clip.length-PATCH)])){
@@ -41,6 +44,12 @@ export async function predict(ort,embed,heads,clips){
      const v=h.activations.data[index];if(!Number.isFinite(v))throw Error('Invalid mood prediction');
      sum[key]+=v;for(const t of Object.values(h))t.dispose?.();
     }
+    const theme=await heads.theme.run({embeddings:e.embeddings});
+    try{
+     for(const [key,index] of Object.entries(THEME_INDICES)){
+      const v=theme.activations.data[index];if(!Number.isFinite(v))throw Error('Invalid mood theme prediction');sum[key]+=v;
+     }
+    }finally{for(const t of Object.values(theme))t.dispose?.()}
     count++;
    }finally{for(const t of Object.values(e))t.dispose?.()}
   }
@@ -49,13 +58,23 @@ export async function predict(ort,embed,heads,clips){
  return Object.fromEntries(Object.entries(sum).map(([k,v])=>[k,v/count]));
 }
 export function moodTags(p){
- // Scores are independent model activations; emotion is not synonymous with pace.
+ // Scores are independent model activations, not calibrated probabilities.
+ // Calm is low-arousal; Chill is relaxed without requiring subdued energy.
+ // Hype is independent from tempo; a fast song can still be sad.
  const tags=[];
- if(p.sad>=.65&&p.sad>p.happy+.10)tags.push('Sad');
- if(p.happy>=.65&&p.happy>p.sad+.10)tags.push('Happy');
- if(p.relaxed>=.70)tags.push('Chill');
- if(p.aggressive>=.75)tags.push('Aggressive');
- if(p.party>=.75)tags.push('High Energy');
- if(!tags.some(t=>['Sad','Happy','Chill','Aggressive'].includes(t)))tags.push('Mood Review');
+ const sad=p.sad>=.58&&p.sad>p.happy+.12||Math.max(p.sadTheme||0,p.melancholic||0)>=.32;
+ const hype=p.party>=.75||p.aggressive>=.75||(p.party>=.60&&(p.energetic||0)>=.24);
+ const calm=p.relaxed>=.73&&p.party<.45&&p.aggressive<.35||
+     (p.calm||0)>=.25&&p.party<.45&&p.aggressive<.35;
+ const chill=!calm&&!hype&&(p.relaxed>=.55||(p.groovy||0)>=.25);
+ // The theme model often predicts weak "love" scores on melodic rap;
+ // require substantial evidence rather than treating its top label as truth.
+ const love=(p.romantic||0)>=.16||((p.love||0)>=.32&&(p.romantic||0)>=.05);
+ if(chill)tags.push('Chill');
+ if(love)tags.push('Love');
+ if(sad)tags.push('Sad');
+ if(hype)tags.push('Hype');
+ if(calm)tags.push('Calm');
+ // No forced label for uncertain emotion. Tempo is added separately.
  return tags;
 }
