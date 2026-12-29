@@ -404,15 +404,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_bytes(200, asset.read_bytes(), ai_assets[path], {
                 'Content-Security-Policy': "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self' blob:"})
         if path.startswith('/ai-models/'):
-            from mood_models import MODELS, verified_model
+            from mood_models import MODELS, verified_model, ModelError
             name = path.removeprefix('/ai-models/')
             if name not in MODELS:
                 return self.json_out(404, {'error': 'Unknown model'})
             try:
-                model = verified_model(CONFIG_DIR / 'ai-models', name)
+                model = verified_model(CONFIG_DIR / 'ai-models', name, WEB_DIR / 'ai-models')
                 return self.send_bytes(200, model.read_bytes(), 'application/octet-stream')
-            except Exception:
-                return self.json_out(502, {'error': 'AI model download or verification failed'})
+            except ModelError as exc:
+                return self.json_out(502, {'error': str(exc)})
+            except OSError as exc:
+                return self.json_out(502, {'error': 'AI model file error: ' + str(exc)})
         if path == '/favicon.svg':
             return self.serve_static('favicon.svg','image/svg+xml')
         if path in ('/favicon.ico','/favicon.png'):

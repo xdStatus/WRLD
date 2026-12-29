@@ -130,6 +130,10 @@ jobs:
           npm pack onnxruntime-web@1.22.0 --ignore-scripts --pack-destination "$env:RUNNER_TEMP"
           python scripts/stage_mood_runtime.py (Join-Path $env:RUNNER_TEMP 'onnxruntime-web-1.22.0.tgz') web/ai-runtime
 
+      - name: Bundle and verify all local AI model weights
+        if: steps.release.outputs.publish == 'true'
+        run: python scripts/stage_mood_models.py
+
       - name: Verify compact Windows browser layout and direct playback
         if: steps.release.outputs.publish == 'true'
         run: |

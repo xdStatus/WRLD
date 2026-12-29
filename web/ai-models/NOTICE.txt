@@ -1,0 +1,19 @@
+WRLD local AI models — non-commercial use only
+
+These unmodified neural network weights come from the Music Technology Group,
+Universitat Pompeu Fabra (MTG/UPF), and are separately licensed under Creative
+Commons Attribution-NonCommercial-ShareAlike 4.0 International.
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+Licensing: https://essentia.upf.edu/licensing_information.html
+Sources and model credits: https://essentia.upf.edu/models.html
+
+Models (no changes to original weights):
+- Discogs-EffNet embedding: Alonso-Jiménez, Serra and Bogdanov (2022)
+  https://essentia.upf.edu/models/music-style-classification/discogs-effnet/discogs-effnet-bsdynamic-1.onnx
+- Mood aggressive, happy, party, relaxed, sad Discogs-EffNet classifiers:
+  https://essentia.upf.edu/models/classification-heads/
+- MTG-Jamendo mood/theme Discogs-EffNet classifier:
+  https://essentia.upf.edu/models/classification-heads/mtg_jamendo_moodtheme/
+
+The model license applies to the weights, not automatically to the application.
+The weights are included solely for personal/non-commercial music analysis.

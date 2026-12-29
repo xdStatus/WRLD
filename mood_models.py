@@ -2,6 +2,8 @@
 from pathlib import Path
 import hashlib
 import os
+import ssl
+import time
 import threading
 import urllib.request
 
@@ -18,32 +20,76 @@ MODELS = {
 
 _lock = threading.Lock()
 
-def verified_model(cache: Path, name: str) -> Path:
+class ModelError(RuntimeError):
+    """A readable error for the local AI model route."""
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+def _open_model(url):
+    # A frozen Windows Python may not have a usable CA bundle. Use the same
+    # native certificate trust mechanism as the WRLD Cloud connection.
+    handlers = [_NoRedirect()]
+    if os.name == "nt":
+        import truststore
+        context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        handlers.append(urllib.request.HTTPSHandler(context=context))
+    request = urllib.request.Request(url, headers={
+        "User-Agent": "WRLD-Player/2.0",
+        "Accept": "application/octet-stream",
+        "Accept-Encoding": "identity",
+    })
+    return urllib.request.build_opener(*handlers).open(request, timeout=60)
+
+def _valid(path, size, sha):
+    if not path.is_file() or path.stat().st_size != size:
+        return False
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest() == sha
+
+def verified_model(cache: Path, name: str, packaged: Path | None = None) -> Path:
     relative, expected_hash, expected_size = MODELS[name]
     with _lock:
+        # The release contains all pinned models. Never contact the provider
+        # when a valid packaged copy exists (even if the cache is missing).
+        if packaged is not None:
+            bundled = packaged / name
+            if _valid(bundled, expected_size, expected_hash):
+                return bundled
         cache.mkdir(parents=True, exist_ok=True)
         target = cache / name
-        if target.is_file() and target.stat().st_size == expected_size:
-            if hashlib.sha256(target.read_bytes()).hexdigest() == expected_hash:
-                return target
-        temp = target.with_suffix(".part")
-        try:
-            digest = hashlib.sha256()
-            count = 0
-            # Fixed allowlisted provider URL; no song IDs, user details or audio.
-            with urllib.request.urlopen(BASE + relative, timeout=45) as response, temp.open("wb") as out:
-                while True:
-                    chunk = response.read(256 * 1024)
-                    if not chunk:
-                        break
-                    count += len(chunk)
-                    if count > expected_size:
-                        raise ValueError("Model download too large")
-                    digest.update(chunk)
-                    out.write(chunk)
-            if count != expected_size or digest.hexdigest() != expected_hash:
-                raise ValueError("Model checksum mismatch")
-            os.replace(temp, target)
+        if _valid(target, expected_size, expected_hash):
             return target
-        finally:
-            temp.unlink(missing_ok=True)
+        temp = target.with_suffix(".part")
+        urls = [BASE + relative]
+        if name == "embed.onnx":
+            urls.append(BASE + "feature-extractors/discogs-effnet/discogs-effnet-bsdynamic-1.onnx")
+        last = None
+        for attempt in range(3):
+            url = urls[attempt % len(urls)]
+            try:
+                digest = hashlib.sha256()
+                count = 0
+                # Fixed provider routes. No song IDs, accounts or audio.
+                with _open_model(url) as response, temp.open("wb") as out:
+                    while True:
+                        chunk = response.read(256 * 1024)
+                        if not chunk:
+                            break
+                        count += len(chunk)
+                        if count > expected_size:
+                            raise ValueError("model download exceeded expected size")
+                        digest.update(chunk)
+                        out.write(chunk)
+                if count != expected_size or digest.hexdigest() != expected_hash:
+                    raise ValueError("model checksum or size mismatch")
+                os.replace(temp, target)
+                return target
+            except Exception as exc:
+                last = exc
+                if attempt < 2:
+                    time.sleep(1 + attempt)
+            finally:
+                temp.unlink(missing_ok=True)
+        raise ModelError(f"{name}: {type(last).__name__}: {last}") from last

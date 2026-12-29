@@ -2399,7 +2399,7 @@ async function openSongTags(id=null){
  $('tagsOptions').hidden=!!id;$('tagsStatus').textContent='Loading tags…';if(!$('tagsDialog').open)$('tagsDialog').showModal();
  const ok=await fetchSongTags();
  if(!$('tagsDialog').open||tagEditor!==id)return;
- $('tagsStatus').textContent=ok?(id?'Chill, Love, Sad, Hype, Fast, Slow, Calm. Separate tags with commas.':('Select tags to filter your library. AI mood scan uses the seven WRLD tags; first use downloads about 24 MB of personal-use models. Manual tags are kept.'+(tagCloudSynced?'':' Saved on this PC; cloud sync pending.'))): 'Could not load song tags.';
+ $('tagsStatus').textContent=ok?(id?'Chill, Love, Sad, Hype, Fast, Slow, Calm. Separate tags with commas.':('Select tags to filter your library. AI mood scan uses the seven WRLD tags and bundled personal-use models. No model download needed. Manual tags are kept.'+(tagCloudSynced?'':' Saved on this PC; cloud sync pending.'))): 'Could not load song tags.';
  if(id)$('tagsEdit').value=(songTags[id]?.tags||[]).join(', ');else renderTagOptions();
 }
 $('tagsBtn').addEventListener('click',()=>openSongTags());

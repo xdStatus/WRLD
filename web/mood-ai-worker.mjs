@@ -4,9 +4,9 @@ ort.env.wasm.numThreads=1;
 ort.env.wasm.wasmPaths=new URL('/ai-runtime/',self.location.href).href;
 let embed,heads;
 async function load(name){
- self.postMessage({progress:'Loading '+name+' model (first run downloads about 24 MB)…'});
+ self.postMessage({progress:'Loading '+name+' model…'});
  const res=await fetch('/ai-models/'+name+'.onnx');
- if(!res.ok)throw Error('Could not download or verify '+name+' model');
+ if(!res.ok){let details='HTTP '+res.status;try{details=(await res.json()).error||details}catch{}throw Error('Could not load '+name+' model: '+details)}
  return ort.InferenceSession.create(await res.arrayBuffer(),{executionProviders:['wasm']});
 }
 self.onmessage=async({data})=>{
