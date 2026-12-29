@@ -477,7 +477,7 @@ body.is-onboarding #sortPopover,body.is-onboarding #overlay{display:none!importa
  <div class="toolbar">
   <div class="toolbar-left"><span class="toolbar-title" id="sectionTitle">All songs</span><span class="toolbar-sub" id="sectionSubtitle">Loading library…</span></div>
   <button id="statsTrigger" type="button" class="stats-trigger" hidden aria-label="Listening statistics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V13M10 20V8M16 20V4M22 20H2"/></svg>Stats</button>
-  <div id="sortGroup" class="sort-tools">
+  <button id="tagsTrigger" type="button" class="stats-trigger" hidden aria-label="Filter song tags">Tags</button><div id="sortGroup" class="sort-tools">
    <button id="sortTrigger" class="sort-trigger" type="button" aria-haspopup="dialog" aria-controls="sortPopover" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true" class="sort-direction"><path d="M12 19V5m-5 5 5-5 5 5"/></svg><span id="sortLabel">Title</span><svg viewBox="0 0 24 24" aria-hidden="true" class="sort-caret"><path d="m6 9 6 6 6-6"/></svg></button>
   </div>
  </div>
@@ -543,6 +543,7 @@ body.is-onboarding #sortPopover,body.is-onboarding #overlay{display:none!importa
 "use strict";
 const el=function(id){return document.getElementById(id)};
 const call=function(method){try{if(!window.WRLDNative)return;var args=Array.prototype.slice.call(arguments,1);return window.WRLDNative[method].apply(window.WRLDNative,args)}catch(error){notice("Android connection unavailable");}};
+var songTags={},tagFilters=new Set(),tagSheetMode="",tagEditorId="";
 const app={songs:[],map:new Map(),liked:new Set(),playlists:[],history:[],cloud:{source:"device",url:"https://wrld-cloud.zaavangonzaless.workers.dev",configured:false,role:"",profile:null,signingIn:false,status:"Sign in with Google to connect to WRLD Cloud."},settings:{fadeIn:false,fadeOut:false,gapless:true,fadeDurationMs:2000},view:"all",playlistId:"",query:"",sort:"title",sortReversed:false,visible:[],displayed:0,player:{id:"",playing:false,position:0,duration:0,volume:0.1,repeat:"off"},menuSong:"",permission:false,libraryLoading:true,durationProgress:"",sharedDurationProgress:"",version:"2.0.32",listeningMs:0,updates:{state:"idle",latest:"",message:"Not checked yet."}};
 const setup={stage:"pending",localChoice:false};
 const luck={enabled:false,multiplier:3};
@@ -844,7 +845,9 @@ function songsForView(){
  }
  return sortedSongs.filter(function(song){return (app.view!=="liked"||app.liked.has(song.id))&&match(song)});
 }
+function matchesSongTags(id){return !tagFilters.size||Array.from(tagFilters).every(function(t){return (songTags[id]?.tags||[]).some(function(x){return x.toLowerCase()===t})})}
 function match(song){
+ if(!matchesSongTags(song.id))return false;
  if(!searchQuery)return true;
  var fields=searchText.get(song);
  if(!fields){fields=[song.title,song.artist,song.album].map(function(value){return String(value||"").toLowerCase()});searchText.set(song,fields)}
@@ -1141,6 +1144,8 @@ function render(){
  resetTrackWindow();
  var isSettings=app.view==="settings";
  el("statsTrigger").hidden=app.view!=="history";
+ el("tagsTrigger").hidden=app.cloud.source!=="cloud"||isSettings||app.view==="playlists";
+ el("tagsTrigger").textContent=tagFilters.size?"Tags ("+tagFilters.size+")":"Tags";
  document.querySelector(".shell").classList.toggle("is-settings",isSettings);
  document.querySelector(".search-wrap").style.display=isSettings?"none":"flex";
  document.querySelector(".shuffle-all-row").style.display=isSettings?"none":"flex";
@@ -1495,6 +1500,7 @@ function playIndex(i){
 }
 function shuffleAll(){
  if(!app.songs.length){notice("No songs to shuffle");return}
+ if(tagFilters.size){var ids=app.songs.filter(function(song){return matchesSongTags(song.id)}).map(function(song){return song.id});if(!ids.length){notice("No matching songs");return}call("startTaggedShuffle",JSON.stringify(ids),shuffleChance());return}
  call("startShuffle",shuffleChance());
 }
 function playNext(id){
@@ -1549,8 +1555,8 @@ function renderNow(){
   paintSeek(fraction);
  }
 }
-function showSheet(title,html){closeSortPopover(false);el("sheetTitle").textContent=title;el("sheetBody").innerHTML=html;el("overlay").classList.add("open")}
-function hideSheet(){el("overlay").classList.remove("open")}
+function showSheet(title,html){if(title!=="Song tags"&&title!=="Edit tags")tagSheetMode="";closeSortPopover(false);el("sheetTitle").textContent=title;el("sheetBody").innerHTML=html;el("overlay").classList.add("open")}
+function hideSheet(){tagSheetMode="";el("overlay").classList.remove("open")}
 var statsPeriod={month:"",months:[],year:0,expanded:false,pending:"",focusAction:""};
 function openListeningStats(){
  statsPeriod={month:"",months:[],year:0,expanded:false,pending:"",focusAction:""};
@@ -1666,9 +1672,19 @@ el("sheetBody").addEventListener("keydown",function(e){
   e.preventDefault();e.stopPropagation();statsPeriod.expanded=false;renderStatsPeriodPicker("toggle");
  }
 });
+function renderTagSheet(){
+ var tags=new Map();Object.values(songTags).forEach(function(row){(row.tags||[]).forEach(function(tag){tags.set(tag.toLowerCase(),tag)})});
+ var names=Array.from(tags.values()).sort(function(a,b){return a.localeCompare(b)});
+ var html=names.map(function(tag){return '<button class="sheet-choice" data-toggle-tag="'+esc(tag)+'"><span>'+esc(tag)+'</span><span>'+(tagFilters.has(tag.toLowerCase())?"✓":"＋")+'</span></button>'}).join("");
+ showSheet("Song tags",'<p>Select tags to filter songs. Analyze the local library on Windows to assign automatic tags.</p><button class="sheet-choice" data-clear-tags="1">Clear filters</button>'+ (html||'<p>No tags yet.</p>'));
+}
+function openTagSheet(){tagSheetMode="filter";renderTagSheet();call("requestSongTags")}
+function openTagEditor(id){tagSheetMode="edit";tagEditorId=id;showSheet("Edit tags",'<p>Up to 8 tags separated by commas.</p><input id="tagEditInput" maxlength="280" value="'+esc((songTags[id]?.tags||[]).join(", "))+'" placeholder="Hype, Chill"><button class="sheet-primary" data-save-tags="1">Save tags</button>');call("requestSongTags")}
+el("tagsTrigger").addEventListener("click",openTagSheet);
 function openTrackMenu(id){
+ tagSheetMode="";
  app.menuSong=id;var song=app.map.get(id);if(!song)return;
- var out='<button class="sheet-choice" data-play-next="1"><span>Play next</span><span>↳</span></button><p>Choose a playlist for this track. Tap again to remove it.</p>';
+ var out='<button class="sheet-choice" data-play-next="1"><span>Play next</span><span>↳</span></button>'+(app.cloud.source==="cloud"?'<button class="sheet-choice" data-edit-tags="1">Edit song tags</button>':"")+'<p>Choose a playlist for this track. Tap again to remove it.</p>';
  if(!app.playlists.length)out+='<div class="empty">Create a playlist first.</div>';
  app.playlists.forEach(function(p){
   var active=(p.ids||[]).includes(id);
@@ -2142,6 +2158,10 @@ document.addEventListener("keydown",function(e){
 el("closeSheet").addEventListener("click",hideSheet);
 el("sheetBody").addEventListener("click",function(e){
  var b=e.target.closest("button");if(!b)return;
+ if(b.dataset.editTags){openTagEditor(app.menuSong);return}
+ if(b.dataset.toggleTag){var tag=b.dataset.toggleTag.toLowerCase();tagFilters.has(tag)?tagFilters.delete(tag):tagFilters.add(tag);render();renderTagSheet();return}
+ if(b.dataset.clearTags){tagFilters.clear();render();renderTagSheet();return}
+ if(b.dataset.saveTags){var tags=Array.from(new Set(el("tagEditInput").value.split(",").map(function(t){return t.trim()}).filter(Boolean)));if(tags.length>8||tags.some(function(t){return t.length>32})){notice("Use up to 8 tags of 32 characters");return}call("setSongTags",tagEditorId,JSON.stringify(tags));hideSheet();tagSheetMode="";return}
  if(b.dataset.playNext){playNext(app.menuSong);hideSheet();return}
  if(b.dataset.add){call("togglePlaylist",b.dataset.add,app.menuSong);hideSheet();notice("Playlist updated");return}
  if(b.dataset.create){createDialog();return}
@@ -2297,6 +2317,7 @@ window.WRLD={
   var changed=source!==app.cloud.source;
   var profileChanged=(app.cloud.profile?.email||"")!==(data.profile?.email||"")||app.cloud.configured!==!!data.configured;
   if(changed||profileChanged){
+   songTags={};tagFilters.clear();tagSheetMode="";tagEditorId="";
    app.listeningMs=0;
    if(el("listeningStats")&&el("overlay").classList.contains("open"))hideSheet();
   }
@@ -2348,7 +2369,14 @@ window.WRLD={
   app.map=new Map(app.songs.map(function(s){s.id=String(s.id);return [s.id,s]}));
   app.permission=false;app.libraryLoading=loading===true;
   refreshLibraryPresentation();
-  el("shuffleAllBtn").disabled=app.songs.length===0;render();renderNow()
+  el("shuffleAllBtn").disabled=app.songs.length===0;render();renderNow();
+  if(source==="cloud"&&!loading)call("requestSongTags")
+ },
+ receiveSongTags:function(data){
+  if(app.cloud.source!=="cloud")return;
+  if(data.error){if(tagSheetMode&&el("overlay").classList.contains("open"))notice("Tag sync unavailable");return}
+  songTags=data.tags||{};if(tagFilters.size)render();
+  if(tagSheetMode==="filter"&&el("overlay").classList.contains("open"))renderTagSheet();
  },
  receiveCollections:function(data){
   var nextLikes=new Set((data.liked||[]).map(String));
