@@ -1027,6 +1027,12 @@ body.wrld-settings-open .app{width:min(100vw,var(--wrld-column));min-width:0;max
 @media(prefers-reduced-motion:reduce){.queue-magnetic-wave{animation:none!important}.song-drag-ghost{transition:none!important}}
 
 #tagsDialog [hidden]{display:none!important} #tagsOptions button[aria-pressed="true"]{color:#fff;border-color:#fff;background:rgba(255,255,255,.12)}
+.song-list .song-tags{font-size:10px;line-height:1.2;color:#c1c1c1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;font-weight:500}
+.song-list .song-info:has(.song-tags) .song-title{line-height:1.2}
+.song-list .song-info:has(.song-tags) .song-sub{line-height:1.2;margin-top:2px}
+.track-menu-tags{padding:5px 9px 8px;display:flex;flex-wrap:wrap;gap:4px}
+.track-menu-tags .song-tag-chip{padding:3px 6px;font-size:10px;line-height:1.3;border:1px solid rgba(255,255,255,.2);border-radius:5px;color:#eee;overflow-wrap:anywhere;max-width:100%}
+.track-menu-tags .song-tag-empty{font-size:10px;color:#999}
 </style>
 </head>
 <body>
@@ -1674,6 +1680,22 @@ function desktopSongOffset(index,count,viewport,center=false){
 }
 let virtualFrame=0,virtualRange='';
 const artCache=new Map();
+function songTagLabels(id){
+ if(state.cloudSource!=='cloud')return [];
+ return (songTags[id]?.tags||[]).filter(t=>typeof t==='string'&&t.trim());
+}
+function songTagIndicator(id){
+ const labels=songTagLabels(id);
+ return labels.length?`<div class="song-tags" title="${clean(labels.join(' · '))}" aria-label="Tags: ${clean(labels.join(', '))}">${clean(labels.join(' · '))}</div>`:'';
+}
+function songTagMenuSummary(id){
+ if(state.cloudSource!=='cloud')return '';
+ const labels=songTagLabels(id);
+ return `<div class="track-menu-tags" aria-label="Assigned song tags">${labels.length?labels.map(tag=>`<span class="song-tag-chip">${clean(tag)}</span>`).join(''):'<span class="song-tag-empty">No tags yet</span>'}</div>`;
+}
+function updateSongTagIndicators(){
+ if(tagFilters.size)applyFilter();else renderVirtualRows(true);
+}
 function renderVirtualRows(force=false){
  if(state.view==='settings'||state.view==='playlists')return;
  const list=$('songList'),scroller=$('listWrap'),count=state.filtered.length;
@@ -1688,7 +1710,7 @@ function renderVirtualRows(force=false){
  for(let i=first;i<last;i++){
   const t=state.filtered[i],liked=state.liked.has(t.id),row=document.createElement('div');
   row.className='song'+(t.id===state.currentId?' playing':'');row.dataset.id=t.id;row.title=t.title;
-  row.innerHTML=`<div class="song-art" data-track-id="${clean(t.id)}"></div><div class="song-info"><div class="song-title">${clean(t.title)}</div><div class="song-sub">${clean(t.artist||'Juice WRLD')} · ${clean(t.format||'Audio')}</div></div><div class="song-format" title="Song length">${Number.isFinite(t.duration)&&t.duration>0?fmt(t.duration):''}</div><button class="song-tool like-action ${liked?'is-liked':''}" data-like="${clean(t.id)}" type="button" aria-label="${liked?'Unlike':'Like'} ${clean(t.title)}" aria-pressed="${liked}">${heartSVG()}</button><button class="song-tool add-action" data-more="${clean(t.id)}" type="button" aria-label="Song options for ${clean(t.title)}">${moreSVG()}</button>`;
+  row.innerHTML=`<div class="song-art" data-track-id="${clean(t.id)}"></div><div class="song-info"><div class="song-title">${clean(t.title)}</div><div class="song-sub">${clean(t.artist||'Juice WRLD')} · ${clean(t.format||'Audio')}</div>${songTagIndicator(t.id)}</div><div class="song-format" title="Song length">${Number.isFinite(t.duration)&&t.duration>0?fmt(t.duration):''}</div><button class="song-tool like-action ${liked?'is-liked':''}" data-like="${clean(t.id)}" type="button" aria-label="${liked?'Unlike':'Like'} ${clean(t.title)}" aria-pressed="${liked}">${heartSVG()}</button><button class="song-tool add-action" data-more="${clean(t.id)}" type="button" aria-label="Song options for ${clean(t.title)}">${moreSVG()}</button>`;
   frag.appendChild(row);
  }
  // Virtual padding stands in ONLY for unmounted songs, never empty space.
@@ -2358,7 +2380,7 @@ async function fetchSongTags(){
  try{
   const result=await nativeUI().song_tags(scope);
   if(epoch!==sourceEpoch||scope!==tagScope()||serial!==tagLoadSerial)return false;
-  songTags=result.tags||{};tagCloudSynced=result.synced===true;if(tagFilters.size)applyFilter();return true;
+  songTags=result.tags||{};tagCloudSynced=result.synced===true;updateSongTagIndicators();return true;
  }catch{return false}
 }
 function tagNames(){const names=new Map();for(const row of Object.values(songTags))for(const tag of row.tags||[])names.set(tag.toLowerCase(),tag);return [...names.values()].sort((a,b)=>a.localeCompare(b))}
@@ -2415,7 +2437,7 @@ $('tagsAnalyze').addEventListener('click',async()=>{
  const status=$('tagsStatus');$('tagsAnalyze').hidden=true;$('tagsCancelScan').hidden=false;
  let done=0,failed=0,skipped=0,batch=[],total=0,decoded=0;
  const current=()=>!job.cancelled&&epoch===sourceEpoch&&scope===tagScope();
- const flush=async()=>{if(!batch.length)return;if(epoch!==sourceEpoch||scope!==tagScope())return;await nativeUI().song_tags(scope,{mode:'auto',items:batch});decoded+=batch.length;batch=[]};
+ const flush=async()=>{if(!batch.length)return;if(epoch!==sourceEpoch||scope!==tagScope())return;const result=await nativeUI().song_tags(scope,{mode:'auto',items:batch});decoded+=batch.length;batch=[];if(epoch===sourceEpoch&&scope===tagScope()&&result?.tags){songTags=result.tags;tagCloudSynced=result.synced===true;updateSongTagIndicators()}};
  try{
   status.textContent='Checking cloud tags and matching local files…';
   if(!await fetchSongTags())throw Error('Could not load the local song tag cache.');
@@ -2756,7 +2778,7 @@ function showTrackMenu(id,anchor){
   const menu=$('trackMenu');trackMenuId=id;
   const liked=state.liked.has(id);
   const playlist=activePlaylist();
-  menu.innerHTML=`<div class="track-menu-title">${clean(t.title)}</div><button data-option="next">Play next</button>${state.cloudSource==="cloud"?'<button data-option="tags">Edit song tags</button>':""}<button data-option="like">${liked?'♡ Remove from Liked':'♡ Save to Liked'}</button><div class="track-menu-label">ADD TO PLAYLIST</div>${state.playlists.length?state.playlists.map(p=>`<button data-option="playlist" data-playlist-id="${clean(p.id)}">${p.ids.includes(id)?'✓':'+'} ${clean(p.name)} ${p.ids.includes(id)?'<span class="menu-secondary">Added</span>':''}</button>`).join(''):'<p class="menu-empty">No playlists yet</p>'}<button data-option="create">+ Create new playlist</button>${playlist?.ids.includes(id)?'<div class="track-menu-separator"></div><button data-option="remove">Remove from this playlist</button>':''}`;
+  menu.innerHTML=`<div class="track-menu-title">${clean(t.title)}</div>${songTagMenuSummary(id)}<button data-option="next">Play next</button>${state.cloudSource==="cloud"?'<button data-option="tags">Edit song tags</button>':""}<button data-option="like">${liked?'♡ Remove from Liked':'♡ Save to Liked'}</button><div class="track-menu-label">ADD TO PLAYLIST</div>${state.playlists.length?state.playlists.map(p=>`<button data-option="playlist" data-playlist-id="${clean(p.id)}">${p.ids.includes(id)?'✓':'+'} ${clean(p.name)} ${p.ids.includes(id)?'<span class="menu-secondary">Added</span>':''}</button>`).join(''):'<p class="menu-empty">No playlists yet</p>'}<button data-option="create">+ Create new playlist</button>${playlist?.ids.includes(id)?'<div class="track-menu-separator"></div><button data-option="remove">Remove from this playlist</button>':''}`;
   menu.classList.remove('hidden');
   const rect=anchor.getBoundingClientRect();
   const menuW=244;
