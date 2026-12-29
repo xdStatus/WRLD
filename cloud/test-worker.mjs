@@ -253,6 +253,24 @@ const monthly=(await call("GET","/api/playback-sync?month=2026-12",null,second.b
 assert.equal(monthly.listeningMs,13000);assert.equal(monthly.trackCount,2);assert.equal(monthly.top[0].ms,10000);
 assert.equal((await call("GET","/api/playback-sync?month=2026-12",null,b.body.token)).body.report.listeningMs,0);
 assert.deepEqual((await call("GET","/api/sync")).body.data,data);
+// Tags never share collection payloads or cross Google accounts.
+const tagId="r2_"+"c".repeat(24),tagId2="r2_"+"d".repeat(24);
+const writeTags=(mode,items,token=a.body.token)=>call("POST","/api/tags",{mode,items},token);
+assert.equal((await call("GET","/api/tags",null,"test-secret")).status,403);
+assert.equal((await call("GET","/api/tags",null,"wrong")).status,401);
+assert.equal((await writeTags("auto",[{id:tagId,tags:["Hype","hype","Fast"]}])).status,200);
+assert.deepEqual((await call("GET","/api/tags",null,second.body.token)).body.tags[tagId],{tags:["hype","Fast"],manual:false});
+assert.deepEqual((await call("GET","/api/tags",null,b.body.token)).body.tags,{});
+assert.equal((await writeTags("manual",[{id:tagId,tags:["Chill"]}],second.body.token)).status,200);
+assert.equal((await writeTags("auto",[{id:tagId,tags:["Fast"]},{id:tagId2,tags:["Dynamic"]}])).status,200);
+assert.deepEqual((await call("GET","/api/tags",null,a.body.token)).body.tags[tagId],{tags:["Chill"],manual:true});
+assert.equal((await writeTags("manual",[{id:tagId,tags:[]}])).status,200);
+assert.equal((await writeTags("auto",[{id:tagId,tags:["Hype"]}])).status,200);
+assert.deepEqual((await call("GET","/api/tags",null,a.body.token)).body.tags[tagId],{tags:[],manual:true});
+assert.equal((await writeTags("auto",[{id:"local-file",tags:["Chill"]}])).status,400);
+assert.equal((await writeTags("manual",[{id:tagId,tags:["x".repeat(33)]}])).status,400);
+assert.deepEqual((await call("GET","/api/sync",null,a.body.token)).body.data,guestData);
+console.log("Song tags: Google isolation, manual edits, auto resume, validation and collection independence passed.");
 await google('logout',null,a.body.token);
 assert.equal((await call('GET','/api/sync',null,a.body.token)).status,401);
 assert.deepEqual((await call('GET','/api/sync',null,second.body.token)).body.data,guestData);
