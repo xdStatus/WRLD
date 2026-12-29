@@ -1,5 +1,10 @@
 """Account-scoped tag synchronization and conservative local/cloud matching."""
 import json
+import hashlib
+import re
+import threading
+import time
+import uuid
 from pathlib import PurePosixPath
 from urllib.request import Request
 from urllib.error import HTTPError, URLError
@@ -13,7 +18,7 @@ def _record(scope):
         raise ValueError("Google account changed or is not signed in.")
     return record
 
-def request_tags(scope, payload=None):
+def _remote_tags(scope, payload=None):
     record = _record(scope)
     url = WORKER_ORIGIN + "/api/tags"
     data = json.dumps(payload, separators=(",", ":")).encode("utf-8") if payload is not None else None
@@ -38,6 +43,111 @@ def request_tags(scope, payload=None):
     if not isinstance(result, dict):
         raise ValueError("Invalid tag response.")
     return result
+
+# Tag data is account-scoped and survives WebView/port changes. Pending edits
+# remain local while the Worker is offline or has not been deployed yet.
+_CACHE_LOCK = threading.RLock()
+_RETRY_AFTER = {}
+_ID = re.compile(r"^r2_[0-9a-f]{24}$")
+
+def _cache_file(scope):
+    from player import CONFIG_DIR
+    return CONFIG_DIR / ("song-tags-" + hashlib.sha256(scope.encode()).hexdigest() + ".json")
+
+def _load_cache(path):
+    if not path.exists():
+        return {"tags": {}, "pending": {}}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not all(isinstance(data.get(k), dict) for k in ("tags", "pending")):
+        raise ValueError("The local tag cache is invalid.")
+    return data
+
+def _save_cache(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
+    try:
+        temp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+def _validated_edits(payload):
+    mode = payload.get("mode")
+    items = payload.get("items")
+    if mode not in ("auto", "manual") or not isinstance(items, list) or not 1 <= len(items) <= (20 if mode == "auto" else 1):
+        raise ValueError("Invalid tag batch.")
+    result = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("Invalid song tags.")
+        track, labels = item.get("id"), item.get("tags")
+        if not isinstance(track, str) or not _ID.fullmatch(track) or not isinstance(labels, list) or len(labels) > 8:
+            raise ValueError("Invalid song tags.")
+        clean = []
+        for label in labels:
+            if not isinstance(label, str) or not 1 <= len(label.strip()) <= 32 or any(ord(ch) < 32 for ch in label):
+                raise ValueError("Invalid tag.")
+            label = label.strip()
+            if label.casefold() not in [x.casefold() for x in clean]:
+                clean.append(label)
+        result.append((track, {"tags": clean, "manual": mode == "manual"}))
+    return result
+
+def request_tags(scope, payload=None):
+    _record(scope)
+    with _CACHE_LOCK:
+        path = _cache_file(scope)
+        data = _load_cache(path)
+        if payload is not None:
+            for track, row in _validated_edits(payload):
+                if not row["manual"] and track in data["tags"]:
+                    continue
+                data["tags"][track] = row
+                data["pending"][track] = row
+            if len(data["tags"]) > 5000:
+                raise ValueError("Song tag limit exceeded.")
+            _record(scope)
+            _save_cache(path, data)
+        synced = False
+        if time.monotonic() >= _RETRY_AFTER.get(scope, 0):
+            try:
+                remote = _remote_tags(scope).get("tags")
+                if not isinstance(remote, dict):
+                    raise ValueError("Invalid cloud song tags.")
+                # Cloud wins over previously synchronized rows. Unsent automatic
+                # rows never overwrite remote edits or existing classifications.
+                for track, row in list(data["pending"].items()):
+                    if not row["manual"] and track in remote:
+                        del data["pending"][track]
+                uploaded = False
+                for manual in (True, False):
+                    batch = [(k, v) for k, v in data["pending"].items() if v["manual"] == manual]
+                    step = 1 if manual else 20
+                    for pos in range(0, len(batch), step):
+                        group = batch[pos:pos+step]
+                        answer = _remote_tags(scope, {"mode": "manual" if manual else "auto", "items": [{"id": k, "tags": v["tags"]} for k, v in group]})
+                        if answer.get("ok") is not True:
+                            raise ValueError("Tag sync was not acknowledged.")
+                        uploaded = True
+                        for k, v in group:
+                            remote[k] = v
+                            del data["pending"][k]
+                        data["tags"] = {**remote, **data["pending"]}
+                        _record(scope)
+                        _save_cache(path, data)
+                # Refresh to observe server-side insert-if-absent decisions.
+                final = _remote_tags(scope).get("tags") if uploaded else remote
+                if not isinstance(final, dict):
+                    raise ValueError("Invalid cloud song tags.")
+                data["tags"] = {**final, **data["pending"]}
+                _record(scope)
+                _save_cache(path, data)
+                synced = not data["pending"]
+                _RETRY_AFTER.pop(scope, None)
+            except (ValueError, OSError, json.JSONDecodeError):
+                _record(scope)
+                _RETRY_AFTER[scope] = time.monotonic() + 30
+        return {"tags": data["tags"], "synced": synced, "pending": len(data["pending"]), "ok": True}
 
 def match_local_tracks(local, cloud):
     """Never match by title alone. Require unique filename plus exact byte size."""
