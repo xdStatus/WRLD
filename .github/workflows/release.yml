@@ -65,6 +65,10 @@ jobs:
         if: steps.release.outputs.publish == 'true'
         run: python -m unittest discover -s tests -p test_cloud_sync_transport.py -v
 
+      - name: Test song tagging and local cache
+        if: steps.release.outputs.publish == 'true'
+        run: python -m unittest discover -s tests -p test_song_tags.py -v
+
       - name: Test Windows cloud collections and conflict handling
         if: steps.release.outputs.publish == 'true'
         run: python -m unittest discover -s tests -p test_cloud_collections.py -v
@@ -124,7 +128,7 @@ jobs:
         if: steps.release.outputs.publish == 'true'
         shell: pwsh
         run: |
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name WRLD --icon web/favicon.ico --add-data "web;web" --collect-all webview --collect-all truststore --hidden-import clr --hidden-import webview.platforms.edgechromium --hidden-import cloud_backend --hidden-import cloud_sync --hidden-import cloud_collections native.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name WRLD --icon web/favicon.ico --add-data "web;web" --collect-all webview --collect-all truststore --hidden-import clr --hidden-import webview.platforms.edgechromium --hidden-import cloud_backend --hidden-import cloud_sync --hidden-import cloud_collections --hidden-import song_tags native.py
 
       - name: Check packaged EXE starts before publishing
         if: steps.release.outputs.publish == 'true'
@@ -161,5 +165,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ steps.release.outputs.tag }}"
-          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Removed artificial top and bottom scrolling gaps from the song list. Song centering and alphabet jumps now stop at the natural first and last track boundaries."
+          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Adds automatic local-audio song tagging, manual tags, tag filters and filtered shuffle. Tags are saved on this PC and are queued for cloud sync once the tags backend is deployed. Enable the local player and choose Tags > Analyze untagged songs while viewing the cloud library."
           if ($LASTEXITCODE -ne 0) { throw "Windows release publication failed" }
