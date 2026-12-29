@@ -54,7 +54,7 @@ class LyricsTests(unittest.TestCase):
                 lyrics.clear_generated("one")
             self.assertTrue(lyrics.get("one",a,False)["missing"])
             self.assertTrue(lyrics.get("one",b,False)["manual"])
-            self.assertFalse(lyrics.get("two",a,False)["missing"])
+            self.assertEqual(lyrics.get("two",a,False)["lines"],lines)
             cache=song_tags._load_cache(song_tags._cache_file("one"))
             self.assertEqual(set(cache["tags"]),{b})
             self.assertEqual(set(cache["pending"]),{b})
