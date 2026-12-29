@@ -158,6 +158,18 @@ class NativeAPI:
             raise ValueError("Complete Google setup first.")
         return playback_request(scope, payload, month)
 
+    def song_tags(self, scope, payload=None):
+        from song_tags import request_tags
+        if not get_setup()["complete"]:
+            raise ValueError("Complete Google setup first.")
+        return request_tags(scope, payload)
+
+    def tag_scan_plan(self, scope):
+        from song_tags import scan_plan
+        if not get_setup()["complete"]:
+            raise ValueError("Complete Google setup first.")
+        return scan_plan(scope)
+
     def prefetch_cloud(self, ids):
         from cloud_backend import prefetch_tracks
         prefetch_tracks(ids)
