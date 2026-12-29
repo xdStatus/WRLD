@@ -1076,7 +1076,7 @@ body.wrld-settings-open .app{width:min(100vw,var(--wrld-column));min-width:0;max
         <div class="meta">
           <button class="playlist-manage hidden" id="renamePlaylistBtn" title="Rename playlist" type="button">Rename</button>
           <button class="playlist-manage hidden" id="deletePlaylistBtn" title="Delete playlist" type="button">Delete</button>
-          <div id="sortControl" class="sort-tools"><button type="button" id="sortTrigger" aria-expanded="false" aria-haspopup="menu">Sort ↕</button><select id="sortSelect" hidden aria-label="Sort songs"><option value="title">Title</option><option value="duration">Length</option><option value="added">Date added</option><option value="artist">Artist</option><option value="format">Format</option></select><button type="button" id="sortReverse" hidden aria-label="Reverse sort direction">↕</button></div>
+          <button id="tagsBtn" class="playlist-manage" type="button" hidden>Tags</button><div id="sortControl" class="sort-tools"><button type="button" id="sortTrigger" aria-expanded="false" aria-haspopup="menu">Sort ↕</button><select id="sortSelect" hidden aria-label="Sort songs"><option value="title">Title</option><option value="duration">Length</option><option value="added">Date added</option><option value="artist">Artist</option><option value="format">Format</option></select><button type="button" id="sortReverse" hidden aria-label="Reverse sort direction">↕</button></div>
 <span id="countText">0 songs</span>
           <span id="formatText">Local audio only</span>
         </div>
@@ -1259,6 +1259,7 @@ function setCloudConnectionStatus(message,mode='idle'){
  renderCloudKeyControls();
 }
 let trackIndex=new Map();
+let songTags={}, tagFilters=new Set(),tagEditor=null,tagScan=null,tagLoadSerial=0;
 const state = {cloudSource:'local',tracks:[], filtered:[], currentId:null, playOrder:[],playIndex:-1,rolling:null, folder:'', query:'', volume:0.10, view:'all', activePlaylist:null, liked:new Set(), playlists:[], collectionsReady:false, repeatMode:'off',sort:'title',sortReversed:false,history:[],settings:{fadeIn:false,fadeOut:false,gapless:true,fadeDurationMs:2000,luckEnabled:false,luckMultiplier:1}};
 try{const saved=localStorage.getItem('wrld-repeat-mode');if(['off','all','one'].includes(saved))state.repeatMode=saved}catch{}
 try{
@@ -1687,7 +1688,7 @@ $('listWrap').addEventListener('scroll',scheduleVirtualRows,{passive:true});
 window.addEventListener('resize',()=>renderVirtualRows(true),{passive:true});
 function applyFilter(){
   const q=state.query.trim().toLowerCase();
-  const matches=t=>!q||[t.title,t.artist,t.album,t.relative].join(' ').toLowerCase().includes(q);
+  const matches=t=>matchesSongTags(t.id)&&(!q||[t.title,t.artist,t.album,t.relative].join(' ').toLowerCase().includes(q));
   const playlist=activePlaylist();
   let source;
   if(state.view==='liked')source=state.tracks.filter(t=>state.liked.has(t.id));
@@ -1696,6 +1697,8 @@ function applyFilter(){
   else source=state.tracks;
   state.filtered=state.view==='playlist'||state.view==='history'?source.filter(matches):sortTracks(source.filter(matches));
   const settingsView=state.view==='settings',gridView=state.view==='playlists';
+  $('tagsBtn').hidden=state.cloudSource!=='cloud'||settingsView||gridView;
+  $('tagsBtn').textContent=tagFilters.size?'Tags ('+tagFilters.size+')':'Tags';
   $('sortControl').classList.toggle('hidden',settingsView||state.view==='history'||state.view==='playlist'||gridView);
   const list=$('songList');
   // A fresh render invalidates the cached virtual range.
@@ -1900,6 +1903,7 @@ function prefetchUpcoming(){
 }
 function shuffleAll(automatic=false){
  const ids=state.tracks.map(t=>t.id);
+ if(tagFilters.size){const matching=ids.filter(matchesSongTags);ids.splice(0,ids.length,...matching);}
  if(!ids.length){toast('No songs to shuffle');return}
  state.rolling=new RollingPool(ids,state.cloudSource==="cloud"?state.history.slice(0,50):[]);state.playIndex=-1;state.playOrder=[];
  const id=state.rolling.take(state.liked,state.settings.luckEnabled?state.settings.luckMultiplier*.025:null);
@@ -2331,11 +2335,105 @@ function renderSetup(){
  renderCloudKeyControls();
  return stage;
 }
+
+// Tags are a separate, account-scoped data set. Local files never leave this PC.
+function matchesSongTags(id){return !tagFilters.size||[...tagFilters].every(t=>(songTags[id]?.tags||[]).some(x=>x.toLowerCase()===t))}
+function tagScope(){return state.cloudSource==='cloud'?account.playbackScope:null}
+async function fetchSongTags(){
+ const scope=tagScope(),epoch=sourceEpoch,serial=++tagLoadSerial;if(!scope||!nativeUI()?.song_tags)return false;
+ try{
+  const result=await nativeUI().song_tags(scope);
+  if(epoch!==sourceEpoch||scope!==tagScope()||serial!==tagLoadSerial)return false;
+  songTags=result.tags||{};if(tagFilters.size)applyFilter();return true;
+ }catch{return false}
+}
+function tagNames(){const names=new Map();for(const row of Object.values(songTags))for(const tag of row.tags||[])names.set(tag.toLowerCase(),tag);return [...names.values()].sort((a,b)=>a.localeCompare(b))}
+function renderTagOptions(){
+ const node=$('tagsOptions');node.replaceChildren();
+ for(const tag of tagNames()){const b=document.createElement('button');b.type='button';b.textContent=(tagFilters.has(tag.toLowerCase())?'✓ ':'')+tag;b.setAttribute('aria-pressed',String(tagFilters.has(tag.toLowerCase())));b.onclick=()=>{const key=tag.toLowerCase();tagFilters.has(key)?tagFilters.delete(key):tagFilters.add(key);renderTagOptions();applyFilter()};node.append(b)}
+ if(tagFilters.size){const b=document.createElement('button');b.type='button';b.textContent='Clear filters';b.onclick=()=>{tagFilters.clear();renderTagOptions();applyFilter()};node.append(b)}
+}
+async function openSongTags(id=null){
+ if(!tagScope())return;tagEditor=id;$('tagsTitle').textContent=id?'Edit tags · '+(trackById(id)?.title||'Song'):'Song tags';
+ $('tagsEdit').hidden=!id;$('tagsSave').hidden=!id;$('tagsAnalyze').hidden=!!id||!!tagScan;$('tagsCancelScan').hidden=!tagScan;
+ $('tagsOptions').hidden=!!id;$('tagsStatus').textContent='Loading tags…';if(!$('tagsDialog').open)$('tagsDialog').showModal();
+ const ok=await fetchSongTags();
+ if(!$('tagsDialog').open||tagEditor!==id)return;
+ $('tagsStatus').textContent=ok?(id?'Up to 8 tags, separated by commas.':'Select tags to filter your library.'): 'Tag sync is unavailable. The cloud update may be required.';
+ if(id)$('tagsEdit').value=(songTags[id]?.tags||[]).join(', ');else renderTagOptions();
+}
+$('tagsBtn').addEventListener('click',()=>openSongTags());
+$('tagsClose').addEventListener('click',()=>$('tagsDialog').close());
+$('tagsCancelScan').addEventListener('click',()=>{if(tagScan)tagScan.cancelled=true});
+$('tagsSave').addEventListener('click',async()=>{
+ const id=tagEditor,scope=tagScope(),epoch=sourceEpoch;if(!id||!scope)return;
+ const tags=[...new Set($('tagsEdit').value.split(',').map(t=>t.trim()).filter(Boolean))];
+ if(tags.length>8||tags.some(t=>t.length>32)){ $('tagsStatus').textContent='Use up to 8 tags of 32 characters each.';return }
+ try{await nativeUI().song_tags(scope,{mode:'manual',items:[{id,tags}]});if(epoch===sourceEpoch&&scope===tagScope()){await fetchSongTags();$('tagsDialog').close();applyFilter();toast('Tags saved')}}catch(e){$('tagsStatus').textContent=e.message||'Could not save tags'}
+});
+function classifySongAudio(buffer){
+ // Heuristic acoustic descriptors, not lyrical or emotional classification.
+ const sr=buffer.sampleRate, x=buffer.getChannelData(0), step=Math.max(1,Math.floor(sr/11025)), rate=sr/step;
+ const frame=Math.max(50,Math.round(rate*.05)), energies=[],onsets=[];
+ let bass=0,power=0,low=0,prev=0;const alpha=1-Math.exp(-2*Math.PI*180/rate);
+ const maxSamples=45*sr,starts=[0,Math.max(0,Math.floor((x.length-maxSamples)/2)),Math.max(0,x.length-maxSamples)];
+ for(const start of new Set(starts)){let n=0,s=0;low=0;prev=0;
+  for(let i=start;i<Math.min(x.length,start+maxSamples);i+=step){const v=x[i];low+=alpha*(v-low);bass+=low*low;power+=v*v;s+=v*v;if(++n===frame){const e=Math.sqrt(s/n);energies.push(e);onsets.push(Math.max(0,e-prev));prev=e;n=0;s=0}}
+ }
+ if(!energies.length||power<=1e-10)return ['Quiet'];
+ const sorted=energies.slice().sort((a,b)=>a-b),p=q=>sorted[Math.floor((sorted.length-1)*q)],rms=p(.7),tags=[];
+ // Onset autocorrelation across 0.28–0.95-second lags, with confidence gate.
+ let best=0,lag=0,mean=onsets.reduce((a,b)=>a+b,0)/onsets.length;
+ const y=onsets.map(v=>v-mean);
+ for(let k=6;k<=19;k++){let dot=0,aa=0,bb=0;for(let i=k;i<y.length;i++){dot+=y[i]*y[i-k];aa+=y[i]*y[i];bb+=y[i-k]*y[i-k]}const score=dot/Math.sqrt(aa*bb||1);if(score>best){best=score;lag=k}}
+ const bpm=best>.24&&lag?1200/lag:0;
+ if(bpm>=120)tags.push('Fast');else if(bpm>0&&bpm<=90)tags.push('Slow');
+ if(rms>=.18)tags.push('High Energy');else if(rms<.09)tags.push('Chill');
+ if(rms>=.18&&bpm>=120)tags.push('Hype');
+ if(bass/power>.5)tags.push('Bass Heavy');
+ if(p(.9)/(p(.2)+.005)>4)tags.push('Dynamic');
+ if(!tags.length)tags.push('Balanced');
+ return tags;
+}
+$('tagsAnalyze').addEventListener('click',async()=>{
+ if(tagScan||!tagScope())return;
+ const scope=tagScope(),epoch=sourceEpoch,job={cancelled:false};tagScan=job;
+ const status=$('tagsStatus');$('tagsAnalyze').hidden=true;$('tagsCancelScan').hidden=false;
+ let done=0,failed=0,skipped=0,batch=[],total=0,decoded=0;
+ const current=()=>!job.cancelled&&epoch===sourceEpoch&&scope===tagScope();
+ const flush=async()=>{if(!batch.length)return;if(epoch!==sourceEpoch||scope!==tagScope())return;await nativeUI().song_tags(scope,{mode:'auto',items:batch});decoded+=batch.length;batch=[]};
+ try{
+  status.textContent='Checking cloud tags and matching local files…';
+  if(!await fetchSongTags())throw Error('Deploy the cloud tags update before scanning.');
+  const plan=await nativeUI().tag_scan_plan(scope);if(!current())return;
+  const pending=plan.items.filter(x=>!Object.prototype.hasOwnProperty.call(songTags,x.cloudId));total=pending.length;skipped=plan.unmatched;
+  for(const item of pending){
+   if(!current())break;
+   try{if(item.bytes>50*1024*1024)throw Error('File too large');
+    const response=await fetch('/media/'+encodeURIComponent(item.localId));if(!response.ok)throw Error('Local audio unavailable');
+    const bytes=await response.arrayBuffer();if(bytes.byteLength!==item.bytes)throw Error('Local file changed');
+    if(!current())break;
+    const decoder=new OfflineAudioContext(1,1,11025);
+    const audio=await decoder.decodeAudioData(bytes);
+    if(audio.duration>1200)throw Error('Long file');
+    const tags=classifySongAudio(audio);
+    if(!current())break;
+    batch.push({id:item.cloudId,tags});
+   }catch{failed++}
+   done++;status.textContent='Analyzing '+done+' / '+total+' · '+failed+' skipped';
+   if(batch.length>=10)await flush();
+   await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  await flush();await fetchSongTags();if(epoch===sourceEpoch&&scope===tagScope()){status.textContent=(job.cancelled?'Paused. ':'Finished. ')+decoded+' tagged · '+failed+' could not analyze · '+skipped+' unmatched. Run again to resume.';renderTagOptions()}
+ }catch(e){if(epoch===sourceEpoch)status.textContent=e.message||'Tag scan failed.'}
+ finally{if(tagScan===job)tagScan=null;$('tagsAnalyze').hidden=!!tagEditor;$('tagsCancelScan').hidden=true}
+});
+
 function clearSourceState(){
  if(cloudContinuity){persistCloudContinuity();clearTimeout(cloudContinuity.timer);cloudContinuity=null;}
  if($("cloudStatsDialog").open)$("cloudStatsDialog").close();
  endDesktopDrag();++sourceEpoch;resetPlayback();
- state.tracks=[];trackIndex=new Map();state.filtered=[];state.liked=new Set();state.playlists=[];state.history=[];state.collectionsReady=false;state.activePlaylist=null;state.folder='';
+ songTags={};tagFilters.clear();tagLoadSerial++;if(tagScan)tagScan.cancelled=true;if($('tagsDialog').open)$('tagsDialog').close();state.tracks=[];trackIndex=new Map();state.filtered=[];state.liked=new Set();state.playlists=[];state.history=[];state.collectionsReady=false;state.activePlaylist=null;state.folder='';
  artCache.clear();if(state.view==='playlist')state.view='all';
  applyFilter();syncTrackUI();
 }
@@ -2354,7 +2452,7 @@ async function selectLibrarySource(source,force=false){
   if(epoch!==sourceEpoch)return;
   try{const saved=JSON.parse(localStorage.getItem('wrld-desktop-history-v1')||'[]');state.history=Array.isArray(saved)?saved.slice(0,50):[]}catch{}
  }
- await Promise.all([loadTracks(),fetchCollections()]);
+ await Promise.all([loadTracks(),fetchCollections(),source==='cloud'?fetchSongTags():Promise.resolve()]);
  if(epoch===sourceEpoch&&source==="cloud"&&cloudContinuity)await pulseCloudContinuity(true,true);
  // The cloud collections snapshot includes history.
 }
@@ -2644,7 +2742,7 @@ function showTrackMenu(id,anchor){
   const menu=$('trackMenu');trackMenuId=id;
   const liked=state.liked.has(id);
   const playlist=activePlaylist();
-  menu.innerHTML=`<div class="track-menu-title">${clean(t.title)}</div><button data-option="next">Play next</button><button data-option="like">${liked?'♡ Remove from Liked':'♡ Save to Liked'}</button><div class="track-menu-label">ADD TO PLAYLIST</div>${state.playlists.length?state.playlists.map(p=>`<button data-option="playlist" data-playlist-id="${clean(p.id)}">${p.ids.includes(id)?'✓':'+'} ${clean(p.name)} ${p.ids.includes(id)?'<span class="menu-secondary">Added</span>':''}</button>`).join(''):'<p class="menu-empty">No playlists yet</p>'}<button data-option="create">+ Create new playlist</button>${playlist?.ids.includes(id)?'<div class="track-menu-separator"></div><button data-option="remove">Remove from this playlist</button>':''}`;
+  menu.innerHTML=`<div class="track-menu-title">${clean(t.title)}</div><button data-option="next">Play next</button>${state.cloudSource==="cloud"?'<button data-option="tags">Edit song tags</button>':""}<button data-option="like">${liked?'♡ Remove from Liked':'♡ Save to Liked'}</button><div class="track-menu-label">ADD TO PLAYLIST</div>${state.playlists.length?state.playlists.map(p=>`<button data-option="playlist" data-playlist-id="${clean(p.id)}">${p.ids.includes(id)?'✓':'+'} ${clean(p.name)} ${p.ids.includes(id)?'<span class="menu-secondary">Added</span>':''}</button>`).join(''):'<p class="menu-empty">No playlists yet</p>'}<button data-option="create">+ Create new playlist</button>${playlist?.ids.includes(id)?'<div class="track-menu-separator"></div><button data-option="remove">Remove from this playlist</button>':''}`;
   menu.classList.remove('hidden');
   const rect=anchor.getBoundingClientRect();
   const menuW=244;
@@ -2658,6 +2756,7 @@ $('trackMenu').addEventListener('click',async e=>{
   const playlistId=opt.dataset.playlistId;
   closeTrackMenu();if(!id)return;
   if(option==='next')return playNext(id);
+  if(option==='tags')return openSongTags(id);
   if(option==='like')return changeLike(id,!state.liked.has(id));
   if(option==='create')return openPlaylistDialog('create',null,id);
   if(option==='playlist'){
