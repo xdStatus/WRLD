@@ -405,6 +405,15 @@ def run_desktop() -> None:
 
 
 def main() -> int:
+    if '--pilot-runtime-probe' in sys.argv:
+        import numpy as np
+        import onnxruntime as ort
+        import soundfile as sf
+        from scipy.signal import resample_poly
+        assert 'CPUExecutionProvider' in ort.get_available_providers()
+        assert 'WAV' in sf.available_formats()
+        assert len(resample_poly(np.zeros(20), 1, 2)) == 10
+        return 0
     if '--startup-probe' in sys.argv:
         # Fast packaging smoke test, without opening the music library or UI.
         # Run by both GitHub Actions and the update installer.

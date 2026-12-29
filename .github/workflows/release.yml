@@ -145,9 +145,8 @@ jobs:
         run: |
           python scripts/stage_lyrics_runtime.py
           python scripts/test_lyrics_runtime.py
-          python scripts/stage_lyrics_pilot.py
           python -m unittest discover -s tests -p test_lyrics_pilot.py -v
-          python scripts/test_lyrics_pilot_runtime.py
+          python scripts/test_lyrics_progress_runtime.py
 
       - name: Verify compact Windows browser layout and direct playback
         if: steps.release.outputs.publish == 'true'
@@ -183,6 +182,14 @@ jobs:
             $process.Dispose()
           }
 
+      - name: Probe packaged pilot audio dependencies
+        if: steps.release.outputs.publish == 'true'
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath dist/WRLD.exe -ArgumentList '--pilot-runtime-probe' -PassThru
+          if (-not $process.WaitForExit(60000)) { $process.Kill(); throw 'Packaged pilot probe timed out' }
+          if ($process.ExitCode -ne 0) { throw 'Packaged pilot probe failed' }
+
       - name: Make release checksum
         if: steps.release.outputs.publish == 'true'
         shell: pwsh
@@ -198,5 +205,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ steps.release.outputs.tag }}"
-          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" "pilot-assets/ggml-medium.en-q5_0.bin" "pilot-assets/UVR-MDX-NET-Voc_FT.onnx" "pilot-assets/PILOT-MODELS-NOTICE.txt" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Five-song local-only lyrics accuracy pilot: vocals isolated with UVR MDX-Net and medium English Whisper transcriber, confidence flags, cancel and review. Models download once on request; no lyrics or tags saved or synced. Automatic scanning remains paused."
+          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Adds a stage progress bar for the five-song accuracy pilot, with percentage for download, separation and transcriber-reported progress; verified models are reused from v2.0.45."
           if ($LASTEXITCODE -ne 0) { throw "Windows release publication failed" }

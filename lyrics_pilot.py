@@ -36,6 +36,9 @@ def cached_model(name, event, progress):
     try:
         digest=hashlib.sha256();count=0
         with _open_https(Request(ASSET_ORIGIN+name,headers={"User-Agent":"WRLD-Windows","Accept":"application/octet-stream"}),timeout=45) as response,tmp.open("wb") as out:
+            try:total=int(response.headers.get('Content-Length','0'))
+            except (TypeError,ValueError):total=0
+            if not 0<total<=limit:total=0
             while True:
                 cancelled(event)
                 block=response.read(512*1024)
@@ -43,7 +46,7 @@ def cached_model(name, event, progress):
                 count+=len(block)
                 if count>limit:raise ValueError("Pilot model exceeds expected size.")
                 digest.update(block);out.write(block)
-                progress("Downloading "+name,round(count/1_000_000,1),round(limit/1_000_000,1),"MB")
+                progress("Downloading "+name,round(count/1_000_000,1),round(total/1_000_000,1),"MB")
         if digest.hexdigest()!=expected:raise ValueError("Pilot model checksum failed. Retry download.")
         os.replace(tmp,target)
         return target
@@ -78,6 +81,7 @@ def separate(path, model, output, event, progress):
     import soundfile as sf
     from scipy.signal import resample_poly
     import onnxruntime as ort
+    progress("Decoding local recording",0,0,"")
     info=sf.info(str(path))
     if info.duration>MAX_SECONDS or info.channels not in (1,2):
         raise ValueError("Pilot supports mono/stereo recordings up to ten minutes.")
@@ -91,6 +95,7 @@ def separate(path, model, output, event, progress):
     if peak<0.0001:raise ValueError("Recording has no audible signal.")
     audio=audio/peak
     options=ort.SessionOptions();options.intra_op_num_threads=max(1,min(4,(os.cpu_count() or 2)//2));options.inter_op_num_threads=1
+    cancelled(event);progress("Loading vocal model",0,0,"")
     session=ort.InferenceSession(str(model),sess_options=options,providers=["CPUExecutionProvider"])
     input_name=session.get_inputs()[0].name
     step=CHUNK-2*MARGIN
@@ -106,6 +111,7 @@ def separate(path, model, output, event, progress):
         wave=_waveform(result,win)
         n=min(step,length-start);vocals[:,start:start+n]=wave[:,MARGIN:MARGIN+n]
     cancelled(event)
+    progress("Preparing isolated vocals",0,0,"")
     mono=vocals.mean(axis=0)
     mono=resample_poly(mono,160,441).astype(np.float32)
     if not np.isfinite(mono).all() or np.max(np.abs(mono))<0.0001:raise ValueError("No vocals detected.")
@@ -133,8 +139,15 @@ def review(full,duration):
 
 def run_whisper(runtime,model,wave,output,event,progress):
     progress("Transcribing isolated vocals",0,0,"")
-    args=[str(runtime/"whisper-cli.exe"),"-m",str(model),"-f",str(wave),"-l","en","-t",str(max(1,min(4,(os.cpu_count() or 2)//2))),"-ng","-ml","80","-ojf","-of",str(output),"-bs","5","-nf"]
-    proc=subprocess.Popen(args,cwd=str(runtime),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+    args=[str(runtime/"whisper-cli.exe"),"-m",str(model),"-f",str(wave),"-l","en","-t",str(max(1,min(4,(os.cpu_count() or 2)//2))),"-ng","-ml","80","-ojf","-of",str(output),"-bs","5","-nf","-pp"]
+    proc=subprocess.Popen(args,cwd=str(runtime),stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+    def read_progress():
+        for line in iter(proc.stderr.readline,b""):
+            match=re.search(rb"progress\s*=\s*(\d{1,3})\s*%",line)
+            if match:
+                percent=min(100,int(match.group(1)))
+                progress("Transcribing isolated vocals",percent,100,"%")
+    reader=threading.Thread(target=read_progress,daemon=True);reader.start()
     try:
         import time
         deadline=time.monotonic()+1800
@@ -144,6 +157,8 @@ def run_whisper(runtime,model,wave,output,event,progress):
         if proc.returncode:raise ValueError("Whisper could not transcribe the isolated vocals.")
     finally:
         if proc.poll() is None:proc.kill();proc.wait()
+        reader.join(timeout=2)
+        if proc.stderr:proc.stderr.close()
     path=output.with_suffix(".json")
     if not path.is_file() or path.stat().st_size>12_000_000:raise ValueError("Transcription output unavailable.")
     return json.loads(path.read_text(encoding="utf-8"))
