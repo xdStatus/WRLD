@@ -199,6 +199,10 @@ class NativeAPI:
         from lyrics_store import summaries
         return summaries(scope)
 
+    def lyrics_clear_generated(self, scope):
+        from lyrics_store import clear_generated
+        return clear_generated(scope)
+
     def lyrics_sync_pending(self, scope):
         from lyrics_store import sync_pending
         return sync_pending(scope)

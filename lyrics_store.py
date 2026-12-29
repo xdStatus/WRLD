@@ -115,6 +115,31 @@ def _remote(scope,id,row=None):
     if type(value.get("manual")) is not bool:raise ValueError("Invalid synced lyrics.")
     return {"lines":validate_lines(value.get("lines")),"manual":value["manual"]}
 
+def clear_generated(scope):
+    """Remove only automatically generated lyrics and tags from the signed-in profile."""
+    from cloud_backend import _https_opener, WORKER_ORIGIN
+    from song_tags import clear_generated_cache
+    rec=_account(scope)
+    if not _scan_lock.acquire(blocking=False):
+        raise ValueError("Pause the scan and wait for the current song to finish.")
+    try:
+        with _lock:
+            url=WORKER_ORIGIN+"/api/lyrics"
+            req=Request(url,method="DELETE",headers={"Authorization":"Bearer "+rec["token"],"Accept":"application/json"})
+            with _https_opener.open(req,timeout=15) as response:
+                if response.geturl()!=url:raise ValueError("Unexpected reset redirect.")
+                result=json.loads(response.read(4096))
+            _account(scope)
+            if result.get("cleared") is not True:raise ValueError("Cloud reset not acknowledged.")
+            with closing(_db(scope)) as conn:
+                conn.execute("DELETE FROM lyrics WHERE manual=0")
+                conn.commit()
+            clear_generated_cache(scope)
+            _retry.pop(scope,None)
+            return result
+    finally:
+        _scan_lock.release()
+
 def get(scope,id,sync=True):
     _account(scope);_id(id)
     with _lock:
@@ -126,6 +151,9 @@ def get(scope,id,sync=True):
                     if remote is not None:
                         _write(conn,id,remote["lines"],remote["manual"],False)
                         row=_read(conn,id)
+                    elif row and not row["pending"] and not row["manual"]:
+                        conn.execute("DELETE FROM lyrics WHERE id=? AND manual=0",(id,))
+                        conn.commit();row=None
                     _retry.pop(scope,None)
                 except Exception:
                     _retry[scope]=time.monotonic()+60

@@ -33,4 +33,30 @@ class LyricsTests(unittest.TestCase):
             self.assertEqual(lyrics.get("scope-a",a,False)["lines"],manual)
             self.assertTrue(lyrics.summaries("scope-a")[a]["manual"])
 
+    def test_clear_generated_keeps_manual_and_other_account(self):
+        import sys,types,json
+        from unittest.mock import MagicMock
+        import song_tags,cloud_backend
+        a,b="r2_"+"a"*24,"r2_"+"b"*24
+        lines=[{"start":0,"end":1000,"text":"Synthetic speech"}]
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules,{"player":types.SimpleNamespace(CONFIG_DIR=Path(tmp))}), patch.object(lyrics,"_account",return_value={"token":"private"}), patch.object(lyrics,"_remote",side_effect=OSError("offline")), patch.object(song_tags,"_record"):
+            lyrics.save("one",a,lines,False)
+            lyrics.save("one",b,lines,True)
+            lyrics.save("two",a,lines,False)
+            rows={a:{"tags":["Hype"],"manual":False},b:{"tags":["Sad"],"manual":True}}
+            song_tags._save_cache(song_tags._cache_file("one"),{"tags":rows,"pending":rows})
+            response=MagicMock()
+            response.geturl.return_value=cloud_backend.WORKER_ORIGIN+"/api/lyrics"
+            response.read.return_value=json.dumps({"cleared":True,"lyrics":1,"tags":1}).encode()
+            opener=MagicMock()
+            opener.open.return_value.__enter__.return_value=response
+            with patch.object(cloud_backend,"_https_opener",opener):
+                lyrics.clear_generated("one")
+            self.assertTrue(lyrics.get("one",a,False)["missing"])
+            self.assertTrue(lyrics.get("one",b,False)["manual"])
+            self.assertFalse(lyrics.get("two",a,False)["missing"])
+            cache=song_tags._load_cache(song_tags._cache_file("one"))
+            self.assertEqual(set(cache["tags"]),{b})
+            self.assertEqual(set(cache["pending"]),{b})
+
 if __name__=="__main__":unittest.main()

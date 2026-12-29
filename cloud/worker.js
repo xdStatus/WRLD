@@ -491,12 +491,20 @@ function validateLyrics(lines){
 }
 async function songLyrics(request,env,identity,url){
  if(!env.SYNC_DB)return error("Lyrics sync unavailable",503);
- if(!["GET","POST"].includes(request.method))return error("Method not allowed",405);
+ if(!["GET","POST","DELETE"].includes(request.method))return error("Method not allowed",405);
  const id=url.searchParams.get("id")||"";
- if(!PLAYBACK_TRACK.test(id))return error("Invalid song ID",400);
+ if(request.method==="DELETE"?id!=="" : !PLAYBACK_TRACK.test(id))return error("Invalid song ID",400);
  const profile=identity.profile,db=env.SYNC_DB;
  try{
   await db.prepare("CREATE TABLE IF NOT EXISTS wrld_song_lyrics (profile_id TEXT NOT NULL, track_id TEXT NOT NULL, lines TEXT NOT NULL, manual INTEGER NOT NULL, PRIMARY KEY(profile_id,track_id))").run();
+  if(request.method==="DELETE"){
+   await ensureTags(db);
+   const [lyrics,tags]=await db.batch([
+    db.prepare("DELETE FROM wrld_song_lyrics WHERE profile_id=? AND manual=0").bind(profile),
+    db.prepare("DELETE FROM wrld_song_tags WHERE profile_id=? AND manual=0").bind(profile)
+   ]);
+   return json({cleared:true,lyrics:lyrics.meta.changes,tags:tags.meta.changes});
+  }
   if(request.method==="POST"){
    let input;try{input=await body(request,180000)}catch{return error("Invalid lyrics",400)}
    const lines=validateLyrics(input?.lines);

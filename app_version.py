@@ -1,2 +1,2 @@
-APP_VERSION = "2.0.42"
-# Close SQLite lyric-cache connections promptly on Windows.
+APP_VERSION = "2.0.43"
+# Pause automatic lyrics/tagging and add account-scoped generated-data reset.

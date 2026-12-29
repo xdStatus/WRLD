@@ -99,6 +99,17 @@ def _pending_mode(row):
 def _clean_rows(rows):
     return {k: {"tags": v["tags"], "manual": v["manual"]} for k, v in rows.items()}
 
+def clear_generated_cache(scope):
+    _record(scope)
+    with _CACHE_LOCK:
+        path=_cache_file(scope)
+        data=_load_cache(path)
+        for key in ("tags","pending"):
+            data[key]={k:v for k,v in data[key].items() if v.get("manual") is True}
+        _record(scope)
+        _save_cache(path,data)
+        _RETRY_AFTER.pop(scope,None)
+
 def request_tags(scope, payload=None):
     _record(scope)
     with _CACHE_LOCK:
