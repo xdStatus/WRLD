@@ -182,7 +182,7 @@ class NativeAPI:
 
     def lyrics_get(self, scope, track_id):
         from lyrics_store import get
-        return get(scope, track_id)
+        return get(scope, track_id, manual_only=True)
 
     def lyrics_generate(self, scope, track_id):
         from lyrics_store import transcribe

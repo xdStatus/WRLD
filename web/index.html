@@ -2680,7 +2680,7 @@ $('lyricsClear').addEventListener('click',async()=>{
   const r=await nativeUI().lyrics_clear_generated(scope);
   if(epoch!==sourceEpoch||scope!==tagScope())return;
   lyricLines=[];songTags={};tagFilters.clear();paintLyrics();updateSongTagIndicators();
-  $('lyricsStatus').textContent='Cleared generated lyrics and tags. Automatic scanning is paused. Manual edits were preserved.';
+  $('lyricsStatus').textContent=r.cleared?'Cleared generated lyrics and tags. Automatic scanning is paused. Manual edits were preserved.':('Cleared on this PC. Cloud reset pending: '+(r.reason||'not confirmed')+'. Retry when connected.');
  }catch(e){if(epoch===sourceEpoch&&scope===tagScope())$('lyricsStatus').textContent='Reset not confirmed. '+String(e.message||e)+' Please retry.'}
  finally{if(lyricJob===job)lyricJob=null;lyricsControls()}
 });

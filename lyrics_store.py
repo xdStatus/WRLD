@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 from urllib.request import Request
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 
 TRACK = re.compile(r"r2_[0-9a-f]{24}\Z")
@@ -103,7 +104,7 @@ def _remote(scope,id,row=None):
     rec=_account(scope)
     url=WORKER_ORIGIN+"/api/lyrics?id="+quote(id,safe="")
     payload=None if row is None else json.dumps({"lines":row["lines"],"manual":row["manual"]},ensure_ascii=False,separators=(",",":")).encode()
-    req=Request(url,data=payload,method="GET" if row is None else "POST",headers={"Authorization":"Bearer "+rec["token"],"Accept":"application/json","Content-Type":"application/json"})
+    req=Request(url,data=payload,method="GET" if row is None else "POST",headers={"Authorization":"Bearer "+rec["token"],"Accept":"application/json","Content-Type":"application/json","User-Agent":"WRLD-Windows"})
     with _https_opener.open(req,timeout=15) as response:
         if response.geturl()!=url:raise ValueError("Unexpected lyric sync redirect.")
         data=response.read(MAX_BODY+1024)
@@ -124,31 +125,46 @@ def clear_generated(scope):
         raise ValueError("Pause the scan and wait for the current song to finish.")
     try:
         with _lock:
-            url=WORKER_ORIGIN+"/api/lyrics"
-            req=Request(url,method="DELETE",headers={"Authorization":"Bearer "+rec["token"],"Accept":"application/json"})
-            with _https_opener.open(req,timeout=15) as response:
-                if response.geturl()!=url:raise ValueError("Unexpected reset redirect.")
-                result=json.loads(response.read(4096))
-            _account(scope)
-            if result.get("cleared") is not True:raise ValueError("Cloud reset not acknowledged.")
             with closing(_db(scope)) as conn:
                 conn.execute("DELETE FROM lyrics WHERE manual=0")
                 conn.commit()
             clear_generated_cache(scope)
             _retry.pop(scope,None)
-            return result
+            url=WORKER_ORIGIN+"/api/lyrics?action=clear-generated"
+            req=Request(url,data=b'{"confirm":"clear-generated"}',method="POST",
+                        headers={"Authorization":"Bearer "+rec["token"],"Accept":"application/json","Content-Type":"application/json","User-Agent":"WRLD-Windows"})
+            try:
+                with _https_opener.open(req,timeout=15) as response:
+                    if response.geturl()!=url:raise ValueError("Unexpected reset redirect.")
+                    result=json.loads(response.read(4096))
+                _account(scope)
+                if result.get("cleared") is not True:raise ValueError("Cloud reset not acknowledged.")
+                return result
+            except HTTPError as exc:
+                # Do not expose arbitrary server text, HTML, or account credentials.
+                try:
+                    message=json.loads(exc.read(4096)).get("message","")
+                except Exception:
+                    message=""
+                reason="HTTP "+str(exc.code)
+                if message in ("Sign in with Google to sync lyrics","Unauthorized","Lyrics sync unavailable","Invalid reset request","Method not allowed"):
+                    reason+=": "+message
+                return {"cleared":False,"localCleared":True,"reason":reason}
+            except (URLError, OSError, ValueError, TypeError):
+                return {"cleared":False,"localCleared":True,"reason":"Cloud reset unavailable"}
     finally:
         _scan_lock.release()
 
-def get(scope,id,sync=True):
+def get(scope,id,sync=True,manual_only=False):
     _account(scope);_id(id)
     with _lock:
         with closing(_db(scope)) as conn:
             row=_read(conn,id)
+            if manual_only and row and not row['manual']:row=None
             if sync and time.monotonic()>=_retry.get(scope,0):
                 try:
                     remote=_remote(scope,id,row if row and row["pending"] else None)
-                    if remote is not None:
+                    if remote is not None and (not manual_only or remote['manual']):
                         _write(conn,id,remote["lines"],remote["manual"],False)
                         row=_read(conn,id)
                     elif row and not row["pending"] and not row["manual"]:

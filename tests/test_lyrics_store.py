@@ -46,17 +46,31 @@ class LyricsTests(unittest.TestCase):
             rows={a:{"tags":["Hype"],"manual":False},b:{"tags":["Sad"],"manual":True}}
             song_tags._save_cache(song_tags._cache_file("one"),{"tags":rows,"pending":rows})
             response=MagicMock()
-            response.geturl.return_value=cloud_backend.WORKER_ORIGIN+"/api/lyrics"
+            response.geturl.return_value=cloud_backend.WORKER_ORIGIN+"/api/lyrics?action=clear-generated"
             response.read.return_value=json.dumps({"cleared":True,"lyrics":1,"tags":1}).encode()
             opener=MagicMock()
             opener.open.return_value.__enter__.return_value=response
             with patch.object(cloud_backend,"_https_opener",opener):
-                lyrics.clear_generated("one")
+                result=lyrics.clear_generated("one")
+                self.assertTrue(result["cleared"])
+                req=opener.open.call_args.args[0]
+                self.assertEqual(req.get_method(),"POST")
+                self.assertEqual(req.get_header("User-agent"),"WRLD-Windows")
             self.assertTrue(lyrics.get("one",a,False)["missing"])
             self.assertTrue(lyrics.get("one",b,False)["manual"])
             self.assertEqual(lyrics.get("two",a,False)["lines"],lines)
             cache=song_tags._load_cache(song_tags._cache_file("one"))
             self.assertEqual(set(cache["tags"]),{b})
             self.assertEqual(set(cache["pending"]),{b})
+            # A rejected remote reset still clears this PC without touching manual rows.
+            lyrics.save("one",a,lines,False)
+            from urllib.error import HTTPError
+            opener.open.side_effect=HTTPError("https://example.test",403,"Forbidden",None,None)
+            with patch.object(cloud_backend,"_https_opener",opener):
+                result=lyrics.clear_generated("one")
+            self.assertFalse(result["cleared"])
+            self.assertTrue(result["localCleared"])
+            self.assertTrue(lyrics.get("one",a,False)["missing"])
+            self.assertTrue(lyrics.get("one",b,False)["manual"])
 
 if __name__=="__main__":unittest.main()

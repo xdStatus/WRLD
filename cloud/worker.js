@@ -493,11 +493,16 @@ async function songLyrics(request,env,identity,url){
  if(!env.SYNC_DB)return error("Lyrics sync unavailable",503);
  if(!["GET","POST","DELETE"].includes(request.method))return error("Method not allowed",405);
  const id=url.searchParams.get("id")||"";
- if(request.method==="DELETE"?id!=="" : !PLAYBACK_TRACK.test(id))return error("Invalid song ID",400);
+ const reset=request.method==="DELETE"||(request.method==="POST"&&url.searchParams.get("action")==="clear-generated");
+ if(reset?id!=="" : !PLAYBACK_TRACK.test(id))return error("Invalid song ID",400);
  const profile=identity.profile,db=env.SYNC_DB;
  try{
   await db.prepare("CREATE TABLE IF NOT EXISTS wrld_song_lyrics (profile_id TEXT NOT NULL, track_id TEXT NOT NULL, lines TEXT NOT NULL, manual INTEGER NOT NULL, PRIMARY KEY(profile_id,track_id))").run();
-  if(request.method==="DELETE"){
+  if(reset){
+   if(request.method==="POST"){
+    let input;try{input=await body(request,1024)}catch{return error("Invalid reset request",400)}
+    if(input?.confirm!=="clear-generated")return error("Invalid reset request",400);
+   }
    await ensureTags(db);
    const [lyrics,tags]=await db.batch([
     db.prepare("DELETE FROM wrld_song_lyrics WHERE profile_id=? AND manual=0").bind(profile),
