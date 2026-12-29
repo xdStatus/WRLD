@@ -205,5 +205,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ steps.release.outputs.tag }}"
-          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Compares original audio and normalized isolated vocals independently; rejects note-only outputs and keeps both previews unsaved."
+          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Compares original audio and normalized isolated vocals independently; rejects note-only outputs and keeps both previews unsaved. Includes independent preview switching and stage progress."
           if ($LASTEXITCODE -ne 0) { throw "Windows release publication failed" }
