@@ -1,2 +1,2 @@
-APP_VERSION = "2.0.44"
-# Use authenticated POST reset and clear local data even if cloud is unavailable.
+APP_VERSION = "2.0.45"
+# Local five-song lyric accuracy pilot; no automatic saves or tagging.

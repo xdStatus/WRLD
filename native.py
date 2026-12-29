@@ -110,6 +110,8 @@ class NativeAPI:
         self._display_signature = None
         self._resize_lock = threading.RLock()
         self._lyrics_plan = {}
+        from lyrics_pilot import Pilot
+        self._lyrics_pilot = Pilot()
 
     def choose_folder(self) -> str:
         import webview
@@ -183,6 +185,18 @@ class NativeAPI:
     def lyrics_get(self, scope, track_id):
         from lyrics_store import get
         return get(scope, track_id, manual_only=True)
+
+    def lyrics_pilot_run(self, scope, track_id):
+        return self._lyrics_pilot.run(scope, track_id)
+
+    def lyrics_pilot_status(self, scope):
+        return self._lyrics_pilot.status_for(scope)
+
+    def lyrics_pilot_get(self, scope, track_id):
+        return self._lyrics_pilot.get(scope, track_id)
+
+    def lyrics_pilot_cancel(self, scope):
+        return self._lyrics_pilot.cancel(scope)
 
     def lyrics_generate(self, scope, track_id):
         from lyrics_store import transcribe

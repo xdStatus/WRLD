@@ -29,6 +29,7 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
     set_always_on_top:async enabled=>({success:true,enabled}),
     window_action:async()=>true,prefetch_cloud:async()=>true,check_for_updates:async()=>({available:false,message:'Current'}),
     song_tags:async(scope,payload)=>{if(payload)for(const item of payload.items)tags[item.id]={tags:item.tags,manual:payload.mode==='manual'};return {tags:{...tags},synced:true}},
+    lyrics_pilot_status:async()=>({count:window.pilotCalls||0,running:false}),lyrics_pilot_get:async()=>null,lyrics_pilot_run:async()=>{window.pilotCalls=1;return {lines:[{start:0,end:1000,text:'Synthetic preview',confidence:0.4,uncertain:true}],uncertain:1,rejected:0}},lyrics_pilot_cancel:async()=>true,
     lyrics_get:async()=>({lines:[],manual:false}),lyrics_clear_generated:async()=>{window.resetCalls=(window.resetCalls||0)+1;return {cleared:true}},
     version_info:async()=>({version:'test',repository:'test/test'})
   }};
@@ -72,6 +73,14 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
  await page.locator('#lyricsClear').click();
  await page.waitForFunction(()=>document.getElementById('lyricsStatus').textContent.includes('Cleared generated lyrics'));
  assert.equal(await page.evaluate(()=>window.resetCalls),1);
+ await page.locator('#lyricsClose').click();
+ await taggedRow.locator('[data-more]').click();await page.locator('#trackMenu [data-option="lyrics"]').click();
+ await page.locator('#lyricsPilot').waitFor({state:'visible'});
+ await page.locator('#lyricsPilot').click();
+ await page.waitForFunction(()=>document.getElementById('lyricsStatus').textContent.includes('Unsaved test'));
+ assert.equal(await page.locator('#lyricsEditBtn').isVisible(),false);
+ assert.match(await page.locator('#lyricsLines').textContent(),/Synthetic preview/);
+ assert.equal(await page.evaluate(()=>window.pilotCalls),1);
  await page.locator('#lyricsClose').click();
  await page.waitForFunction(()=>state.filtered.length===900);
  // The scrollbar must represent exactly 900 rows, with no extra top/bottom page.
