@@ -1096,6 +1096,53 @@ class MainActivity : Activity() {
             }
         }
 
+        @JavascriptInterface fun requestSongTags() {
+            runOnUiThread {
+                if (!playerSetup.complete || musicSource != "cloud" || CloudSecrets.googleProfile(this@MainActivity) == null) return@runOnUiThread
+                val token = CloudSecrets.read(this@MainActivity)
+                val epoch = cloudSyncEpoch
+                executor.execute {
+                    try {
+                        val result = CloudSync.fetchTags(token)
+                        runOnUiThread {
+                            if (musicSource == "cloud" && epoch == cloudSyncEpoch && CloudSecrets.read(this@MainActivity) == token)
+                                sendScript("window.WRLD.receiveSongTags(" + result.toString() + ");")
+                        }
+                    } catch (_: Exception) {
+                        runOnUiThread {
+                            if (musicSource == "cloud" && epoch == cloudSyncEpoch && CloudSecrets.read(this@MainActivity) == token)
+                                sendScript("window.WRLD.receiveSongTags({\"error\":true});")
+                        }
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface fun setSongTags(id: String, value: String) {
+            runOnUiThread {
+                if (musicSource != "cloud" || !playerSetup.complete || CloudSecrets.googleProfile(this@MainActivity) == null ||
+                    songs.none { it.id == id && isAllowedSong(it) } || value.length > 1000) return@runOnUiThread
+                val tags = try { JSONArray(value) } catch (_: Exception) { return@runOnUiThread }
+                val token = CloudSecrets.read(this@MainActivity)
+                val epoch = cloudSyncEpoch
+                executor.execute {
+                    try {
+                        CloudSync.saveTags(token, id, tags)
+                        val result = CloudSync.fetchTags(token)
+                        runOnUiThread {
+                            if (musicSource == "cloud" && epoch == cloudSyncEpoch && CloudSecrets.read(this@MainActivity) == token)
+                                sendScript("window.WRLD.receiveSongTags(" + result.toString() + ");")
+                        }
+                    } catch (_: Exception) {
+                        runOnUiThread {
+                            if (musicSource == "cloud" && epoch == cloudSyncEpoch && CloudSecrets.read(this@MainActivity) == token)
+                                showError("Could not save song tags")
+                        }
+                    }
+                }
+            }
+        }
+
         @JavascriptInterface fun requestHistory() {
             runOnUiThread {
                 sendHistory()
@@ -1196,6 +1243,25 @@ class MainActivity : Activity() {
                 } catch (_: Exception) {
                     showError("Could not start shuffle.")
                 }
+            }
+        }
+
+        @JavascriptInterface fun startTaggedShuffle(ids: String, chance: Double) {
+            runOnUiThread {
+                val shuffle = PlaybackService.rollingShuffle ?: return@runOnUiThread
+                if (phonePlayer() == null || musicSource != "cloud" || ids.length > 600000) return@runOnUiThread
+                val requested = try {
+                    val array = JSONArray(ids)
+                    (0 until minOf(array.length(), 20000)).map { array.optString(it) }.toSet()
+                } catch (_: Exception) { return@runOnUiThread }
+                val library = songs.filter { it.id in requested && isAllowedSong(it) }.distinctBy { it.id }
+                if (library.isEmpty()) return@runOnUiThread
+                try {
+                    PlaybackService.claimCloudPlayback()
+                    shuffle.start(library.map { mediaItem(it) }, likedIds(), favoriteChance(chance), PlaybackService.recentShuffleIds())
+                    sendPlayerState()
+                    sendQueue()
+                } catch (_: Exception) { showError("Could not shuffle tagged songs") }
             }
         }
 
