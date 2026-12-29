@@ -1026,6 +1026,7 @@ body.wrld-settings-open .app{width:min(100vw,var(--wrld-column));min-width:0;max
 @media(max-height:750px){body:not(.wrld-settings-open){--wrld-player-reserve:164px}body:not(.wrld-settings-open) #playerDock.player.glass{height:154px!important;min-height:154px!important;padding:10px 13px!important}body:not(.wrld-settings-open) #queueDrawer.queue-drawer{bottom:164px;max-height:calc(100vh - 184px)}body:not(.wrld-settings-open) .side .now-playing-top{padding-bottom:5px}.setup-wordmark{margin-bottom:24px}}
 @media(prefers-reduced-motion:reduce){.queue-magnetic-wave{animation:none!important}.song-drag-ghost{transition:none!important}}
 
+#tagsDialog [hidden]{display:none!important} #tagsOptions button[aria-pressed="true"]{color:#fff;border-color:#fff;background:rgba(255,255,255,.12)}
 </style>
 </head>
 <body>
@@ -1191,6 +1192,19 @@ body.wrld-settings-open .app{width:min(100vw,var(--wrld-column));min-width:0;max
   </footer>
 </div>
 
+<dialog id="tagsDialog" class="playlist-dialog" aria-labelledby="tagsTitle">
+ <div class="dialog-body" style="padding:20px">
+  <div class="update-title"><h3 id="tagsTitle">Song tags</h3><button type="button" id="tagsClose" aria-label="Close tags">×</button></div>
+  <p id="tagsStatus" role="status" style="margin:8px 0 14px"></p>
+  <div id="tagsOptions" style="display:flex;flex-wrap:wrap;gap:7px;margin-bottom:14px"></div>
+  <input id="tagsEdit" type="text" aria-label="Song tags, separated by commas" maxlength="271" placeholder="Hype, Chill, Bass Heavy" hidden>
+  <div class="dialog-actions" style="margin-top:12px;flex-wrap:wrap">
+   <button type="button" id="tagsAnalyze">Analyze untagged songs</button>
+   <button type="button" id="tagsCancelScan" hidden>Pause scan</button>
+   <button type="button" id="tagsSave" class="primary" hidden>Save tags</button>
+  </div>
+ </div>
+</dialog>
 <dialog id="cloudStatsDialog" class="playlist-dialog"><div style="padding:20px">
  <div class="update-title"><h3>Listening statistics</h3><button type="button" id="closeCloudStats" aria-label="Close">×</button></div>
  <div class="cloud-stats-period"><button type="button" id="cloudStatsPrev" aria-label="Previous month">‹</button><strong id="cloudStatsMonth"></strong><button type="button" id="cloudStatsNext" aria-label="Next month">›</button></div>
