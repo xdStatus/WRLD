@@ -76,6 +76,29 @@ def _waveform(packed,win):
     result/=np.maximum(weight,1e-8)
     return result[:,FFT//2:FFT//2+CHUNK]
 
+def write_mono_wave(mono, output):
+    import numpy as np
+    import soundfile as sf
+    if not mono.size or not np.isfinite(mono).all():raise ValueError("Invalid audio signal.")
+    peak=float(np.max(np.abs(mono)))
+    if peak<0.0001:raise ValueError("No audible signal detected.")
+    mono=mono*min(20.0,0.95/peak)
+    sf.write(str(output),mono,16000,subtype="PCM_16")
+
+def prepare_original(path,output,event,progress):
+    import numpy as np
+    import soundfile as sf
+    from scipy.signal import resample_poly
+    cancelled(event);progress("Preparing original audio",0,0,"")
+    info=sf.info(str(path))
+    if info.duration>MAX_SECONDS or info.channels not in (1,2):raise ValueError("Pilot supports mono/stereo recordings up to ten minutes.")
+    audio,sr=sf.read(str(path),dtype="float32",always_2d=True)
+    if not audio.size or not np.isfinite(audio).all():raise ValueError("Invalid audio.")
+    mono=audio.mean(axis=1);g=math.gcd(sr,16000)
+    if sr!=16000:mono=resample_poly(mono,16000//g,sr//g).astype(np.float32)
+    cancelled(event);write_mono_wave(mono,output)
+    return len(audio)/sr
+
 def separate(path, model, output, event, progress):
     import numpy as np
     import soundfile as sf
@@ -114,8 +137,7 @@ def separate(path, model, output, event, progress):
     progress("Preparing isolated vocals",0,0,"")
     mono=vocals.mean(axis=0)
     mono=resample_poly(mono,160,441).astype(np.float32)
-    if not np.isfinite(mono).all() or np.max(np.abs(mono))<0.0001:raise ValueError("No vocals detected.")
-    mono=mono/max(1.0,float(np.max(np.abs(mono))));sf.write(str(output),mono,16000,subtype="PCM_16")
+    write_mono_wave(mono,output)
     return length/RATE
 
 def decode_whisper_json(raw):
@@ -138,7 +160,7 @@ def review(full,duration):
         if not isinstance(row,dict):continue
         offsets=row.get("offsets",{});start,end=offsets.get("from"),offsets.get("to")
         text=" ".join(str(row.get("text","")).split())
-        if not text or re.fullmatch(r"[\[(].{1,80}[\])]",text) or type(start) is not int or type(end) is not int or not 0<=start<end<=duration*1000+500 or start<previous:
+        if not text or not any(c.isalpha() for c in text) or re.fullmatch(r"[\[(].{1,80}[\])]",text) or type(start) is not int or type(end) is not int or not 0<=start<end<=duration*1000+500 or start<previous:
             rejected+=1;continue
         broken_text="\ufffd" in text or any(0xD800<=ord(c)<=0xDFFF for c in text)
         if broken_text:
@@ -153,8 +175,8 @@ def review(full,duration):
         if counts[row["text"].casefold()]>=4:row["uncertain"]=True
     return {"lines":lines,"uncertain":sum(row["uncertain"] for row in lines),"rejected":rejected}
 
-def run_whisper(runtime,model,wave,output,event,progress):
-    progress("Transcribing isolated vocals",0,0,"")
+def run_whisper(runtime,model,wave,output,event,progress,stage="Transcribing isolated vocals"):
+    progress(stage,0,0,"")
     args=[str(runtime/"whisper-cli.exe"),"-m",str(model),"-f",str(wave),"-l","en","-t",str(max(1,min(4,(os.cpu_count() or 2)//2))),"-ng","-ml","80","-ojf","-of",str(output),"-bs","5","-nf","-pp"]
     proc=subprocess.Popen(args,cwd=str(runtime),stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
     def read_progress():
@@ -162,7 +184,7 @@ def run_whisper(runtime,model,wave,output,event,progress):
             match=re.search(rb"progress\s*=\s*(\d{1,3})\s*%",line)
             if match:
                 percent=min(100,int(match.group(1)))
-                progress("Transcribing isolated vocals",percent,100,"%")
+                progress(stage,percent,100,"%")
     reader=threading.Thread(target=read_progress,daemon=True);reader.start()
     try:
         import time
@@ -170,7 +192,7 @@ def run_whisper(runtime,model,wave,output,event,progress):
         while proc.poll() is None:
             if event.wait(0.2):raise Cancelled("Pilot cancelled. Nothing was saved.")
             if time.monotonic()>deadline:raise ValueError("Transcription exceeded 30 minutes.")
-        if proc.returncode:raise ValueError("Whisper could not transcribe the isolated vocals.")
+        if proc.returncode:raise ValueError("Whisper could not transcribe this audio input.")
     finally:
         if proc.poll() is None:proc.kill();proc.wait()
         reader.join(timeout=2)
@@ -178,6 +200,29 @@ def run_whisper(runtime,model,wave,output,event,progress):
     path=output.with_suffix(".json")
     if not path.is_file() or path.stat().st_size>12_000_000:raise ValueError("Transcription output unavailable.")
     return decode_whisper_json(path.read_bytes())
+
+def compare_inputs(path,runtime,speech,directory,event,progress):
+    """Independent local previews; no automatic winner or persistence."""
+    variants={}
+    for mode in ("original","vocals"):
+        cancelled(event)
+        label="original audio" if mode=="original" else "isolated vocals"
+        wave=directory/(mode+".wav")
+        try:
+            if mode=="original":
+                duration=prepare_original(path,wave,event,progress)
+            else:
+                vocal=cached_model("UVR-MDX-NET-Voc_FT.onnx",event,progress)
+                duration=separate(path,vocal,wave,event,progress)
+            full=run_whisper(runtime,speech,wave,directory/(mode+"-preview"),event,progress,stage="Transcribing "+label)
+            variants[mode]=review(full,duration)
+        except Cancelled:
+            raise
+        except Exception as exc:
+            cancelled(event)
+            variants[mode]={"lines":[],"uncertain":0,"rejected":0,"error":str(exc)}
+        cancelled(event)
+    return {"variants":variants}
 
 class Pilot:
     def __init__(self):
@@ -221,13 +266,9 @@ class Pilot:
             if not path or not path.is_file() or path.stat().st_size!=row["bytes"]:raise ValueError("Local song changed.")
             if path.suffix.lower() not in {".mp3",".wav",".flac",".ogg"}:raise ValueError("Pilot supports MP3, WAV, FLAC and OGG.")
             cancelled(self.event)
-            vocal=cached_model("UVR-MDX-NET-Voc_FT.onnx",self.event,self.progress)
             speech=cached_model("ggml-medium.en-q5_0.bin",self.event,self.progress)
             with tempfile.TemporaryDirectory(prefix="wrld-pilot-") as d:
-                directory=Path(d);wave=directory/"vocals.wav"
-                duration=separate(path,vocal,wave,self.event,self.progress)
-                full=run_whisper(WEB_DIR/"lyrics-runtime",speech,wave,directory/"preview",self.event,self.progress)
-                result=review(full,duration)
+                result=compare_inputs(path,WEB_DIR/"lyrics-runtime",speech,Path(d),self.event,self.progress)
             self._check(scope);cancelled(self.event)
             with self.lock:
                 self.results[id]=result;self.progress("Review ready")
