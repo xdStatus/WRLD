@@ -38,3 +38,36 @@ class SongTagTests(unittest.TestCase):
                 self.assertTrue(result["synced"])
                 self.assertEqual(result["pending"],0)
                 self.assertEqual(remote[track],{"tags":["Chill"],"manual":True})
+
+    def test_refresh_replaces_auto_but_not_manual(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        import song_tags
+        a, b = "r2_" + "a" * 24, "r2_" + "b" * 24
+        remote = {a:{"tags":["Slow"],"manual":False},b:{"tags":["Sad"],"manual":True}}
+        calls=[]
+        def server(scope, payload=None):
+            if payload is None:
+                return {"tags":dict(remote)}
+            calls.append(payload["mode"])
+            for item in payload["items"]:
+                old = remote.get(item["id"])
+                if payload["mode"] == "manual" or not old or (payload["mode"] == "auto-refresh" and not old["manual"]):
+                    remote[item["id"]] = {"tags":item["tags"],"manual":payload["mode"]=="manual"}
+            return {"ok":True}
+        refresh={"mode":"auto-refresh","items":[{"id":a,"tags":["Fast"]},{"id":b,"tags":["Hype"]}]}
+        with TemporaryDirectory() as directory, patch.object(song_tags,"_record"), patch.object(song_tags,"_cache_file",return_value=Path(directory)/"tags.json"), patch.object(song_tags,"_RETRY_AFTER",{}):
+            with patch.object(song_tags,"_remote_tags",side_effect=ValueError("offline")):
+                result=song_tags.request_tags("one",refresh)
+                self.assertFalse(result["synced"])
+                self.assertEqual(result["pending"],2)
+            song_tags._RETRY_AFTER.clear()
+            with patch.object(song_tags,"_remote_tags",side_effect=server):
+                result=song_tags.request_tags("one")
+                self.assertTrue(result["synced"])
+                self.assertEqual(result["tags"],{a:{"tags":["Fast"],"manual":False},b:{"tags":["Sad"],"manual":True}})
+                self.assertEqual(calls,["auto-refresh"])
+                song_tags.request_tags("one",{"mode":"manual","items":[{"id":a,"tags":["Sad"]}]})
+                result=song_tags.request_tags("one",refresh)
+                self.assertEqual(result["tags"][a],{"tags":["Sad"],"manual":True})
