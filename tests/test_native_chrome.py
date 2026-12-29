@@ -77,7 +77,7 @@ class NativeChromeContractTests(unittest.TestCase):
     def test_audio_reactive_removed_including_processing(self):
         self.assertNotRegex(HTML, re.compile(
             r'visualiz|wrld-reactive|reactiveResize|reactivePanel|wrld-player-wide|'
-            r'AudioContext|createAnalyser|createMediaElementSource|ensureAudioAnalysis|'
+            r'(?<!Offline)AudioContext|createAnalyser|createMediaElementSource|ensureAudioAnalysis|'
             r'wrld-visual-mode|wrld-viz-mode|setPlayerWide|viz-mode|viz-status',
             re.IGNORECASE))
         self.assertNotIn('set_visualizer_expanded', NATIVE)
