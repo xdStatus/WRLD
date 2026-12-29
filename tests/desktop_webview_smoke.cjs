@@ -11,7 +11,7 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
  await page.addInitScript(()=>{
   const account={complete:false,localEnabled:false,configured:false,profile:null,scale:1};
   let paused=true,signInAttempts=0;
-  const tags={['r2_'+ '0'.repeat(24)]:{tags:['Chill'],manual:false}};
+  const tags={['r2_'+ '0'.repeat(24)]:{tags:['Chill','Slow'],manual:false}};
   window.audioAnalysisCalls=0;
   window.AudioContext=window.webkitAudioContext=function(){
     window.audioAnalysisCalls++;throw new Error('Audio analyser must not start');
@@ -55,6 +55,13 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
  await page.locator('#setupLocal').check();await page.locator('#setupContinue').click();
  await page.waitForFunction(()=>document.getElementById('countText').textContent.includes('900'));
  assert.ok(await page.locator('#songList .song').count()<45);
+ const taggedRow=page.locator('#songList .song').filter({hasText:'Song 0000'});
+ await taggedRow.locator('.song-tags').waitFor();
+ assert.equal(await taggedRow.locator('.song-tags').textContent(),'Chill · Slow');
+ assert.equal(await page.locator('#songList .song').filter({hasText:'Song 0001'}).locator('.song-tags').count(),0);
+ await taggedRow.locator('[data-more]').click();
+ assert.deepEqual(await page.locator('#trackMenu .song-tag-chip').allTextContents(),['Chill','Slow']);
+ await page.keyboard.press('Escape');
  await page.locator('#tagsBtn').click();
  await page.locator('#tagsDialog').getByRole('button',{name:'Chill',exact:true}).click();
  await page.waitForFunction(()=>state.filtered.length===1);
@@ -142,6 +149,7 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
  await page.locator('#settingsGear').click();await page.locator('#sourceLocal').click();
  await page.waitForFunction(()=>document.getElementById('countText').textContent.includes('1 SONG')||document.getElementById('cloudConnectionStatus').textContent.includes('Local'));
  await page.locator('#settingsGear').click();await page.locator('#songList .song').filter({hasText:'Offline test track'}).waitFor();
+ assert.equal(await page.locator('#songList .song-tags').count(),0);
  assert.equal(await page.locator('#playerTitle').textContent(),'Choose a track');
  assert.equal(await page.locator('#listWrap').evaluate(el=>el.scrollHeight-el.clientHeight),0,'A one-song library does not scroll');
  // Local luck remains separate and remembers half-step adjustments.
