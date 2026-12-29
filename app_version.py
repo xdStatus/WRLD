@@ -1,2 +1,2 @@
-APP_VERSION = "2.0.37"
-# Includes offline-only song analysis and verified tag dialog markup.
+APP_VERSION = "2.0.38"
+# Local AI mood scanning, improved acoustic tags, and song tag indicators.
