@@ -11,6 +11,7 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
  await page.addInitScript(()=>{
   const account={complete:false,localEnabled:false,configured:false,profile:null,scale:1};
   let paused=true,signInAttempts=0;
+  const tags={['r2_'+ '0'.repeat(24)]:{tags:['Chill'],manual:false}};
   window.audioAnalysisCalls=0;
   window.AudioContext=window.webkitAudioContext=function(){
     window.audioAnalysisCalls++;throw new Error('Audio analyser must not start');
@@ -20,13 +21,14 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
   HTMLMediaElement.prototype.pause=function(){paused=true;this.dispatchEvent(new Event('pause'))};
   HTMLMediaElement.prototype.load=function(){};
   window.pywebview={api:{
-    setup_info:async()=>({...account}),sign_in_google:async()=>{if(++signInAttempts===1)throw new Error('Sample sign-in failure');Object.assign(account,{configured:true,profile:{name:'Sample Listener',email:'sample@example.test'}});return account},
+    setup_info:async()=>({...account}),sign_in_google:async()=>{if(++signInAttempts===1)throw new Error('Sample sign-in failure');Object.assign(account,{configured:true,playbackScope:'google:test',profile:{name:'Sample Listener',email:'sample@example.test'}});return account},
     finish_setup:async enable=>{Object.assign(account,{complete:true,localEnabled:enable});return {...account}},
     sign_out_google:async()=>{Object.assign(account,{configured:false,profile:null});return {...account}},
     set_local_enabled:async enable=>{account.localEnabled=enable;return {...account}},
     display_layout:async()=>({css_column:400}),set_display_scale:async scale=>({css_column:400*scale}),
     set_always_on_top:async enabled=>({success:true,enabled}),
     window_action:async()=>true,prefetch_cloud:async()=>true,check_for_updates:async()=>({available:false,message:'Current'}),
+    song_tags:async(scope,payload)=>{if(payload)for(const item of payload.items)tags[item.id]={tags:item.tags,manual:payload.mode==='manual'};return {tags:{...tags},synced:true}},
     version_info:async()=>({version:'test',repository:'test/test'})
   }};
  });
@@ -53,6 +55,12 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
  await page.locator('#setupLocal').check();await page.locator('#setupContinue').click();
  await page.waitForFunction(()=>document.getElementById('countText').textContent.includes('900'));
  assert.ok(await page.locator('#songList .song').count()<45);
+ await page.locator('#tagsBtn').click();
+ await page.locator('#tagsDialog').getByRole('button',{name:'Chill',exact:true}).click();
+ await page.waitForFunction(()=>state.filtered.length===1);
+ await page.locator('#tagsDialog').getByRole('button',{name:'Clear filters'}).click();
+ await page.waitForFunction(()=>state.filtered.length===900);
+ await page.locator('#tagsClose').click();
  // The scrollbar must represent exactly 900 rows, with no extra top/bottom page.
  const boundaries=await page.evaluate(ids=>{
    const wrap=document.getElementById('listWrap'),list=document.getElementById('songList');
