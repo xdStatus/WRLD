@@ -1259,7 +1259,7 @@ function setCloudConnectionStatus(message,mode='idle'){
  renderCloudKeyControls();
 }
 let trackIndex=new Map();
-let songTags={}, tagFilters=new Set(),tagEditor=null,tagScan=null,tagLoadSerial=0;
+let songTags={}, tagFilters=new Set(),tagEditor=null,tagScan=null,tagLoadSerial=0,tagCloudSynced=false;
 const state = {cloudSource:'local',tracks:[], filtered:[], currentId:null, playOrder:[],playIndex:-1,rolling:null, folder:'', query:'', volume:0.10, view:'all', activePlaylist:null, liked:new Set(), playlists:[], collectionsReady:false, repeatMode:'off',sort:'title',sortReversed:false,history:[],settings:{fadeIn:false,fadeOut:false,gapless:true,fadeDurationMs:2000,luckEnabled:false,luckMultiplier:1}};
 try{const saved=localStorage.getItem('wrld-repeat-mode');if(['off','all','one'].includes(saved))state.repeatMode=saved}catch{}
 try{
@@ -2344,7 +2344,7 @@ async function fetchSongTags(){
  try{
   const result=await nativeUI().song_tags(scope);
   if(epoch!==sourceEpoch||scope!==tagScope()||serial!==tagLoadSerial)return false;
-  songTags=result.tags||{};if(tagFilters.size)applyFilter();return true;
+  songTags=result.tags||{};tagCloudSynced=result.synced===true;if(tagFilters.size)applyFilter();return true;
  }catch{return false}
 }
 function tagNames(){const names=new Map();for(const row of Object.values(songTags))for(const tag of row.tags||[])names.set(tag.toLowerCase(),tag);return [...names.values()].sort((a,b)=>a.localeCompare(b))}
@@ -2359,7 +2359,7 @@ async function openSongTags(id=null){
  $('tagsOptions').hidden=!!id;$('tagsStatus').textContent='Loading tags…';if(!$('tagsDialog').open)$('tagsDialog').showModal();
  const ok=await fetchSongTags();
  if(!$('tagsDialog').open||tagEditor!==id)return;
- $('tagsStatus').textContent=ok?(id?'Up to 8 tags, separated by commas.':'Select tags to filter your library.'): 'Tag sync is unavailable. The cloud update may be required.';
+ $('tagsStatus').textContent=ok?(id?'Up to 8 tags, separated by commas.':('Select tags to filter your library.'+(tagCloudSynced?'':' Saved on this PC; cloud sync pending.'))): 'Could not load song tags.';
  if(id)$('tagsEdit').value=(songTags[id]?.tags||[]).join(', ');else renderTagOptions();
 }
 $('tagsBtn').addEventListener('click',()=>openSongTags());
@@ -2404,7 +2404,7 @@ $('tagsAnalyze').addEventListener('click',async()=>{
  const flush=async()=>{if(!batch.length)return;if(epoch!==sourceEpoch||scope!==tagScope())return;await nativeUI().song_tags(scope,{mode:'auto',items:batch});decoded+=batch.length;batch=[]};
  try{
   status.textContent='Checking cloud tags and matching local files…';
-  if(!await fetchSongTags())throw Error('Deploy the cloud tags update before scanning.');
+  if(!await fetchSongTags())throw Error('Could not load the local song tag cache.');
   const plan=await nativeUI().tag_scan_plan(scope);if(!current())return;
   const pending=plan.items.filter(x=>!Object.prototype.hasOwnProperty.call(songTags,x.cloudId));total=pending.length;skipped=plan.unmatched;
   for(const item of pending){
@@ -2424,7 +2424,7 @@ $('tagsAnalyze').addEventListener('click',async()=>{
    if(batch.length>=10)await flush();
    await new Promise(resolve=>setTimeout(resolve,0));
   }
-  await flush();await fetchSongTags();if(epoch===sourceEpoch&&scope===tagScope()){status.textContent=(job.cancelled?'Paused. ':'Finished. ')+decoded+' tagged · '+failed+' could not analyze · '+skipped+' unmatched. Run again to resume.';renderTagOptions()}
+  await flush();await fetchSongTags();if(epoch===sourceEpoch&&scope===tagScope()){status.textContent=(job.cancelled?'Paused. ':'Finished. ')+decoded+' tagged · '+failed+' could not analyze · '+skipped+' unmatched. Run again to resume.'+(tagCloudSynced?'':' Saved on this PC; cloud sync pending.');renderTagOptions()}
  }catch(e){if(epoch===sourceEpoch)status.textContent=e.message||'Tag scan failed.'}
  finally{if(tagScan===job)tagScan=null;$('tagsAnalyze').hidden=!!tagEditor;$('tagsCancelScan').hidden=true}
 });
@@ -2433,7 +2433,7 @@ function clearSourceState(){
  if(cloudContinuity){persistCloudContinuity();clearTimeout(cloudContinuity.timer);cloudContinuity=null;}
  if($("cloudStatsDialog").open)$("cloudStatsDialog").close();
  endDesktopDrag();++sourceEpoch;resetPlayback();
- songTags={};tagFilters.clear();tagLoadSerial++;if(tagScan)tagScan.cancelled=true;if($('tagsDialog').open)$('tagsDialog').close();state.tracks=[];trackIndex=new Map();state.filtered=[];state.liked=new Set();state.playlists=[];state.history=[];state.collectionsReady=false;state.activePlaylist=null;state.folder='';
+ songTags={};tagCloudSynced=false;tagFilters.clear();tagLoadSerial++;if(tagScan)tagScan.cancelled=true;if($('tagsDialog').open)$('tagsDialog').close();state.tracks=[];trackIndex=new Map();state.filtered=[];state.liked=new Set();state.playlists=[];state.history=[];state.collectionsReady=false;state.activePlaylist=null;state.folder='';
  artCache.clear();if(state.view==='playlist')state.view='all';
  applyFilter();syncTrackUI();
 }
