@@ -29,6 +29,7 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
     set_always_on_top:async enabled=>({success:true,enabled}),
     window_action:async()=>true,prefetch_cloud:async()=>true,check_for_updates:async()=>({available:false,message:'Current'}),
     song_tags:async(scope,payload)=>{if(payload)for(const item of payload.items)tags[item.id]={tags:item.tags,manual:payload.mode==='manual'};return {tags:{...tags},synced:true}},
+    lyrics_get:async()=>({lines:[],manual:false}),lyrics_clear_generated:async()=>{window.resetCalls=(window.resetCalls||0)+1;return {cleared:true}},
     version_info:async()=>({version:'test',repository:'test/test'})
   }};
  });
@@ -56,20 +57,23 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
  await page.waitForFunction(()=>document.getElementById('countText').textContent.includes('900'));
  assert.ok(await page.locator('#songList .song').count()<45);
  const taggedRow=page.locator('#songList .song').filter({hasText:'Song 0000'});
- await taggedRow.locator('.song-tags').waitFor();
- assert.equal(await taggedRow.locator('.song-tags').textContent(),'Chill · Slow');
- assert.equal(await page.locator('#songList .song').filter({hasText:'Song 0001'}).locator('.song-tags').count(),0);
+ assert.equal(await taggedRow.locator('.song-tags').count(),0);
+ assert.equal(await page.locator('#tagsBtn').isVisible(),false);
  await taggedRow.locator('[data-more]').click();
- assert.deepEqual(await page.locator('#trackMenu .song-tag-chip').allTextContents(),['Chill','Slow']);
+ assert.equal(await page.locator('#trackMenu .song-tag-chip').count(),0);
+ assert.equal(await page.locator('#trackMenu [data-option="tags"]').count(),0);
  await page.keyboard.press('Escape');
- await page.locator('#tagsBtn').click();
- assert.equal(await page.locator('#tagsRefresh').isVisible(),true);
-  assert.equal(await page.locator('#tagsAI').isVisible(),true);
- await page.locator('#tagsDialog').getByRole('button',{name:'Chill',exact:true}).click();
- await page.waitForFunction(()=>state.filtered.length===1);
- await page.locator('#tagsDialog').getByRole('button',{name:'Clear filters'}).click();
+ await page.locator('#lyricsBtn').click();
+ await page.locator('#lyricsDialog').waitFor({state:'visible'});
+ assert.equal(await page.locator('#lyricsGenerate').isVisible(),false);
+ assert.equal(await page.locator('#lyricsScan').isVisible(),false);
+ assert.equal(await page.locator('#lyricsClear').isVisible(),true);
+ page.once('dialog',dialog=>dialog.accept());
+ await page.locator('#lyricsClear').click();
+ await page.waitForFunction(()=>document.getElementById('lyricsStatus').textContent.includes('Cleared generated lyrics'));
+ assert.equal(await page.evaluate(()=>window.resetCalls),1);
+ await page.locator('#lyricsClose').click();
  await page.waitForFunction(()=>state.filtered.length===900);
- await page.locator('#tagsClose').click();
  // The scrollbar must represent exactly 900 rows, with no extra top/bottom page.
  const boundaries=await page.evaluate(ids=>{
    const wrap=document.getElementById('listWrap'),list=document.getElementById('songList');
