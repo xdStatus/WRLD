@@ -68,13 +68,15 @@ assert.equal(image,api.artworkImage("repeat"));
 assert.match(decodeURIComponent(image),/^data:image\/svg\+xml,<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
 // Search uses the full data set, not just the mounted viewport.
 const library={songs:songs.slice().reverse(),map:new Map(songs.map(s=>[s.id,s])),liked:new Set(["s999","s1"]),view:"all",query:"",sort:"title",sortReversed:false,history:["s99","s2"]};
-const sortApi=new Function("app","playlist",section("const sortCollator=","const reduceMotion=")+"\nreturn {songsForView,sorted:()=>sortedSongs};")(library,()=>({ids:["s9","s1"]}));
+const tagFilters=new Set(),songTags={s999:{tags:["Hype","Fast"]},s1:{tags:["Chill"]}};
+const sortApi=new Function("app","playlist","tagFilters","songTags",section("const sortCollator=","const reduceMotion=")+"\nreturn {songsForView,sorted:()=>sortedSongs};")(library,()=>({ids:["s9","s1"]}),tagFilters,songTags);
 assert.equal(sortApi.songsForView().length,count);
 const sorted=sortApi.sorted();library.query="Track 999";
 assert.deepEqual(sortApi.songsForView().map(s=>s.id),["s999"]);assert.equal(sortApi.sorted(),sorted);
 library.query="";library.view="liked";assert.deepEqual(sortApi.songsForView().map(s=>s.id),["s1","s999"]);
 library.view="history";assert.deepEqual(sortApi.songsForView().map(s=>s.id),["s99","s2"]);
 library.view="playlist";assert.deepEqual(sortApi.songsForView().map(s=>s.id),["s9","s1"]);
+library.view="all";tagFilters.add("hype");assert.deepEqual(sortApi.songsForView().map(s=>s.id),["s999"]);tagFilters.add("fast");assert.deepEqual(sortApi.songsForView().map(s=>s.id),["s999"]);tagFilters.add("chill");assert.equal(sortApi.songsForView().length,0);tagFilters.clear();
 // Actual player rendering should avoid re-creating artwork or transport icons on progress ticks.
 const labels=new Map();
 const el=id=>{if(!labels.has(id)){const x=node();x.textContent="";x.value="";x.style.setProperty=()=>{};labels.set(id,x)}return labels.get(id)};
