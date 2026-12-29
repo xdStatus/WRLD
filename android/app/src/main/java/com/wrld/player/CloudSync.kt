@@ -12,9 +12,9 @@ object CloudSync {
     data class Snapshot(val revision: Long, val data: JSONObject)
     class Conflict(val current: Snapshot) : Exception("Cloud collections changed on another device")
 
-    private fun request(method: String, accessKey: String, body: JSONObject? = null): Pair<Int, JSONObject> {
+    private fun request(method: String, accessKey: String, body: JSONObject? = null, path: String = "/api/sync"): Pair<Int, JSONObject> {
         require(accessKey.isNotBlank()) { "WRLD Cloud access key is missing" }
-        val connection = URL(CloudLibrary.BASE_URL + "/api/sync").openConnection() as HttpsURLConnection
+        val connection = URL(CloudLibrary.BASE_URL + path).openConnection() as HttpsURLConnection
         connection.connectTimeout = 9000
         connection.readTimeout = 12000
         connection.instanceFollowRedirects = false
@@ -55,6 +55,13 @@ object CloudSync {
         require(revision >= 0L) { "Invalid cloud revision" }
         return Snapshot(revision, result.getJSONObject("data"))
     }
+
+    fun fetchTags(accessKey: String): JSONObject = request("GET", accessKey, path = "/api/tags").second
+
+    fun saveTags(accessKey: String, id: String, tags: org.json.JSONArray): JSONObject =
+        request("POST", accessKey, JSONObject().put("mode", "manual")
+            .put("items", org.json.JSONArray().put(JSONObject().put("id", id).put("tags", tags))),
+            "/api/tags").second
 
     fun fetch(accessKey: String): Snapshot {
         return parse(request("GET", accessKey).second)
