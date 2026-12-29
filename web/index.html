@@ -2685,7 +2685,7 @@ $('lyricsScan').addEventListener('click',()=>generateLyrics(true));
 $('lyricsPause').addEventListener('click',()=>{if(lyricJob){lyricJob.paused=true;$('lyricsStatus').textContent='Pausing after the current song…'}});
 function showPilotPreview(row){
  lyricPilotPreview=true;lyricLines=row.lines||[];paintLyrics();lyricsControls();
- $('lyricsStatus').textContent='Unsaved test · Large V3 · '+lyricPilotCount+'/5 tested · '+lyricLines.length+' text lines · '+(row.uncertain||0)+' uncertain (⚠) · '+(row.rejected||0)+' rejected. '+(lyricLines.length?'Tap a line to compare with playback. ':'No usable text detected. ')+'Nothing saved or uploaded.';
+ $('lyricsStatus').textContent='Unsaved test · Large V3 · '+lyricPilotCount+'/5 tested · '+lyricLines.length+' text lines · '+(row.uncertain||0)+' uncertain (⚠) · '+(row.rejected||0)+' rejected. '+(lyricLines.length?'Tap a line to compare with playback. ':'No usable text detected. ')+(row.warning?row.warning+' ':'')+'Nothing saved or uploaded.';
 }
 $('lyricsPilot').addEventListener('click',async()=>{
  const scope=tagScope(),id=lyricId,epoch=sourceEpoch;if(!scope||!id||lyricJob||lyricPilotCount>=5)return;

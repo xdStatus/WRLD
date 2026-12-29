@@ -148,12 +148,14 @@ jobs:
           python -m unittest discover -s tests -p test_lyrics_pilot.py -v
           python scripts/test_lyrics_progress_runtime.py
 
-      - name: Download and verify Large V3 pilot model
+      - name: Reuse and verify released Large V3 pilot model
         if: steps.release.outputs.publish == 'true'
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           New-Item -ItemType Directory -Force pilot-assets | Out-Null
-          curl.exe --fail --location --retry 3 --output pilot-assets/ggml-large-v3-q5_0.bin "https://huggingface.co/ggerganov/whisper.cpp/resolve/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-large-v3-q5_0.bin"
+          gh release download v2.0.49 --repo "$env:GITHUB_REPOSITORY" --pattern "ggml-large-v3-q5_0.bin" --dir pilot-assets
           if ($LASTEXITCODE -ne 0) { throw "Large V3 download failed" }
           $h = (Get-FileHash pilot-assets/ggml-large-v3-q5_0.bin -Algorithm SHA256).Hash.ToLower()
           if ($h -ne 'd75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1') { throw "Large V3 model checksum failed" }
@@ -217,5 +219,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ steps.release.outputs.tag }}"
-          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" "pilot-assets/ggml-large-v3-q5_0.bin" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Upgrades the unsaved original-audio lyric pilot to verified Whisper Large V3 Q5, with rap context, wider beam search, temperature fallback, and conservative uncertainty flags. No auto lyrics or tags."
+          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Fixes prompt echo in the Large V3 lyric pilot, restores unprompted decoding, and rejects dominating repeated hallucinations. Reuses v2.0.49 model. No auto lyrics or tags."
           if ($LASTEXITCODE -ne 0) { throw "Windows release publication failed" }

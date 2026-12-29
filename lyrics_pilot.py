@@ -10,8 +10,8 @@ ASSETS = {
     MODEL_NAME: ("d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1", 1_100_000_000),
 }
 ASSET_ORIGIN = "https://github.com/xdStatus/WRLD/releases/download/v2.0.49/"
-# Short contextual prior, not a song-specific vocabulary or a reference transcript.
-LYRIC_PROMPT = "Juice WRLD. Hip-hop, rap, colloquial English, slang, contractions, names, ad-libs."
+# Never use an initial text prompt: Large V3 echoed it on music.
+LEGACY_PROMPT_MARKERS = ("colloquial english", "slang", "names", "ad libs")
 MAX_SECONDS = 600
 LIMIT = 5
 
@@ -87,15 +87,20 @@ def decode_whisper_json(raw):
         raise ValueError('Whisper returned an invalid transcript.')
     return data
 
+def normalized_text(text):
+    return re.sub(r"[\W_]+"," ",text.casefold()).strip()
+
 def review(full,duration):
     """Token likelihood is a review signal, not a word accuracy guarantee."""
-    lines=[];rejected=0;previous=0
+    lines=[];rejected=0;previous=0;echoes=0
     for row in full.get("transcription",[]):
         if not isinstance(row,dict):continue
         offsets=row.get("offsets",{});start,end=offsets.get("from"),offsets.get("to")
         text=" ".join(str(row.get("text","")).split())
         if not text or not any(c.isalpha() for c in text) or re.fullmatch(r"[\[(].{1,80}[\])]",text) or type(start) is not int or type(end) is not int or not 0<=start<end<=duration*1000+500 or start<previous:
             rejected+=1;continue
+        if all(marker in normalized_text(text) for marker in LEGACY_PROMPT_MARKERS):
+            rejected+=1;echoes+=1;continue
         broken_text="\ufffd" in text or any(0xD800<=ord(c)<=0xDFFF for c in text)
         if broken_text:
             rejected+=1;continue
@@ -103,15 +108,22 @@ def review(full,duration):
         confidence=round(sum(probs)/len(probs),2) if probs else None
         lines.append({"start":start,"end":end,"text":text[:300],"confidence":confidence,"uncertain":confidence is None or confidence<0.80 or any(prob<0.35 for prob in probs)});previous=start
         if len(lines)>=500:break
-    # Flag suspicious repeated phrases but retain them for human review (choruses may repeat).
-    counts=Counter(row["text"].casefold() for row in lines)
+    # A single long phrase repeated throughout most of a song is an unreliable
+    # preview, but ordinary repeated choruses are kept for human review.
+    counts=Counter(normalized_text(row["text"]) for row in lines)
+    dominant={text for text,n in counts.items() if n>=10 and n/len(lines)>=0.70 and len(text.split())>=4}
+    if dominant:
+        kept=[row for row in lines if normalized_text(row["text"]) not in dominant]
+        rejected+=len(lines)-len(kept);lines=kept
     for row in lines:
-        if counts[row["text"].casefold()]>=4:row["uncertain"]=True
-    return {"lines":lines,"uncertain":sum(row["uncertain"] for row in lines),"rejected":rejected}
+        if counts[normalized_text(row["text"])]>=4:row["uncertain"]=True
+    result={"lines":lines,"uncertain":sum(row["uncertain"] for row in lines),"rejected":rejected}
+    if echoes or dominant:result["warning"]="Repeated hallucinated text was rejected; review any remaining lines carefully."
+    return result
 
 def run_whisper(runtime,model,wave,output,event,progress,stage="Transcribing original audio"):
     progress(stage,0,0,"")
-    args=[str(runtime/"whisper-cli.exe"),"-m",str(model),"-f",str(wave),"-l","en","-t",str(max(1,min(4,(os.cpu_count() or 2)//2))),"-ng","-ml","80","-ojf","-of",str(output),"-bs","8","-sow","--prompt",LYRIC_PROMPT,"-pp"]
+    args=[str(runtime/"whisper-cli.exe"),"-m",str(model),"-f",str(wave),"-l","en","-t",str(max(1,min(4,(os.cpu_count() or 2)//2))),"-ng","-ml","80","-ojf","-of",str(output),"-bs","5","-nf","-pp"]
     proc=subprocess.Popen(args,cwd=str(runtime),stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
     def read_progress():
         for line in iter(proc.stderr.readline,b""):

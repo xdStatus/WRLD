@@ -47,6 +47,22 @@ class PilotTests(unittest.TestCase):
         data={"transcription":[{"offsets":{"from":0,"to":1000},"text":"One synthetic line","tokens":[{"text":"One","p":0.99},{"text":" synthetic","p":0.99},{"text":" line","p":0.30},{"text":".","p":0.99}]}]}
         self.assertTrue(review(data,2)["lines"][0]["uncertain"])
 
+    def test_prompt_echo_and_dominant_loop_rejected(self):
+        def rows(texts):
+            return {"transcription":[{"offsets":{"from":i*1000,"to":(i+1)*1000},"text":text} for i,text in enumerate(texts)]}
+        echo="Hip-hop, rap, colloquial English, slang, contraction, names, ad-libs."
+        r=review(rows([echo]*48),48)
+        self.assertEqual(len(r["lines"]),0)
+        self.assertEqual(r["rejected"],48)
+        self.assertIn("hallucinated",r["warning"])
+        r=review(rows(["A synthetic phrase repeats"]*12+["Different words are present"]*3),15)
+        self.assertEqual(len(r["lines"]),3)
+        self.assertEqual(r["rejected"],12)
+        self.assertIn("hallucinated",r["warning"])
+        r=review(rows(["Repeat this chorus line"]*4+["Different verse line "+str(i) for i in range(12)]),16)
+        self.assertEqual(len(r["lines"]),16)
+        self.assertNotIn("warning",r)
+
     def test_cancel_and_five_track_limit(self):
         event=threading.Event();event.set()
         with self.assertRaises(Cancelled):cancelled(event)
