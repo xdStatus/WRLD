@@ -460,6 +460,55 @@ async function playbackSync(request,env,identity,url){
   return error("Invalid playback action",400);
  }catch{return error("Playback sync unavailable",503)}
 }
+// Song tags are per-Google-profile and independent of the legacy collections snapshot.
+const tagSchema=new WeakSet();
+async function ensureTags(db){
+ if(tagSchema.has(db))return;
+ await db.prepare("CREATE TABLE IF NOT EXISTS wrld_song_tags(profile_id TEXT NOT NULL,track_id TEXT NOT NULL,tags TEXT NOT NULL,manual INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(profile_id,track_id))").run();
+ tagSchema.add(db);
+}
+function validateSongTags(tags){
+ if(!Array.isArray(tags)||tags.length>8)return null;
+ const unique=new Map();
+ for(const item of tags){
+  if(typeof item!=="string")return null;
+  const name=item.trim();
+  if(!name||name.length>32||/[\x00-\x1f\x7f]/.test(name))return null;
+  unique.set(name.toLowerCase(),name);
+ }
+ return [...unique.values()];
+}
+async function songTags(request,env,identity){
+ if(!env.SYNC_DB)return error("Song tags unavailable",503);
+ if(!["GET","POST"].includes(request.method))return error("Method not allowed",405);
+ try{
+  const db=env.SYNC_DB,profile=identity.profile;
+  await ensureTags(db);
+  if(request.method==="GET"){
+   const rows=await db.prepare("SELECT track_id,tags,manual FROM wrld_song_tags WHERE profile_id=? LIMIT 5001").bind(profile).all();
+   if(rows.results.length>5000)return error("Song tag limit exceeded",409);
+   return json({tags:Object.fromEntries(rows.results.map(r=>[r.track_id,{tags:JSON.parse(r.tags),manual:!!r.manual}]))});
+  }
+  let input;try{input=await body(request,48_000)}catch{return error("Invalid song tags",400)}
+  const automatic=input?.mode==="auto";
+  if(!automatic&&input?.mode!=="manual")return error("Invalid tag edit mode",400);
+  if(!Array.isArray(input.items)||input.items.length<1||input.items.length>(automatic?20:1))return error("Invalid tag batch",400);
+  const items=[];
+  for(const item of input.items){
+   const tags=validateSongTags(item?.tags);
+   if(typeof item?.id!=="string"||!PLAYBACK_TRACK.test(item.id)||tags===null)return error("Invalid song tags",400);
+   items.push({id:item.id,tags});
+  }
+  const count=await db.prepare("SELECT COUNT(*) AS n FROM wrld_song_tags WHERE profile_id=?").bind(profile).first();
+  if((count?.n||0)>5000)return error("Song tag limit exceeded",409);
+  const sql=automatic
+   ?"INSERT OR IGNORE INTO wrld_song_tags(profile_id,track_id,tags,manual) SELECT ?,?,?,0 WHERE (SELECT COUNT(*) FROM wrld_song_tags WHERE profile_id=?)<5000"
+   :"INSERT INTO wrld_song_tags(profile_id,track_id,tags,manual) SELECT ?,?,?,1 WHERE (SELECT COUNT(*) FROM wrld_song_tags WHERE profile_id=?)<5000 OR EXISTS(SELECT 1 FROM wrld_song_tags WHERE profile_id=? AND track_id=?) ON CONFLICT(profile_id,track_id) DO UPDATE SET tags=excluded.tags,manual=1";
+  const writes=items.map(item=>automatic?db.prepare(sql).bind(profile,item.id,JSON.stringify(item.tags),profile):db.prepare(sql).bind(profile,item.id,JSON.stringify(item.tags),profile,profile,item.id));
+  await db.batch(writes);
+  return json({ok:true});
+ }catch{return error("Song tags unavailable",503)}
+}
 async function writeDurations(request,env){
  if(request.method!=="POST")return error("Method not allowed",405);
  if(!env.SYNC_DB)return error("Duration index unavailable",503);
@@ -781,6 +830,10 @@ export default {
   if(url.pathname==="/api/connect")return connectDevice(request,env);
   const identity=await auth(request,env);if(!identity)return error("Unauthorized",401);
   if(url.pathname==="/api/sync")return sync(request,env,identity);
+  if(url.pathname==="/api/tags"){
+   if(!GOOGLE_SESSION.test((request.headers.get("Authorization")||"").slice(7)))return error("Sign in with Google to sync tags",403);
+   return songTags(request,env,identity);
+  }
   if(url.pathname==="/api/playback-sync"){
    // Legacy owner/guest keys can still use their existing collections, but
    // private playback continuity is available only to verified Google sessions.
