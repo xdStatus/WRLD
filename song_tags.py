@@ -74,7 +74,7 @@ def _save_cache(path, data):
 def _validated_edits(payload):
     mode = payload.get("mode")
     items = payload.get("items")
-    if mode not in ("auto", "manual") or not isinstance(items, list) or not 1 <= len(items) <= (20 if mode == "auto" else 1):
+    if mode not in ("auto", "auto-refresh", "manual") or not isinstance(items, list) or not 1 <= len(items) <= (1 if mode == "manual" else 20):
         raise ValueError("Invalid tag batch.")
     result = []
     for item in items:
@@ -93,6 +93,12 @@ def _validated_edits(payload):
         result.append((track, {"tags": clean, "manual": mode == "manual"}))
     return result
 
+def _pending_mode(row):
+    return "manual" if row["manual"] else ("auto-refresh" if row.get("refresh") else "auto")
+
+def _clean_rows(rows):
+    return {k: {"tags": v["tags"], "manual": v["manual"]} for k, v in rows.items()}
+
 def request_tags(scope, payload=None):
     _record(scope)
     with _CACHE_LOCK:
@@ -100,10 +106,12 @@ def request_tags(scope, payload=None):
         data = _load_cache(path)
         if payload is not None:
             for track, row in _validated_edits(payload):
-                if not row["manual"] and track in data["tags"]:
+                refresh = payload["mode"] == "auto-refresh"
+                previous = data["tags"].get(track)
+                if not row["manual"] and previous is not None and (previous["manual"] or not refresh):
                     continue
                 data["tags"][track] = row
-                data["pending"][track] = row
+                data["pending"][track] = {**row, "refresh": refresh}
             if len(data["tags"]) > 5000:
                 raise ValueError("Song tag limit exceeded.")
             _record(scope)
@@ -114,32 +122,35 @@ def request_tags(scope, payload=None):
                 remote = _remote_tags(scope).get("tags")
                 if not isinstance(remote, dict):
                     raise ValueError("Invalid cloud song tags.")
-                # Cloud wins over previously synchronized rows. Unsent automatic
-                # rows never overwrite remote edits or existing classifications.
+                # Ordinary auto inserts cannot replace existing tags; reanalysis
+                # may replace automatic tags only, never another device's manual edits.
                 for track, row in list(data["pending"].items()):
-                    if not row["manual"] and track in remote:
+                    if not row["manual"] and track in remote and (remote[track]["manual"] or not row.get("refresh")):
                         del data["pending"][track]
+                data["tags"] = {**remote, **_clean_rows(data["pending"])}
+                _record(scope)
+                _save_cache(path, data)
                 uploaded = False
-                for manual in (True, False):
-                    batch = [(k, v) for k, v in data["pending"].items() if v["manual"] == manual]
-                    step = 1 if manual else 20
+                for mode in ("manual", "auto", "auto-refresh"):
+                    batch = [(k, v) for k, v in data["pending"].items() if _pending_mode(v) == mode]
+                    step = 1 if mode == "manual" else 20
                     for pos in range(0, len(batch), step):
                         group = batch[pos:pos+step]
-                        answer = _remote_tags(scope, {"mode": "manual" if manual else "auto", "items": [{"id": k, "tags": v["tags"]} for k, v in group]})
+                        answer = _remote_tags(scope, {"mode": mode, "items": [{"id": k, "tags": v["tags"]} for k, v in group]})
                         if answer.get("ok") is not True:
                             raise ValueError("Tag sync was not acknowledged.")
                         uploaded = True
                         for k, v in group:
-                            remote[k] = v
+                            remote[k] = {"tags": v["tags"], "manual": v["manual"]}
                             del data["pending"][k]
-                        data["tags"] = {**remote, **data["pending"]}
+                        data["tags"] = {**remote, **_clean_rows(data["pending"])}
                         _record(scope)
                         _save_cache(path, data)
                 # Refresh to observe server-side insert-if-absent decisions.
                 final = _remote_tags(scope).get("tags") if uploaded else remote
                 if not isinstance(final, dict):
                     raise ValueError("Invalid cloud song tags.")
-                data["tags"] = {**final, **data["pending"]}
+                data["tags"] = {**final, **_clean_rows(data["pending"])}
                 _record(scope)
                 _save_cache(path, data)
                 synced = not data["pending"]
