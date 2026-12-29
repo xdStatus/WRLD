@@ -490,7 +490,7 @@ async function songTags(request,env,identity){
    return json({tags:Object.fromEntries(rows.results.map(r=>[r.track_id,{tags:JSON.parse(r.tags),manual:!!r.manual}]))});
   }
   let input;try{input=await body(request,48_000)}catch{return error("Invalid song tags",400)}
-  const automatic=input?.mode==="auto";
+  const refresh=input?.mode==="auto-refresh",automatic=input?.mode==="auto"||refresh;
   if(!automatic&&input?.mode!=="manual")return error("Invalid tag edit mode",400);
   if(!Array.isArray(input.items)||input.items.length<1||input.items.length>(automatic?20:1))return error("Invalid tag batch",400);
   const items=[];
@@ -501,10 +501,12 @@ async function songTags(request,env,identity){
   }
   const count=await db.prepare("SELECT COUNT(*) AS n FROM wrld_song_tags WHERE profile_id=?").bind(profile).first();
   if((count?.n||0)>5000)return error("Song tag limit exceeded",409);
-  const sql=automatic
+  const sql=refresh
+   ?"INSERT INTO wrld_song_tags(profile_id,track_id,tags,manual) SELECT ?,?,?,0 WHERE (SELECT COUNT(*) FROM wrld_song_tags WHERE profile_id=?)<5000 OR EXISTS(SELECT 1 FROM wrld_song_tags WHERE profile_id=? AND track_id=?) ON CONFLICT(profile_id,track_id) DO UPDATE SET tags=excluded.tags WHERE wrld_song_tags.manual=0"
+   :automatic
    ?"INSERT OR IGNORE INTO wrld_song_tags(profile_id,track_id,tags,manual) SELECT ?,?,?,0 WHERE (SELECT COUNT(*) FROM wrld_song_tags WHERE profile_id=?)<5000"
    :"INSERT INTO wrld_song_tags(profile_id,track_id,tags,manual) SELECT ?,?,?,1 WHERE (SELECT COUNT(*) FROM wrld_song_tags WHERE profile_id=?)<5000 OR EXISTS(SELECT 1 FROM wrld_song_tags WHERE profile_id=? AND track_id=?) ON CONFLICT(profile_id,track_id) DO UPDATE SET tags=excluded.tags,manual=1";
-  const writes=items.map(item=>automatic?db.prepare(sql).bind(profile,item.id,JSON.stringify(item.tags),profile):db.prepare(sql).bind(profile,item.id,JSON.stringify(item.tags),profile,profile,item.id));
+  const writes=items.map(item=>automatic&&!refresh?db.prepare(sql).bind(profile,item.id,JSON.stringify(item.tags),profile):db.prepare(sql).bind(profile,item.id,JSON.stringify(item.tags),profile,profile,item.id));
   await db.batch(writes);
   return json({ok:true});
  }catch{return error("Song tags unavailable",503)}
