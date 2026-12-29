@@ -1,7 +1,7 @@
 import unittest, threading
 from pathlib import Path
 from unittest.mock import patch
-from lyrics_pilot import decode_whisper_json, review, Pilot, cancelled, Cancelled, LIMIT, compare_inputs
+from lyrics_pilot import decode_whisper_json, review, Pilot, cancelled, Cancelled, LIMIT, transcribe_original, MODEL_NAME
 
 class PilotTests(unittest.TestCase):
     def test_confidence_and_invalid_timestamps(self):
@@ -33,18 +33,19 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(result["rejected"],4)
         self.assertEqual(len(result["lines"]),1)
 
-    def test_original_and_vocals_are_independent(self):
+    def test_original_only(self):
         path=Path("song.wav");event=threading.Event()
         full={"transcription":[{"offsets":{"from":0,"to":1000},"text":"Example words"}]}
-        with patch("lyrics_pilot.prepare_original",return_value=2), patch("lyrics_pilot.cached_model",return_value=Path("model")), patch("lyrics_pilot.separate",side_effect=ValueError("Vocal model failed")), patch("lyrics_pilot.run_whisper",return_value=full) as whisper:
-            result=compare_inputs(path,Path("runtime"),Path("speech"),Path("."),event,lambda *a:None)["variants"]
-        self.assertEqual(result["original"]["lines"][0]["text"],"Example words")
-        self.assertEqual(result["vocals"]["error"],"Vocal model failed")
-        self.assertEqual(whisper.call_args.kwargs["stage"],"Transcribing original audio")
-        with patch("lyrics_pilot.prepare_original",return_value=2), patch("lyrics_pilot.cached_model",return_value=Path("model")), patch("lyrics_pilot.separate",return_value=2), patch("lyrics_pilot.run_whisper",side_effect=[ValueError("Original failed"),full]):
-            result=compare_inputs(path,Path("runtime"),Path("speech"),Path("."),event,lambda *a:None)["variants"]
-        self.assertEqual(result["original"]["error"],"Original failed")
-        self.assertEqual(len(result["vocals"]["lines"]),1)
+        with patch("lyrics_pilot.prepare_original",return_value=2) as prepare, patch("lyrics_pilot.run_whisper",return_value=full) as whisper:
+            result=transcribe_original(path,Path("runtime"),Path(MODEL_NAME),Path("."),event,lambda *a:None)
+        self.assertEqual(result["lines"][0]["text"],"Example words")
+        prepare.assert_called_once()
+        whisper.assert_called_once()
+        self.assertEqual(whisper.call_args.args[1],Path(MODEL_NAME))
+
+    def test_low_likelihood_word_flags_line(self):
+        data={"transcription":[{"offsets":{"from":0,"to":1000},"text":"One synthetic line","tokens":[{"text":"One","p":0.99},{"text":" synthetic","p":0.99},{"text":" line","p":0.30},{"text":".","p":0.99}]}]}
+        self.assertTrue(review(data,2)["lines"][0]["uncertain"])
 
     def test_cancel_and_five_track_limit(self):
         event=threading.Event();event.set()

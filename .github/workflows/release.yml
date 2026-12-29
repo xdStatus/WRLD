@@ -148,6 +148,18 @@ jobs:
           python -m unittest discover -s tests -p test_lyrics_pilot.py -v
           python scripts/test_lyrics_progress_runtime.py
 
+      - name: Download and verify Large V3 pilot model
+        if: steps.release.outputs.publish == 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force pilot-assets | Out-Null
+          curl.exe --fail --location --retry 3 --output pilot-assets/ggml-large-v3-q5_0.bin "https://huggingface.co/ggerganov/whisper.cpp/resolve/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-large-v3-q5_0.bin"
+          if ($LASTEXITCODE -ne 0) { throw "Large V3 download failed" }
+          $h = (Get-FileHash pilot-assets/ggml-large-v3-q5_0.bin -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne 'd75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1') { throw "Large V3 model checksum failed" }
+          python scripts/test_lyrics_pilot_runtime.py
+          if ($LASTEXITCODE -ne 0) { throw "Large V3 inference failed" }
+
       - name: Verify compact Windows browser layout and direct playback
         if: steps.release.outputs.publish == 'true'
         run: |
@@ -205,5 +217,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ steps.release.outputs.tag }}"
-          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Compares original audio and normalized isolated vocals independently; rejects note-only outputs and keeps both previews unsaved. Includes independent preview switching and stage progress."
+          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" "pilot-assets/ggml-large-v3-q5_0.bin" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Upgrades the unsaved original-audio lyric pilot to verified Whisper Large V3 Q5, with rap context, wider beam search, temperature fallback, and conservative uncertainty flags. No auto lyrics or tags."
           if ($LASTEXITCODE -ne 0) { throw "Windows release publication failed" }

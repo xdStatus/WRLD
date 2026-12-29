@@ -1,2 +1,2 @@
-APP_VERSION = "2.0.48"
-# Handle split UTF-8 Whisper token fragments while rejecting corrupted segments.
+APP_VERSION = "2.0.49"
+# Original audio Large V3 lyric accuracy pilot.

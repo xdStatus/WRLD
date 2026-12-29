@@ -5,15 +5,13 @@ from pathlib import Path
 from urllib.request import Request
 from collections import Counter
 
+MODEL_NAME = "ggml-large-v3-q5_0.bin"
 ASSETS = {
-    "ggml-medium.en-q5_0.bin": ("76733e26ad8fe1c7a5bf7531a9d41917b2adc0f20f2e4f5531688a8c6cd88eb0", 550_000_000),
-    "UVR-MDX-NET-Voc_FT.onnx": ("534b2070fcc7df514b13ef660dc8cbb328679c2374d04354a5c42bb14ecce111", 70_000_000),
+    MODEL_NAME: ("d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1", 1_100_000_000),
 }
-ASSET_ORIGIN = "https://github.com/xdStatus/WRLD/releases/download/v2.0.45/"
-FFT, HOP, BINS, FRAMES = 7680, 1024, 3072, 256
-RATE = 44100
-CHUNK = HOP*(FRAMES-1)
-MARGIN = 16384
+ASSET_ORIGIN = "https://github.com/xdStatus/WRLD/releases/download/v2.0.49/"
+# Short contextual prior, not a song-specific vocabulary or a reference transcript.
+LYRIC_PROMPT = "Juice WRLD. Hip-hop, rap, colloquial English, slang, contractions, names, ad-libs."
 MAX_SECONDS = 600
 LIMIT = 5
 
@@ -53,29 +51,6 @@ def cached_model(name, event, progress):
     finally:
         tmp.unlink(missing_ok=True)
 
-def _spectrum(stereo):
-    import numpy as np
-    win=np.hanning(FFT+1)[:-1].astype(np.float32)
-    centered=np.pad(stereo,((0,0),(FFT//2,FFT//2)))
-    frames=np.lib.stride_tricks.sliding_window_view(centered,FFT,axis=1)[:,::HOP,:]
-    spec=np.fft.rfft(frames*win,axis=-1)[...,:BINS].transpose(0,2,1)
-    packed=np.stack((spec[0].real,spec[0].imag,spec[1].real,spec[1].imag),axis=0)[None].astype(np.float32)
-    return packed,win
-
-def _waveform(packed,win):
-    import numpy as np
-    z=np.stack((packed[0,0]+1j*packed[0,1],packed[0,2]+1j*packed[0,3]),axis=0)
-    freq=np.zeros((2,FRAMES,FFT//2+1),dtype=np.complex64)
-    freq[:,:,:BINS]=z.transpose(0,2,1)
-    frames=np.fft.irfft(freq,n=FFT,axis=-1).astype(np.float32)
-    result=np.zeros((2,CHUNK+FFT),dtype=np.float32);weight=np.zeros(CHUNK+FFT,dtype=np.float32)
-    for i in range(FRAMES):
-        start=i*HOP
-        result[:,start:start+FFT]+=frames[:,i,:]*win
-        weight[start:start+FFT]+=win*win
-    result/=np.maximum(weight,1e-8)
-    return result[:,FFT//2:FFT//2+CHUNK]
-
 def write_mono_wave(mono, output):
     import numpy as np
     import soundfile as sf
@@ -98,47 +73,6 @@ def prepare_original(path,output,event,progress):
     if sr!=16000:mono=resample_poly(mono,16000//g,sr//g).astype(np.float32)
     cancelled(event);write_mono_wave(mono,output)
     return len(audio)/sr
-
-def separate(path, model, output, event, progress):
-    import numpy as np
-    import soundfile as sf
-    from scipy.signal import resample_poly
-    import onnxruntime as ort
-    progress("Decoding local recording",0,0,"")
-    info=sf.info(str(path))
-    if info.duration>MAX_SECONDS or info.channels not in (1,2):
-        raise ValueError("Pilot supports mono/stereo recordings up to ten minutes.")
-    audio,sr=sf.read(str(path),dtype="float32",always_2d=True)
-    if audio.size==0 or not np.isfinite(audio).all():raise ValueError("Invalid audio.")
-    if audio.shape[1]==1:audio=np.repeat(audio,2,axis=1)
-    if sr!=RATE:
-        g=math.gcd(sr,RATE);audio=resample_poly(audio,RATE//g,sr//g,axis=0).astype(np.float32)
-    audio=audio.T
-    peak=float(np.abs(audio).max())
-    if peak<0.0001:raise ValueError("Recording has no audible signal.")
-    audio=audio/peak
-    options=ort.SessionOptions();options.intra_op_num_threads=max(1,min(4,(os.cpu_count() or 2)//2));options.inter_op_num_threads=1
-    cancelled(event);progress("Loading vocal model",0,0,"")
-    session=ort.InferenceSession(str(model),sess_options=options,providers=["CPUExecutionProvider"])
-    input_name=session.get_inputs()[0].name
-    step=CHUNK-2*MARGIN
-    length=audio.shape[1];padded=np.pad(audio,((0,0),(MARGIN,CHUNK)))
-    vocals=np.empty((2,length),dtype=np.float32)
-    total=math.ceil(length/step)
-    for i,start in enumerate(range(0,length,step)):
-        cancelled(event);progress("Isolating vocals",i,total,"chunks")
-        packed,win=_spectrum(padded[:,start:start+CHUNK])
-        packed[:,:,:3,:]=0
-        result=np.asarray(session.run(None,{input_name:packed})[0],dtype=np.float32)
-        if result.shape!=packed.shape or not np.isfinite(result).all():raise ValueError("Unexpected vocal model output.")
-        wave=_waveform(result,win)
-        n=min(step,length-start);vocals[:,start:start+n]=wave[:,MARGIN:MARGIN+n]
-    cancelled(event)
-    progress("Preparing isolated vocals",0,0,"")
-    mono=vocals.mean(axis=0)
-    mono=resample_poly(mono,160,441).astype(np.float32)
-    write_mono_wave(mono,output)
-    return length/RATE
 
 def decode_whisper_json(raw):
     """Whisper can emit UTF-8 bytes split across individual JSON token strings.
@@ -167,7 +101,7 @@ def review(full,duration):
             rejected+=1;continue
         probs=[tok["p"] for tok in row.get("tokens",[]) if isinstance(tok,dict) and isinstance(tok.get("p"),(int,float)) and 0<=tok["p"]<=1 and str(tok.get("text","")).strip() and not str(tok.get("text","")).startswith("[_")]
         confidence=round(sum(probs)/len(probs),2) if probs else None
-        lines.append({"start":start,"end":end,"text":text[:300],"confidence":confidence,"uncertain":confidence is None or confidence<0.72});previous=start
+        lines.append({"start":start,"end":end,"text":text[:300],"confidence":confidence,"uncertain":confidence is None or confidence<0.80 or any(prob<0.35 for prob in probs)});previous=start
         if len(lines)>=500:break
     # Flag suspicious repeated phrases but retain them for human review (choruses may repeat).
     counts=Counter(row["text"].casefold() for row in lines)
@@ -175,9 +109,9 @@ def review(full,duration):
         if counts[row["text"].casefold()]>=4:row["uncertain"]=True
     return {"lines":lines,"uncertain":sum(row["uncertain"] for row in lines),"rejected":rejected}
 
-def run_whisper(runtime,model,wave,output,event,progress,stage="Transcribing isolated vocals"):
+def run_whisper(runtime,model,wave,output,event,progress,stage="Transcribing original audio"):
     progress(stage,0,0,"")
-    args=[str(runtime/"whisper-cli.exe"),"-m",str(model),"-f",str(wave),"-l","en","-t",str(max(1,min(4,(os.cpu_count() or 2)//2))),"-ng","-ml","80","-ojf","-of",str(output),"-bs","5","-nf","-pp"]
+    args=[str(runtime/"whisper-cli.exe"),"-m",str(model),"-f",str(wave),"-l","en","-t",str(max(1,min(4,(os.cpu_count() or 2)//2))),"-ng","-ml","80","-ojf","-of",str(output),"-bs","8","-sow","--prompt",LYRIC_PROMPT,"-pp"]
     proc=subprocess.Popen(args,cwd=str(runtime),stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
     def read_progress():
         for line in iter(proc.stderr.readline,b""):
@@ -188,10 +122,10 @@ def run_whisper(runtime,model,wave,output,event,progress,stage="Transcribing iso
     reader=threading.Thread(target=read_progress,daemon=True);reader.start()
     try:
         import time
-        deadline=time.monotonic()+1800
+        deadline=time.monotonic()+3600
         while proc.poll() is None:
             if event.wait(0.2):raise Cancelled("Pilot cancelled. Nothing was saved.")
-            if time.monotonic()>deadline:raise ValueError("Transcription exceeded 30 minutes.")
+            if time.monotonic()>deadline:raise ValueError("Transcription exceeded 60 minutes.")
         if proc.returncode:raise ValueError("Whisper could not transcribe this audio input.")
     finally:
         if proc.poll() is None:proc.kill();proc.wait()
@@ -201,28 +135,14 @@ def run_whisper(runtime,model,wave,output,event,progress,stage="Transcribing iso
     if not path.is_file() or path.stat().st_size>12_000_000:raise ValueError("Transcription output unavailable.")
     return decode_whisper_json(path.read_bytes())
 
-def compare_inputs(path,runtime,speech,directory,event,progress):
-    """Independent local previews; no automatic winner or persistence."""
-    variants={}
-    for mode in ("original","vocals"):
-        cancelled(event)
-        label="original audio" if mode=="original" else "isolated vocals"
-        wave=directory/(mode+".wav")
-        try:
-            if mode=="original":
-                duration=prepare_original(path,wave,event,progress)
-            else:
-                vocal=cached_model("UVR-MDX-NET-Voc_FT.onnx",event,progress)
-                duration=separate(path,vocal,wave,event,progress)
-            full=run_whisper(runtime,speech,wave,directory/(mode+"-preview"),event,progress,stage="Transcribing "+label)
-            variants[mode]=review(full,duration)
-        except Cancelled:
-            raise
-        except Exception as exc:
-            cancelled(event)
-            variants[mode]={"lines":[],"uncertain":0,"rejected":0,"error":str(exc)}
-        cancelled(event)
-    return {"variants":variants}
+def transcribe_original(path,runtime,speech,directory,event,progress):
+    """Local preview of the original recording only; no persistence."""
+    cancelled(event)
+    wave=directory/"original.wav"
+    duration=prepare_original(path,wave,event,progress)
+    full=run_whisper(runtime,speech,wave,directory/"preview",event,progress)
+    cancelled(event)
+    return review(full,duration)
 
 class Pilot:
     def __init__(self):
@@ -266,9 +186,9 @@ class Pilot:
             if not path or not path.is_file() or path.stat().st_size!=row["bytes"]:raise ValueError("Local song changed.")
             if path.suffix.lower() not in {".mp3",".wav",".flac",".ogg"}:raise ValueError("Pilot supports MP3, WAV, FLAC and OGG.")
             cancelled(self.event)
-            speech=cached_model("ggml-medium.en-q5_0.bin",self.event,self.progress)
+            speech=cached_model(MODEL_NAME,self.event,self.progress)
             with tempfile.TemporaryDirectory(prefix="wrld-pilot-") as d:
-                result=compare_inputs(path,WEB_DIR/"lyrics-runtime",speech,Path(d),self.event,self.progress)
+                result=transcribe_original(path,WEB_DIR/"lyrics-runtime",speech,Path(d),self.event,self.progress)
             self._check(scope);cancelled(self.event)
             with self.lock:
                 self.results[id]=result;self.progress("Review ready")

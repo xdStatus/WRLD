@@ -12,6 +12,6 @@ with tempfile.TemporaryDirectory() as folder:
     events=[]
     result=run_whisper(runtime,runtime/"ggml-base.en-q5_1.bin",path/"silence.wav",path/"progress",threading.Event(),lambda *a:events.append(a))
     assert isinstance(result.get("transcription"),list)
-    assert events and events[0][0]=="Transcribing isolated vocals"
+    assert events and events[0][0]=="Transcribing original audio"
     assert all(0<=row[1]<=100 for row in events[1:])
 print("Progress-enabled Whisper CLI probe passed.")
