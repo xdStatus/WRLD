@@ -1,4 +1,13 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M3,5 L7.5,19 L12,9 L16.5,19 L21,5"/>
-    <path android:fillColor="#FFFFFF" android:pathData="M12,2 L12.6,3.4 L14,4 L12.6,4.6 L12,6 L11.4,4.6 L10,4 L11.4,3.4 Z"/>
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome attribution version of the existing WRLD launcher constellation.
+     Android Auto tints this icon; deliberately omit the opaque background
+     and tiny decorative stars so the same constellation reads at car-icon size. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="100" android:viewportHeight="100">
+    <group android:pivotX="48" android:pivotY="48" android:scaleX="1.32" android:scaleY="1.32"
+        android:translateX="2" android:translateY="2">
+        <path android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFF" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M21.24,48.11 L24.77,52.21 M24.77,52.21 L31.37,31.80 M31.37,31.80 L39.00,56.08 M39.00,56.08 L46.11,16.24 M46.11,16.24 L50.10,75.42 M50.10,75.42 L52.58,80.94 M52.58,80.94 L65.02,26.91 M65.02,26.91 L67.81,27.13 M67.81,27.13 L68.53,57.75 M68.53,57.75 L72.61,58.19"/>
+        <path android:fillColor="#FFFFFF" android:strokeColor="#FFFFFF" android:strokeWidth="1.6" android:pathData="M71.29,58.19 a1.32,1.32 0 1,0 2.64,0 a1.32,1.32 0 1,0 -2.64,0 M66.81,57.75 a1.71,1.71 0 1,0 3.43,0 a1.71,1.71 0 1,0 -3.43,0 M51.59,80.94 a1.00,1.00 0 1,0 1.99,0 a1.00,1.00 0 1,0 -1.99,0 M48.44,75.42 a1.66,1.66 0 1,0 3.32,0 a1.66,1.66 0 1,0 -3.32,0 M37.43,56.08 a1.57,1.57 0 1,0 3.15,0 a1.57,1.57 0 1,0 -3.15,0 M19.67,48.11 a1.57,1.57 0 1,0 3.14,0 a1.57,1.57 0 1,0 -3.14,0 M23.11,52.21 a1.66,1.66 0 1,0 3.33,0 a1.66,1.66 0 1,0 -3.33,0 M30.02,31.80 a1.35,1.35 0 1,0 2.69,0 a1.35,1.35 0 1,0 -2.69,0 M44.69,16.24 a1.41,1.41 0 1,0 2.82,0 a1.41,1.41 0 1,0 -2.82,0 M63.50,26.91 a1.52,1.52 0 1,0 3.03,0 a1.52,1.52 0 1,0 -3.03,0 M66.02,27.13 a1.80,1.80 0 1,0 3.59,0 a1.80,1.80 0 1,0 -3.59,0"/>
+    </group>
 </vector>

@@ -194,5 +194,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ steps.release.outputs.tag }}"
-          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Adds automatic local-audio song tagging, manual tags, tag filters and filtered shuffle. Tags are saved on this PC and are queued for cloud sync once the tags backend is deployed. Enable the local player and choose Tags > Analyze untagged songs while viewing the cloud library."
+          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Offline Whisper lyric transcription, timed scrolling lyrics, editing, lyric-aware tags and private cloud lyrics sync. Enable local music and select Lyrics > Generate lyrics or Scan library. Singing and rap transcription is experimental."
           if ($LASTEXITCODE -ne 0) { throw "Windows release publication failed" }

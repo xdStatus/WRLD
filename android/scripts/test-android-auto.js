@@ -112,3 +112,10 @@ assert.match(remotePlayback, /setExtras\(WrldCarArtwork\.thumbnailExtras\(contex
 assert.match(resume, /setExtras\(WrldCarArtwork\.thumbnailExtras\(context, id\)\)/);
 assert.match(service, /Platform separate thumbnail:/);
 console.log("Independent display thumbnail metadata is supplied without replacing the neutral album art.");
+
+const carLogo = read("res/drawable/ic_car_wrld.xml");
+const launcherLogo = read("res/drawable/ic_wrld.xml");
+assert.match(manifest, /androidx\.car\.app\.TintableAttributionIcon" android:resource="@drawable\/ic_car_wrld"/);
+assert.ok(carLogo.includes("M21.24,48.11 L24.77,52.21") && launcherLogo.includes("M21.24,48.11 L24.77,52.21"));
+assert.ok(!carLogo.includes("M3,5 L7.5,19"));
+console.log("Android Auto attribution uses the existing launcher constellation.");
