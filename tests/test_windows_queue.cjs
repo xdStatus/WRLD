@@ -71,14 +71,20 @@ console.log('Windows rolling probability, 900-track no-repeat pass, ten upcoming
 
 // Analyze synthetic signal fixtures only, never real music in CI.
 {
- const start=js.indexOf('function classifySongAudio('),end=js.indexOf("$('tagsAnalyze').addEventListener",start);
- const classify=new Function(js.slice(start,end)+';return classifySongAudio;')();
- const fixture=(fn)=>({sampleRate:11025,getChannelData:()=>Float32Array.from({length:11025*4},(_,i)=>fn(i/11025))});
+ const start=js.indexOf('function classifySongAudio('),end=js.indexOf('async function analyzeSongTags(',start);
+ const {classify,correct}=new Function(js.slice(start,end)+';return {classify:classifySongAudio,correct:correctedSongTags};')();
+ const fixture=(fn)=>({sampleRate:11025,getChannelData:()=>Float32Array.from({length:11025*12},(_,i)=>fn(i/11025))});
  assert.deepEqual(classify(fixture(()=>0)),['Quiet']);
  const loud=classify(fixture(t=>.5*Math.sin(2*Math.PI*90*t)));
- assert.ok(loud.includes('High Energy'));assert.ok(loud.includes('Bass Heavy'));
+ assert.ok(!loud.includes('High Energy'));assert.ok(loud.includes('Bass Heavy'));
  const quiet=classify(fixture(t=>.02*Math.sin(2*Math.PI*440*t)));
- assert.ok(quiet.includes('Chill'));
- assert.match(js,/mode:'auto',items:batch/);assert.match(js,/mode:'manual',items:/);
- console.log('Acoustic tagging: deterministic quiet, high-energy, bass and chill fixtures and filtered shuffle passed.');
+ assert.ok(quiet.includes('Quiet'));assert.ok(!quiet.includes('Chill'));
+ const pulses=(bpm,alternate=false)=>fixture(t=>{const beat=60/bpm,index=Math.floor(t/beat),phase=t%beat;return (.08+(alternate&&index%2?.24:.45)*Math.exp(-phase*9))*Math.sin(2*Math.PI*110*t)});
+ const fast=classify(pulses(140,true));assert.ok(fast.includes('Fast')&&!fast.includes('Slow'),JSON.stringify(fast));
+ const slow=classify(pulses(70));assert.ok(slow.includes('Slow')&&!slow.includes('Fast'),JSON.stringify(slow));
+ assert.deepEqual(correct('All Alone',['High Energy','Hype','Bass Heavy']),['Sad','Bass Heavy']);
+ assert.deepEqual(correct('Come & Go',['Slow','Bass Heavy']),['Fast','Bass Heavy']);
+ assert.deepEqual(correct('Unknown Song',['Slow']),['Slow']);
+ assert.match(js,/mode:refresh\?'auto-refresh':'auto',items:batch/);assert.match(js,/mode:'manual',items:/);
+ console.log('Acoustic tagging: quiet versus loud, half-time ambiguity, slow tempo, listener corrections and filtered shuffle passed.');
 }
