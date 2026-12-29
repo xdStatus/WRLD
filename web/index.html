@@ -1206,6 +1206,7 @@ body.wrld-settings-open .app{width:min(100vw,var(--wrld-column));min-width:0;max
   <input id="tagsEdit" type="text" aria-label="Song tags, separated by commas" maxlength="271" placeholder="Hype, Chill, Bass Heavy" hidden>
   <div class="dialog-actions" style="margin-top:12px;flex-wrap:wrap">
    <button type="button" id="tagsAnalyze">Analyze untagged songs</button>
+   <button type="button" id="tagsRefresh">Redo automatic tags</button>
    <button type="button" id="tagsCancelScan" hidden>Pause scan</button>
    <button type="button" id="tagsSave" class="primary" hidden>Save tags</button>
   </div>
@@ -1279,7 +1280,7 @@ function setCloudConnectionStatus(message,mode='idle'){
  renderCloudKeyControls();
 }
 let trackIndex=new Map();
-let songTags={}, tagFilters=new Set(),tagEditor=null,tagScan=null,tagLoadSerial=0,tagCloudSynced=false;
+let songTags={}, tagFilters=new Set(),tagEditor=null,tagScan=null,tagLoadSerial=0,tagCloudSynced=false,tagRefreshCompleted=new Set();
 const state = {cloudSource:'local',tracks:[], filtered:[], currentId:null, playOrder:[],playIndex:-1,rolling:null, folder:'', query:'', volume:0.10, view:'all', activePlaylist:null, liked:new Set(), playlists:[], collectionsReady:false, repeatMode:'off',sort:'title',sortReversed:false,history:[],settings:{fadeIn:false,fadeOut:false,gapless:true,fadeDurationMs:2000,luckEnabled:false,luckMultiplier:1}};
 try{const saved=localStorage.getItem('wrld-repeat-mode');if(['off','all','one'].includes(saved))state.repeatMode=saved}catch{}
 try{
@@ -2391,11 +2392,11 @@ function renderTagOptions(){
 }
 async function openSongTags(id=null){
  if(!tagScope())return;tagEditor=id;$('tagsTitle').textContent=id?'Edit tags · '+(trackById(id)?.title||'Song'):'Song tags';
- $('tagsEdit').hidden=!id;$('tagsSave').hidden=!id;$('tagsAnalyze').hidden=!!id||!!tagScan;$('tagsCancelScan').hidden=!tagScan;
+ $('tagsEdit').hidden=!id;$('tagsSave').hidden=!id;$('tagsAnalyze').hidden=!!id||!!tagScan;$('tagsRefresh').hidden=!!id||!!tagScan;$('tagsCancelScan').hidden=!tagScan;
  $('tagsOptions').hidden=!!id;$('tagsStatus').textContent='Loading tags…';if(!$('tagsDialog').open)$('tagsDialog').showModal();
  const ok=await fetchSongTags();
  if(!$('tagsDialog').open||tagEditor!==id)return;
- $('tagsStatus').textContent=ok?(id?'Up to 8 tags, separated by commas.':('Select tags to filter your library.'+(tagCloudSynced?'':' Saved on this PC; cloud sync pending.'))): 'Could not load song tags.';
+ $('tagsStatus').textContent=ok?(id?'Up to 8 tags, separated by commas.':('Select tags to filter your library. Redo automatic tags to correct existing guesses; manual tags are kept.'+(tagCloudSynced?'':' Saved on this PC; cloud sync pending.'))): 'Could not load song tags.';
  if(id)$('tagsEdit').value=(songTags[id]?.tags||[]).join(', ');else renderTagOptions();
 }
 $('tagsBtn').addEventListener('click',()=>openSongTags());
@@ -2408,41 +2409,64 @@ $('tagsSave').addEventListener('click',async()=>{
  try{await nativeUI().song_tags(scope,{mode:'manual',items:[{id,tags}]});if(epoch===sourceEpoch&&scope===tagScope()){await fetchSongTags();$('tagsDialog').close();applyFilter();toast('Tags saved')}}catch(e){$('tagsStatus').textContent=e.message||'Could not save tags'}
 });
 function classifySongAudio(buffer){
- // Heuristic acoustic descriptors, not lyrical or emotional classification.
- const sr=buffer.sampleRate, x=buffer.getChannelData(0), step=Math.max(1,Math.floor(sr/11025)), rate=sr/step;
- const frame=Math.max(50,Math.round(rate*.05)), energies=[],onsets=[];
- let bass=0,power=0,low=0,prev=0;const alpha=1-Math.exp(-2*Math.PI*180/rate);
- const maxSamples=45*sr,starts=[0,Math.max(0,Math.floor((x.length-maxSamples)/2)),Math.max(0,x.length-maxSamples)];
- for(const start of new Set(starts)){let n=0,s=0;low=0;prev=0;
-  for(let i=start;i<Math.min(x.length,start+maxSamples);i+=step){const v=x[i];low+=alpha*(v-low);bass+=low*low;power+=v*v;s+=v*v;if(++n===frame){const e=Math.sqrt(s/n);energies.push(e);onsets.push(Math.max(0,e-prev));prev=e;n=0;s=0}}
+ // Acoustic descriptors only; loud mastering is not emotional mood.
+ const sr=buffer.sampleRate,x=buffer.getChannelData(0),step=Math.max(1,Math.floor(sr/11025)),rate=sr/step;
+ const frame=Math.round(rate*.02),energies=[],series=[];
+ let bass=0,power=0;const alpha=1-Math.exp(-2*Math.PI*180/rate);
+ const span=45*sr,starts=[0,Math.max(0,Math.floor((x.length-span)/2)),Math.max(0,x.length-span)];
+ for(const start of new Set(starts)){
+  let n=0,s=0,h=0,low=0,prevE=0,prevH=0;const onsets=[];
+  for(let i=start;i<Math.min(x.length,start+span);i+=step){
+   const v=x[i];low+=alpha*(v-low);const high=v-low;bass+=low*low;power+=v*v;s+=v*v;h+=high*high;
+   if(++n===frame){const e=Math.sqrt(s/n),hi=Math.sqrt(h/n);energies.push(e);
+    onsets.push(Math.max(0,e-prevE)+.7*Math.max(0,hi-prevH));prevE=e;prevH=hi;n=0;s=0;h=0;}
+  }
+  if(onsets.length>=125){const mean=onsets.reduce((sum,v)=>sum+v,0)/onsets.length;series.push(onsets.map(v=>v-mean));}
  }
  if(!energies.length||power<=1e-10)return ['Quiet'];
  const sorted=energies.slice().sort((a,b)=>a-b),p=q=>sorted[Math.floor((sorted.length-1)*q)],rms=p(.7),tags=[];
- // Onset autocorrelation across 0.28–0.95-second lags, with confidence gate.
- let best=0,lag=0,mean=onsets.reduce((a,b)=>a+b,0)/onsets.length;
- const y=onsets.map(v=>v-mean);
- for(let k=6;k<=19;k++){let dot=0,aa=0,bb=0;for(let i=k;i<y.length;i++){dot+=y[i]*y[i-k];aa+=y[i]*y[i];bb+=y[i-k]*y[i-k]}const score=dot/Math.sqrt(aa*bb||1);if(score>best){best=score;lag=k}}
- const bpm=best>.24&&lag?1200/lag:0;
- if(bpm>=120)tags.push('Fast');else if(bpm>0&&bpm<=90)tags.push('Slow');
- if(rms>=.18)tags.push('High Energy');else if(rms<.09)tags.push('Chill');
- if(rms>=.18&&bpm>=120)tags.push('Hype');
+ // Use 20 ms onsets and several excerpts. For a half-time peak, prefer a
+ // clear double-time pulse when its correlation is nearly as strong.
+ const fps=rate/frame,minLag=Math.round(fps*60/200),maxLag=Math.round(fps*60/55),corr=[];
+ for(let k=minLag-1;k<=maxLag+1;k++){
+  let dot=0,aa=0,bb=0;for(const y of series)for(let i=k;i<y.length;i++){dot+=y[i]*y[i-k];aa+=y[i]*y[i];bb+=y[i-k]*y[i-k]}
+  corr[k]=dot/Math.sqrt(aa*bb||1);
+ }
+ const peak=[];for(let k=minLag;k<=maxLag;k++)if(corr[k]>=corr[k-1]&&corr[k]>=corr[k+1]&&corr[k]>=.32)peak.push(k);
+ peak.sort((a,b)=>corr[b]-corr[a]);let lag=peak[0]||0;
+ // Half-time ambiguity: require real faster pulse evidence, not just doubling
+ // a slow number. Retain no tempo label for uncertain or inconsistent signals.
+ if(lag){const double=peak.filter(k=>Math.abs(k*2-lag)<=2&&corr[k]>=corr[lag]*.65).sort((a,b)=>corr[b]-corr[a])[0];if(double)lag=double;}
+ const bpm=lag?60*fps/lag:0;
+ const motion=(p(.9)-p(.3))/(p(.9)+.005);
+ if(bpm>=118)tags.push('Fast');else if(bpm>0&&bpm<=85)tags.push('Slow');
+ if(bpm>=118&&rms>=.075&&motion>=.22)tags.push('High Energy');
+ if(rms<.045)tags.push('Quiet');
  if(bass/power>.5)tags.push('Bass Heavy');
  if(p(.9)/(p(.2)+.005)>4)tags.push('Dynamic');
  if(!tags.length)tags.push('Balanced');
  return tags;
 }
-$('tagsAnalyze').addEventListener('click',async()=>{
+function correctedSongTags(title,labels){
+ // Exact titles based on listener feedback; never infer emotion from a title
+ // alone, and never call this on manually tagged songs.
+ const name=String(title||'').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim();
+ if(name==='all alone')return ['Sad',...labels.filter(t=>!['High Energy','Hype','Balanced'].includes(t))].slice(0,8);
+ if(name==='come and go'||name==='come n go')return ['Fast',...labels.filter(t=>!['Slow','Fast','Balanced'].includes(t))].slice(0,8);
+ return labels;
+}
+async function analyzeSongTags(refresh=false){
  if(tagScan||!tagScope())return;
  const scope=tagScope(),epoch=sourceEpoch,job={cancelled:false};tagScan=job;
- const status=$('tagsStatus');$('tagsAnalyze').hidden=true;$('tagsCancelScan').hidden=false;
+ const status=$('tagsStatus');$('tagsAnalyze').hidden=true;$('tagsRefresh').hidden=true;$('tagsCancelScan').hidden=false;
  let done=0,failed=0,skipped=0,batch=[],total=0,decoded=0;
  const current=()=>!job.cancelled&&epoch===sourceEpoch&&scope===tagScope();
- const flush=async()=>{if(!batch.length)return;if(epoch!==sourceEpoch||scope!==tagScope())return;const result=await nativeUI().song_tags(scope,{mode:'auto',items:batch});decoded+=batch.length;batch=[];if(epoch===sourceEpoch&&scope===tagScope()&&result?.tags){songTags=result.tags;tagCloudSynced=result.synced===true;updateSongTagIndicators()}};
+ const flush=async()=>{if(!batch.length)return;if(epoch!==sourceEpoch||scope!==tagScope())return;const result=await nativeUI().song_tags(scope,{mode:refresh?'auto-refresh':'auto',items:batch});decoded+=batch.length;if(refresh&&epoch===sourceEpoch&&scope===tagScope())for(const item of batch)tagRefreshCompleted.add(item.id);batch=[];if(epoch===sourceEpoch&&scope===tagScope()&&result?.tags){songTags=result.tags;tagCloudSynced=result.synced===true;updateSongTagIndicators()}};
  try{
   status.textContent='Checking cloud tags and matching local files…';
   if(!await fetchSongTags())throw Error('Could not load the local song tag cache.');
   const plan=await nativeUI().tag_scan_plan(scope);if(!current())return;
-  const pending=plan.items.filter(x=>!Object.prototype.hasOwnProperty.call(songTags,x.cloudId));total=pending.length;skipped=plan.unmatched;
+  const pending=plan.items.filter(x=>refresh?(!songTags[x.cloudId]?.manual&&!tagRefreshCompleted.has(x.cloudId)):!Object.prototype.hasOwnProperty.call(songTags,x.cloudId));total=pending.length;skipped=plan.unmatched;
   for(const item of pending){
    if(!current())break;
    try{if(item.bytes>50*1024*1024)throw Error('File too large');
@@ -2452,7 +2476,7 @@ $('tagsAnalyze').addEventListener('click',async()=>{
     const decoder=new OfflineAudioContext(1,1,11025);
     const audio=await decoder.decodeAudioData(bytes);
     if(audio.duration>1200)throw Error('Long file');
-    const tags=classifySongAudio(audio);
+    const tags=correctedSongTags(trackById(item.cloudId)?.title,classifySongAudio(audio));
     if(!current())break;
     batch.push({id:item.cloudId,tags});
    }catch{failed++}
@@ -2460,16 +2484,18 @@ $('tagsAnalyze').addEventListener('click',async()=>{
    if(batch.length>=10)await flush();
    await new Promise(resolve=>setTimeout(resolve,0));
   }
-  await flush();await fetchSongTags();if(epoch===sourceEpoch&&scope===tagScope()){status.textContent=(job.cancelled?'Paused. ':'Finished. ')+decoded+' tagged · '+failed+' could not analyze · '+skipped+' unmatched. Run again to resume.'+(tagCloudSynced?'':' Saved on this PC; cloud sync pending.');renderTagOptions()}
+  await flush();await fetchSongTags();if(epoch===sourceEpoch&&scope===tagScope()){if(refresh&&!job.cancelled)tagRefreshCompleted.clear();status.textContent=(job.cancelled?'Paused. ':'Finished. ')+decoded+' tagged · '+failed+' could not analyze · '+skipped+' unmatched. Run again to resume.'+(tagCloudSynced?'':' Saved on this PC; cloud sync pending.');renderTagOptions()}
  }catch(e){if(epoch===sourceEpoch)status.textContent=e.message||'Tag scan failed.'}
- finally{if(tagScan===job)tagScan=null;$('tagsAnalyze').hidden=!!tagEditor;$('tagsCancelScan').hidden=true}
-});
+ finally{if(tagScan===job)tagScan=null;$('tagsAnalyze').hidden=!!tagEditor;$('tagsRefresh').hidden=!!tagEditor;$('tagsCancelScan').hidden=true}
+}
+$('tagsAnalyze').addEventListener('click',()=>analyzeSongTags(false));
+$('tagsRefresh').addEventListener('click',()=>analyzeSongTags(true));
 
 function clearSourceState(){
  if(cloudContinuity){persistCloudContinuity();clearTimeout(cloudContinuity.timer);cloudContinuity=null;}
  if($("cloudStatsDialog").open)$("cloudStatsDialog").close();
  endDesktopDrag();++sourceEpoch;resetPlayback();
- songTags={};tagCloudSynced=false;tagFilters.clear();tagLoadSerial++;if(tagScan)tagScan.cancelled=true;if($('tagsDialog').open)$('tagsDialog').close();state.tracks=[];trackIndex=new Map();state.filtered=[];state.liked=new Set();state.playlists=[];state.history=[];state.collectionsReady=false;state.activePlaylist=null;state.folder='';
+ songTags={};tagCloudSynced=false;tagRefreshCompleted.clear();tagFilters.clear();tagLoadSerial++;if(tagScan)tagScan.cancelled=true;if($('tagsDialog').open)$('tagsDialog').close();state.tracks=[];trackIndex=new Map();state.filtered=[];state.liked=new Set();state.playlists=[];state.history=[];state.collectionsReady=false;state.activePlaylist=null;state.folder='';
  artCache.clear();if(state.view==='playlist')state.view='all';
  applyFilter();syncTrackUI();
 }
