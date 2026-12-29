@@ -118,6 +118,19 @@ def separate(path, model, output, event, progress):
     mono=mono/max(1.0,float(np.max(np.abs(mono))));sf.write(str(output),mono,16000,subtype="PCM_16")
     return length/RATE
 
+def decode_whisper_json(raw):
+    """Whisper can emit UTF-8 bytes split across individual JSON token strings.
+    Keep complete segment text intact, tolerate broken token fragments, and
+    never present replacement characters in a segment as trusted words.
+    """
+    try:
+        data=json.loads(raw.decode('utf-8',errors='replace'))
+    except (UnicodeError,json.JSONDecodeError) as exc:
+        raise ValueError('Whisper returned malformed transcription data. Retry this song.') from exc
+    if not isinstance(data,dict) or not isinstance(data.get('transcription'),list):
+        raise ValueError('Whisper returned an invalid transcript.')
+    return data
+
 def review(full,duration):
     """Token likelihood is a review signal, not a word accuracy guarantee."""
     lines=[];rejected=0;previous=0
@@ -126,6 +139,9 @@ def review(full,duration):
         offsets=row.get("offsets",{});start,end=offsets.get("from"),offsets.get("to")
         text=" ".join(str(row.get("text","")).split())
         if not text or re.fullmatch(r"[\[(].{1,80}[\])]",text) or type(start) is not int or type(end) is not int or not 0<=start<end<=duration*1000+500 or start<previous:
+            rejected+=1;continue
+        broken_text="\ufffd" in text or any(0xD800<=ord(c)<=0xDFFF for c in text)
+        if broken_text:
             rejected+=1;continue
         probs=[tok["p"] for tok in row.get("tokens",[]) if isinstance(tok,dict) and isinstance(tok.get("p"),(int,float)) and 0<=tok["p"]<=1 and str(tok.get("text","")).strip() and not str(tok.get("text","")).startswith("[_")]
         confidence=round(sum(probs)/len(probs),2) if probs else None
@@ -161,7 +177,7 @@ def run_whisper(runtime,model,wave,output,event,progress):
         if proc.stderr:proc.stderr.close()
     path=output.with_suffix(".json")
     if not path.is_file() or path.stat().st_size>12_000_000:raise ValueError("Transcription output unavailable.")
-    return json.loads(path.read_text(encoding="utf-8"))
+    return decode_whisper_json(path.read_bytes())
 
 class Pilot:
     def __init__(self):

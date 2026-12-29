@@ -1,2 +1,2 @@
-APP_VERSION = "2.0.46"
-# Accurate per-stage progress for the five-song lyric pilot.
+APP_VERSION = "2.0.47"
+# Handle split UTF-8 Whisper token fragments while rejecting corrupted segments.
