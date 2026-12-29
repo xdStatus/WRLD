@@ -64,6 +64,7 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
  await page.keyboard.press('Escape');
  await page.locator('#tagsBtn').click();
  assert.equal(await page.locator('#tagsRefresh').isVisible(),true);
+  assert.equal(await page.locator('#tagsAI').isVisible(),true);
  await page.locator('#tagsDialog').getByRole('button',{name:'Chill',exact:true}).click();
  await page.waitForFunction(()=>state.filtered.length===1);
  await page.locator('#tagsDialog').getByRole('button',{name:'Clear filters'}).click();

@@ -117,6 +117,19 @@ jobs:
           python -m unittest discover -s tests -p test_cloud_playback.py -v
           node tests/test_windows_playback_sync.cjs
 
+      - name: Test local AI mood tagging
+        if: steps.release.outputs.publish == 'true'
+        run: |
+          node tests/test_mood_ai.mjs
+          python -m unittest discover -s tests -p test_mood_models.py -v
+
+      - name: Stage local AI runtime
+        if: steps.release.outputs.publish == 'true'
+        shell: pwsh
+        run: |
+          npm pack onnxruntime-web@1.22.0 --ignore-scripts --pack-destination "$env:RUNNER_TEMP"
+          python scripts/stage_mood_runtime.py (Join-Path $env:RUNNER_TEMP 'onnxruntime-web-1.22.0.tgz') web/ai-runtime
+
       - name: Verify compact Windows browser layout and direct playback
         if: steps.release.outputs.publish == 'true'
         run: |

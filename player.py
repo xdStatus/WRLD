@@ -390,6 +390,29 @@ class Handler(BaseHTTPRequestHandler):
         if not self.source_allowed(path):return self.json_out(403,{'error':'Music source is not enabled.'})
         if path in ('/', '/index.html'):
             return self.serve_static('index.html', 'text/html; charset=utf-8')
+        ai_assets = {
+            '/mood-ai-core.mjs': 'text/javascript',
+            '/mood-ai-worker.mjs': 'text/javascript',
+            '/ai-runtime/ort.wasm.min.mjs': 'text/javascript',
+            '/ai-runtime/ort-wasm-simd-threaded.mjs': 'text/javascript',
+            '/ai-runtime/ort-wasm-simd-threaded.wasm': 'application/wasm',
+        }
+        if path in ai_assets:
+            asset = WEB_DIR / path.lstrip('/')
+            if not asset.is_file():
+                return self.json_out(404, {'error': 'AI runtime not installed'})
+            return self.send_bytes(200, asset.read_bytes(), ai_assets[path], {
+                'Content-Security-Policy': "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self' blob:"})
+        if path.startswith('/ai-models/'):
+            from mood_models import MODELS, verified_model
+            name = path.removeprefix('/ai-models/')
+            if name not in MODELS:
+                return self.json_out(404, {'error': 'Unknown model'})
+            try:
+                model = verified_model(CONFIG_DIR / 'ai-models', name)
+                return self.send_bytes(200, model.read_bytes(), 'application/octet-stream')
+            except Exception:
+                return self.json_out(502, {'error': 'AI model download or verification failed'})
         if path == '/favicon.svg':
             return self.serve_static('favicon.svg','image/svg+xml')
         if path in ('/favicon.ico','/favicon.png'):

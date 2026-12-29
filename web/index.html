@@ -1207,6 +1207,7 @@ body.wrld-settings-open .app{width:min(100vw,var(--wrld-column));min-width:0;max
   <div class="dialog-actions" style="margin-top:12px;flex-wrap:wrap">
    <button type="button" id="tagsAnalyze">Analyze untagged songs</button>
    <button type="button" id="tagsRefresh">Redo automatic tags</button>
+   <button type="button" id="tagsAI">AI mood scan</button>
    <button type="button" id="tagsCancelScan" hidden>Pause scan</button>
    <button type="button" id="tagsSave" class="primary" hidden>Save tags</button>
   </div>
@@ -2392,16 +2393,16 @@ function renderTagOptions(){
 }
 async function openSongTags(id=null){
  if(!tagScope())return;tagEditor=id;$('tagsTitle').textContent=id?'Edit tags · '+(trackById(id)?.title||'Song'):'Song tags';
- $('tagsEdit').hidden=!id;$('tagsSave').hidden=!id;$('tagsAnalyze').hidden=!!id||!!tagScan;$('tagsRefresh').hidden=!!id||!!tagScan;$('tagsCancelScan').hidden=!tagScan;
+ $('tagsEdit').hidden=!id;$('tagsSave').hidden=!id;$('tagsAnalyze').hidden=!!id||!!tagScan;$('tagsRefresh').hidden=!!id||!!tagScan;$('tagsAI').hidden=!!id||!!tagScan;$('tagsCancelScan').hidden=!tagScan;
  $('tagsOptions').hidden=!!id;$('tagsStatus').textContent='Loading tags…';if(!$('tagsDialog').open)$('tagsDialog').showModal();
  const ok=await fetchSongTags();
  if(!$('tagsDialog').open||tagEditor!==id)return;
- $('tagsStatus').textContent=ok?(id?'Up to 8 tags, separated by commas.':('Select tags to filter your library. Redo automatic tags to correct existing guesses; manual tags are kept.'+(tagCloudSynced?'':' Saved on this PC; cloud sync pending.'))): 'Could not load song tags.';
+ $('tagsStatus').textContent=ok?(id?'Up to 8 tags, separated by commas.':('Select tags to filter your library. AI mood scan runs locally (first use downloads a 21 MB personal-use music model); manual tags are kept.'+(tagCloudSynced?'':' Saved on this PC; cloud sync pending.'))): 'Could not load song tags.';
  if(id)$('tagsEdit').value=(songTags[id]?.tags||[]).join(', ');else renderTagOptions();
 }
 $('tagsBtn').addEventListener('click',()=>openSongTags());
 $('tagsClose').addEventListener('click',()=>$('tagsDialog').close());
-$('tagsCancelScan').addEventListener('click',()=>{if(tagScan)tagScan.cancelled=true});
+$('tagsCancelScan').addEventListener('click',()=>{if(tagScan){tagScan.cancelled=true;tagScan.stopWorker?.()}});
 $('tagsSave').addEventListener('click',async()=>{
  const id=tagEditor,scope=tagScope(),epoch=sourceEpoch;if(!id||!scope)return;
  const tags=[...new Set($('tagsEdit').value.split(',').map(t=>t.trim()).filter(Boolean))];
@@ -2451,14 +2452,14 @@ function correctedSongTags(title,labels){
  // Exact titles based on listener feedback; never infer emotion from a title
  // alone, and never call this on manually tagged songs.
  const name=String(title||'').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim();
- if(name==='all alone')return ['Sad',...labels.filter(t=>!['High Energy','Hype','Balanced'].includes(t))].slice(0,8);
+ if(name==='all alone')return ['Sad',...labels.filter(t=>!['High Energy','Hype','Happy','Sad','Mood Review','Balanced'].includes(t))].slice(0,8);
  if(name==='come and go'||name==='come n go')return ['Fast',...labels.filter(t=>!['Slow','Fast','Balanced'].includes(t))].slice(0,8);
  return labels;
 }
 async function analyzeSongTags(refresh=false){
  if(tagScan||!tagScope())return;
  const scope=tagScope(),epoch=sourceEpoch,job={cancelled:false};tagScan=job;
- const status=$('tagsStatus');$('tagsAnalyze').hidden=true;$('tagsRefresh').hidden=true;$('tagsCancelScan').hidden=false;
+ const status=$('tagsStatus');$('tagsAnalyze').hidden=true;$('tagsRefresh').hidden=true;$('tagsAI').hidden=true;$('tagsCancelScan').hidden=false;
  let done=0,failed=0,skipped=0,batch=[],total=0,decoded=0;
  const current=()=>!job.cancelled&&epoch===sourceEpoch&&scope===tagScope();
  const flush=async()=>{if(!batch.length)return;if(epoch!==sourceEpoch||scope!==tagScope())return;const result=await nativeUI().song_tags(scope,{mode:refresh?'auto-refresh':'auto',items:batch});decoded+=batch.length;if(refresh&&epoch===sourceEpoch&&scope===tagScope())for(const item of batch)tagRefreshCompleted.add(item.id);batch=[];if(epoch===sourceEpoch&&scope===tagScope()&&result?.tags){songTags=result.tags;tagCloudSynced=result.synced===true;updateSongTagIndicators()}};
@@ -2486,16 +2487,88 @@ async function analyzeSongTags(refresh=false){
   }
   await flush();await fetchSongTags();if(epoch===sourceEpoch&&scope===tagScope()){if(refresh&&!job.cancelled)tagRefreshCompleted.clear();status.textContent=(job.cancelled?'Paused. ':'Finished. ')+decoded+' tagged · '+failed+' could not analyze · '+skipped+' unmatched. Run again to resume.'+(tagCloudSynced?'':' Saved on this PC; cloud sync pending.');renderTagOptions()}
  }catch(e){if(epoch===sourceEpoch)status.textContent=e.message||'Tag scan failed.'}
- finally{if(tagScan===job)tagScan=null;$('tagsAnalyze').hidden=!!tagEditor;$('tagsRefresh').hidden=!!tagEditor;$('tagsCancelScan').hidden=true}
+ finally{if(tagScan===job)tagScan=null;$('tagsAnalyze').hidden=!!tagEditor;$('tagsRefresh').hidden=!!tagEditor;$('tagsAI').hidden=!!tagEditor;$('tagsCancelScan').hidden=true}
 }
 $('tagsAnalyze').addEventListener('click',()=>analyzeSongTags(false));
 $('tagsRefresh').addEventListener('click',()=>analyzeSongTags(true));
+
+// Worker is created only on demand and destroyed at pause/completion.
+async function analyzeMoodAI(){
+ if(tagScan||!tagScope())return;
+ const scope=tagScope(),epoch=sourceEpoch,job={cancelled:false};tagScan=job;
+ const status=$('tagsStatus'),same=()=>epoch===sourceEpoch&&scope===tagScope(),current=()=>same()&&!job.cancelled;
+ $('tagsAnalyze').hidden=$('tagsRefresh').hidden=$('tagsAI').hidden=true;$('tagsCancelScan').hidden=false;
+ const key='wrld-mood-ai-v1:'+scope;
+ let checkpoints={},batch=[],done=0,failed=0,saved=0,total=0,unmatched=0,worker=null,abortRequest=null,serial=0;
+ try{checkpoints=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch{}
+ const signature=tags=>JSON.stringify(tags||[]);
+ const flush=async()=>{
+  if(!batch.length||!same())return;
+  const items=batch.map(({id,tags})=>({id,tags}));
+  const result=await nativeUI().song_tags(scope,{mode:'auto-refresh',items});
+  if(!same()||!result?.tags)throw Error('Could not save mood tags');
+  for(const item of batch){const row=result.tags[item.id];if(row&&!row.manual&&signature(row.tags)===signature(item.tags)){checkpoints[item.id]=[item.bytes,signature(row.tags)];saved++}}
+  batch=[];try{localStorage.setItem(key,JSON.stringify(checkpoints))}catch{}
+  songTags=result.tags;tagCloudSynced=result.synced===true;updateSongTagIndicators();
+ };
+ job.stopWorker=()=>{worker?.terminate();worker=null;abortRequest?.(Error('AI scan paused'));};
+ function request(type,payload={},transfer=[]){
+  return new Promise((resolve,reject)=>{
+   if(!worker||!current()){reject(Error('AI scan paused'));return}
+   const id=++serial,active=worker;
+   const finish=(err,value)=>{clearTimeout(timer);abortRequest=null;active.onmessage=null;active.onerror=null;err?reject(err):resolve(value)};
+   const timer=setTimeout(()=>finish(Error('AI model timed out')),type==='init'?600000:120000);
+   abortRequest=err=>finish(err);
+   active.onmessage=({data})=>{if(data.progress){if(current())status.textContent=data.progress;return}if(data.id===id)finish(data.error?Error(data.error):null,data)};
+   active.onerror=()=>finish(Error('AI worker could not start or ran out of memory'));
+   try{active.postMessage({id,type,...payload},transfer)}catch(e){finish(e)}
+  })
+ }
+ try{
+  status.textContent='Checking tags and local music files…';
+  if(!await fetchSongTags())throw Error('Could not load song tags');
+  const plan=await nativeUI().tag_scan_plan(scope);if(!current())return;
+  const pending=plan.items.filter(x=>!songTags[x.cloudId]?.manual&&!(checkpoints[x.cloudId]?.[0]===x.bytes&&checkpoints[x.cloudId]?.[1]===signature(songTags[x.cloudId]?.tags)));
+  total=pending.length;unmatched=plan.unmatched;
+  if(!total){status.textContent='No new or changed songs need AI analysis. '+unmatched+' unmatched local files.';return}
+  worker=new Worker('/mood-ai-worker.mjs',{type:'module'});await request('init');
+  for(const item of pending){
+   if(!current())break;
+   try{
+    if(item.bytes>50*1024*1024)throw Error('File too large');
+    const response=await fetch('/media/'+encodeURIComponent(item.localId));if(!response.ok)throw Error('Local audio unavailable');
+    const bytes=await response.arrayBuffer();if(bytes.byteLength!==item.bytes)throw Error('Local file changed');
+    if(!current())break;
+    const audio=await new OfflineAudioContext(1,1,16000).decodeAudioData(bytes);
+    if(audio.duration>1200)throw Error('Long file');if(!current())break;
+    const x=audio.getChannelData(0),len=Math.min(x.length,128000),clips=[...new Set([.15,.5,.85].map(f=>Math.floor((x.length-len)*f)))].map(start=>x.slice(start,start+len));
+    const acoustic=classifySongAudio(audio).filter(t=>!['Balanced','High Energy'].includes(t));
+    const result=await request('predict',{clips},clips.map(c=>c.buffer));if(!current())break;
+    const tags=correctedSongTags(trackById(item.cloudId)?.title,[...new Set([...result.tags,...acoustic])]).slice(0,8);
+    batch.push({id:item.cloudId,tags,bytes:item.bytes});
+   }catch(e){if(!current())break;failed++;if(/worker|timed out/i.test(String(e.message)))throw e}
+   done++;status.textContent='AI mood scan '+done+' / '+total+' · '+failed+' skipped';
+   if(batch.length>=5)await flush();
+   await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  await flush();
+  if(same()){renderTagOptions();status.textContent=(job.cancelled?'Paused. ':'Finished. ')+saved+' AI tagged · '+failed+' skipped · '+unmatched+' unmatched. Run again to resume.'+(tagCloudSynced?'':' Saved on this PC; cloud sync pending.')}
+ }catch(e){
+  try{await flush()}catch{}
+  if(same()){renderTagOptions();status.textContent=(job.cancelled?'Paused. '+saved+' saved. Run again to resume.':String(e.message||e)+' · '+saved+' saved.')}
+ }finally{
+  worker?.terminate();worker=null;
+  if(tagScan===job){tagScan=null;$('tagsAnalyze').hidden=$('tagsRefresh').hidden=$('tagsAI').hidden=!!tagEditor;$('tagsCancelScan').hidden=true}
+ }
+}
+$('tagsAI').addEventListener('click',analyzeMoodAI);
+
 
 function clearSourceState(){
  if(cloudContinuity){persistCloudContinuity();clearTimeout(cloudContinuity.timer);cloudContinuity=null;}
  if($("cloudStatsDialog").open)$("cloudStatsDialog").close();
  endDesktopDrag();++sourceEpoch;resetPlayback();
- songTags={};tagCloudSynced=false;tagRefreshCompleted.clear();tagFilters.clear();tagLoadSerial++;if(tagScan)tagScan.cancelled=true;if($('tagsDialog').open)$('tagsDialog').close();state.tracks=[];trackIndex=new Map();state.filtered=[];state.liked=new Set();state.playlists=[];state.history=[];state.collectionsReady=false;state.activePlaylist=null;state.folder='';
+ songTags={};tagCloudSynced=false;tagRefreshCompleted.clear();tagFilters.clear();tagLoadSerial++;if(tagScan){tagScan.cancelled=true;tagScan.stopWorker?.()};if($('tagsDialog').open)$('tagsDialog').close();state.tracks=[];trackIndex=new Map();state.filtered=[];state.liked=new Set();state.playlists=[];state.history=[];state.collectionsReady=false;state.activePlaylist=null;state.folder='';
  artCache.clear();if(state.view==='playlist')state.view='all';
  applyFilter();syncTrackUI();
 }
