@@ -21,7 +21,7 @@ assert.match(activity, /clearLegacyUpdateNotifications\(\)/,
 assert.match(activity, /manager.cancel\(21021\)/);
 assert.match(activity, /manager.cancel\(21022\)/);
 const transport = ui.split('<div class="transport">', 2)[1]?.split('</div>', 1)[0] || "";
-const controls = ["repeatButton", "previousButton", "playButton", "nextButton", "likeButton"];
+const controls = ["repeatButton", "previousButton", "playButton", "nextButton", "phoneLyricsBtn", "likeButton"];
 const buttonOrder = [...transport.matchAll(/<button id="([^"]+)"/g)].map(match => match[1]);
 assert.deepEqual(buttonOrder, controls,
   "Android player must place Repeat on the left and Like on the right");

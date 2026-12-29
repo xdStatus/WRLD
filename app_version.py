@@ -1,2 +1,2 @@
-APP_VERSION = "2.0.41"
-# Offline Whisper lyric transcription, synchronized lyrics, and lyric-aware tags.
+APP_VERSION = "2.0.42"
+# Close SQLite lyric-cache connections promptly on Windows.

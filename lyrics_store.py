@@ -1,6 +1,7 @@
 """Local Whisper lyrics: account-scoped cache, private sync and theme hints."""
 from __future__ import annotations
 import hashlib
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -117,7 +118,7 @@ def _remote(scope,id,row=None):
 def get(scope,id,sync=True):
     _account(scope);_id(id)
     with _lock:
-        with _db(scope) as conn:
+        with closing(_db(scope)) as conn:
             row=_read(conn,id)
             if sync and time.monotonic()>=_retry.get(scope,0):
                 try:
@@ -133,7 +134,7 @@ def get(scope,id,sync=True):
 def save(scope,id,lines,manual=True):
     _account(scope);_id(id);lines=validate_lines(lines)
     with _lock:
-        with _db(scope) as conn:
+        with closing(_db(scope)) as conn:
             existing=_read(conn,id)
             if existing and existing["manual"] and not manual:return existing
             _write(conn,id,lines,manual,True)
@@ -142,13 +143,13 @@ def save(scope,id,lines,manual=True):
 def summaries(scope):
     _account(scope)
     with _lock:
-        with _db(scope) as conn:
+        with closing(_db(scope)) as conn:
             return {r[0]:{"manual":bool(r[2]),"themes":themes(json.loads(r[1])),"pending":bool(r[3])} for r in conn.execute("SELECT id,lines,manual,pending FROM lyrics")}
 
 def sync_pending(scope):
     _account(scope)
     with _lock:
-        with _db(scope) as conn:
+        with closing(_db(scope)) as conn:
             ids=[r[0] for r in conn.execute("SELECT id FROM lyrics WHERE pending=1 LIMIT 1000")]
     _retry.pop(scope,None)
     count=0
