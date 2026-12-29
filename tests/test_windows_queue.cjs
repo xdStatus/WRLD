@@ -3,11 +3,12 @@ const html=fs.readFileSync('web/index.html','utf8'),js=html.split('<script>')[1]
 new vm.Script(js);
 const code=js.slice(js.indexOf('class RollingPool{'),js.indexOf('function heartSVG()'));
 const ids=Array.from({length:900},(_,i)=>'song'+i),liked=new Set(ids.slice(0,13));
-const state={rolling:null,playOrder:[],playIndex:-1,currentId:null,liked,tracks:ids.map(id=>({id})),settings:{luckEnabled:true,luckMultiplier:10},cloudSource:'local'};
+const state={rolling:null,playOrder:[],playIndex:-1,currentId:null,history:[],liked,tracks:ids.map(id=>({id})),settings:{luckEnabled:true,luckMultiplier:10},cloudSource:'local'};
 const noop=()=>{},dock={classList:{add:noop,remove:noop}};
 const saved=new Map();let repeatRendered=0,claims=0;
-const run=new Function('state','trackById','renderQueue','toast','$','setTimeout','playTrack','nativeUI','account','renderRepeat','localStorage','markCloudAction',code+';return {RollingPool,refillRolling,playNext,shuffleAll};');
-const q=run(state,id=>ids.includes(id),noop,noop,()=>dock,noop,(id,preserve,index)=>{state.playIndex=index??0;state.currentId=id;q.refillRolling()},()=>null,{},()=>repeatRendered++,{setItem:(k,v)=>saved.set(k,v)},()=>claims++);
+const run=new Function('state','trackById','renderQueue','toast','$','setTimeout','playTrack','nativeUI','account','renderRepeat','localStorage','markCloudAction','tagFilters','matchesSongTags',code+';return {RollingPool,refillRolling,playNext,shuffleAll};');
+const tagFilters=new Set();
+const q=run(state,id=>ids.includes(id),noop,noop,()=>dock,noop,(id,preserve,index)=>{state.playIndex=index??0;state.currentId=id;q.refillRolling()},()=>null,{},()=>repeatRendered++,{setItem:(k,v)=>saved.set(k,v)},()=>claims++,tagFilters,id=>Number(id.slice(4))<5);
 let seed=97431;const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
 let favorite=0;for(let i=0;i<10000;i++){const p=new q.RollingPool(ids);if(liked.has(p.take(liked,.25,random)))favorite++}
 assert.ok(favorite>2350&&favorite<2650, String(favorite));
@@ -24,6 +25,7 @@ state.repeatMode='all';q.playNext(state.playOrder.at(-1));assert.equal(state.rep
 state.cloudSource='cloud';state.repeatMode='one';saved.set('wrld-repeat-mode','one');
 q.playNext(state.playOrder.at(-1));assert.equal(state.repeatMode,'off');assert.equal(saved.get('wrld-repeat-mode'),'one');
 assert.equal(claims,1);assert.equal(repeatRendered,2);
+tagFilters.add('hype');q.shuffleAll();assert.equal(state.playOrder.length,5);assert.ok(state.playOrder.every(id=>Number(id.slice(4))<5));tagFilters.clear();
 assert.match(html,/id="setupLogin"/);assert.match(html,/The entire Juice WRLD discography/);
 assert.doesNotMatch(html,/id="cloudAccessKey"|id="settingsRescan"|probeCloudDurations/);
 assert.match(html,/const ROW_HEIGHT=60/);assert.match(html,/var\(--wrld-column/);
@@ -65,4 +67,18 @@ console.log('Windows rolling probability, 900-track no-repeat pass, ten upcoming
  assert.equal(offset(0,1,720,true),0);
  assert.equal(offset(3,4,720,false),0);
  console.log('Windows song centering and alphabet jumps clamp to exact natural scroll boundaries.');
+}
+
+// Analyze synthetic signal fixtures only, never real music in CI.
+{
+ const start=js.indexOf('function classifySongAudio('),end=js.indexOf("$('tagsAnalyze').addEventListener",start);
+ const classify=new Function(js.slice(start,end)+';return classifySongAudio;')();
+ const fixture=(fn)=>({sampleRate:11025,getChannelData:()=>Float32Array.from({length:11025*4},(_,i)=>fn(i/11025))});
+ assert.deepEqual(classify(fixture(()=>0)),['Quiet']);
+ const loud=classify(fixture(t=>.5*Math.sin(2*Math.PI*90*t)));
+ assert.ok(loud.includes('High Energy'));assert.ok(loud.includes('Bass Heavy'));
+ const quiet=classify(fixture(t=>.02*Math.sin(2*Math.PI*440*t)));
+ assert.ok(quiet.includes('Chill'));
+ assert.match(js,/mode:'auto',items:batch/);assert.match(js,/mode:'manual',items:/);
+ console.log('Acoustic tagging: deterministic quiet, high-energy, bass and chill fixtures and filtered shuffle passed.');
 }
