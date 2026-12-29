@@ -1,2 +1,2 @@
-APP_VERSION = "2.0.50"
-# Remove prompt echo and reject dominant transcription loops.
+APP_VERSION = "2.0.51"
+# Controlled Large V3 diagnostic pilot.

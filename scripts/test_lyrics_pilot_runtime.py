@@ -14,6 +14,9 @@ with tempfile.TemporaryDirectory() as d:
     data=run_whisper(runtime,model,path/"silence.wav",path/"probe",threading.Event(),lambda *a:events.append(a))
     assert isinstance(data.get("transcription"),list)
     assert events[0][0]=="Transcribing original audio"
+    for mode in ("speech","fallback","reset"):
+        data=run_whisper(runtime,runtime/"ggml-base.en-q5_1.bin",path/"silence.wav",path/mode,threading.Event(),lambda *a:None,mode=mode)
+        assert isinstance(data.get("transcription"),list)
     # Use a Windows system voice, not a recording of a protected song.
     env={**os.environ,"WRLD_PROBE_WAV":str(path/"speech.wav")}
     subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-Command",

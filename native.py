@@ -186,8 +186,8 @@ class NativeAPI:
         from lyrics_store import get
         return get(scope, track_id, manual_only=True)
 
-    def lyrics_pilot_run(self, scope, track_id):
-        return self._lyrics_pilot.run(scope, track_id)
+    def lyrics_pilot_run(self, scope, track_id, start_seconds=35, full_reset=False):
+        return self._lyrics_pilot.run(scope, track_id, start_seconds, full_reset)
 
     def lyrics_pilot_status(self, scope):
         return self._lyrics_pilot.status_for(scope)

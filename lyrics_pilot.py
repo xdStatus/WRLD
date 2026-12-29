@@ -6,10 +6,21 @@ from urllib.request import Request
 from collections import Counter
 
 MODEL_NAME = "ggml-large-v3-q5_0.bin"
+MEDIUM_MODEL = "ggml-medium.en-q5_0.bin"
 ASSETS = {
     MODEL_NAME: ("d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1", 1_100_000_000),
+    MEDIUM_MODEL: ("76733e26ad8fe1c7a5bf7531a9d41917b2adc0f20f2e4f5531688a8c6cd88eb0", 550_000_000),
 }
-ASSET_ORIGIN = "https://github.com/xdStatus/WRLD/releases/download/v2.0.49/"
+ASSET_ORIGIN = "https://github.com/xdStatus/WRLD/releases/download/"
+MODEL_TAG = {MODEL_NAME:"v2.0.49",MEDIUM_MODEL:"v2.0.45"}
+CLIP_SECONDS = 24
+DIAGNOSTIC_MODES = {
+    "medium": "Medium control",
+    "baseline": "V3 current settings",
+    "speech": "V3 relaxed speech gate",
+    "fallback": "V3 temperature fallback",
+    "reset": "V3 full song / reset context",
+}
 # Never use an initial text prompt: Large V3 echoed it on music.
 LEGACY_PROMPT_MARKERS = ("colloquial english", "slang", "names", "ad libs")
 MAX_SECONDS = 600
@@ -33,7 +44,7 @@ def cached_model(name, event, progress):
     tmp=target.with_suffix(target.suffix+".download")
     try:
         digest=hashlib.sha256();count=0
-        with _open_https(Request(ASSET_ORIGIN+name,headers={"User-Agent":"WRLD-Windows","Accept":"application/octet-stream"}),timeout=45) as response,tmp.open("wb") as out:
+        with _open_https(Request(ASSET_ORIGIN+MODEL_TAG[name]+"/"+name,headers={"User-Agent":"WRLD-Windows","Accept":"application/octet-stream"}),timeout=45) as response,tmp.open("wb") as out:
             try:total=int(response.headers.get('Content-Length','0'))
             except (TypeError,ValueError):total=0
             if not 0<total<=limit:total=0
@@ -121,9 +132,17 @@ def review(full,duration):
     if echoes or dominant:result["warning"]="Repeated hallucinated text was rejected; review any remaining lines carefully."
     return result
 
-def run_whisper(runtime,model,wave,output,event,progress,stage="Transcribing original audio"):
+def decoder_options(mode):
+    if mode not in DIAGNOSTIC_MODES:raise ValueError("Unknown diagnostic mode.")
+    options=["-bs","5"]
+    if mode!="fallback":options+=["-nf"]
+    if mode=="speech":options+=["-nth","0.95"]
+    if mode=="reset":options+=["-mc","0"]
+    return options
+
+def run_whisper(runtime,model,wave,output,event,progress,stage="Transcribing original audio",mode="baseline"):
     progress(stage,0,0,"")
-    args=[str(runtime/"whisper-cli.exe"),"-m",str(model),"-f",str(wave),"-l","en","-t",str(max(1,min(4,(os.cpu_count() or 2)//2))),"-ng","-ml","80","-ojf","-of",str(output),"-bs","5","-nf","-pp"]
+    args=[str(runtime/"whisper-cli.exe"),"-m",str(model),"-f",str(wave),"-l","en","-t",str(max(1,min(4,(os.cpu_count() or 2)//2))),"-ng","-ml","80","-ojf","-of",str(output),"-pp"]+decoder_options(mode)
     proc=subprocess.Popen(args,cwd=str(runtime),stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
     def read_progress():
         for line in iter(proc.stderr.readline,b""):
@@ -156,6 +175,54 @@ def transcribe_original(path,runtime,speech,directory,event,progress):
     cancelled(event)
     return review(full,duration)
 
+def diagnostic_summary(raw,duration):
+    rows=raw["transcription"]
+    report=review(raw,duration)
+    report["segments"]=len(rows)
+    report["nonwords"]=sum(1 for row in rows if isinstance(row,dict) and not any(c.isalpha() for c in str(row.get("text",""))))
+    model=raw.get("model",{})
+    if isinstance(model,dict):
+        report["model_type"]=str(model.get("type",""))[:40]
+        report["mels"]=model.get("mels") if type(model.get("mels")) is int else None
+    return report
+
+def diagnose_original(path,runtime,large,medium,directory,event,progress,start_seconds=35,full_reset=False):
+    """Compare one variable at a time using the same PCM excerpt. No writes outside temp files."""
+    import numpy as np
+    import soundfile as sf
+    wave=directory/"original.wav"
+    duration=prepare_original(path,wave,event,progress)
+    samples,sr=sf.read(str(wave),dtype="float32")
+    if sr!=16000 or samples.ndim!=1:raise ValueError("Unexpected diagnostic PCM format.")
+    start=max(0,min(float(start_seconds),max(0,duration-CLIP_SECONDS)))
+    offset=int(start*sr)
+    clip=samples[offset:offset+int(CLIP_SECONDS*sr)]
+    clip_path=directory/"clip.wav";sf.write(str(clip_path),clip,sr,subtype="PCM_16")
+    clip_duration=len(clip)/sr
+    offset_ms=round(offset/sr*1000)
+    variants={}
+    modes=["medium","baseline","speech","fallback"]+(["reset"] if full_reset else [])
+    for index,mode in enumerate(modes,1):
+        cancelled(event)
+        label=f"{index}/{len(modes)} · {DIAGNOSTIC_MODES[mode]}"
+        try:
+            if mode=="medium" and medium is None:raise ValueError("Medium control model unavailable.")
+            full=run_whisper(runtime,medium if mode=="medium" else large,wave if mode=="reset" else clip_path,directory/("diagnostic-"+mode),event,progress,stage=label,mode=mode)
+            result=diagnostic_summary(full,duration if mode=="reset" else clip_duration)
+            if mode!="reset":
+                for line in result["lines"]:
+                    line["start"]+=offset_ms;line["end"]+=offset_ms
+            variants[mode]=result
+        except Cancelled:
+            raise
+        except Exception as exc:
+            cancelled(event)
+            variants[mode]={"lines":[],"uncertain":0,"rejected":0,"segments":0,"nonwords":0,"error":str(exc)}
+        cancelled(event)
+    return {"variants":variants,"clip_start":offset_ms,"clip_end":offset_ms+round(clip_duration*1000),
+            "requested_start":float(start_seconds),"full_reset":bool(full_reset),
+            "pcm_rate":sr,"pcm_peak":round(float(np.max(np.abs(clip))),3),"pcm_rms":round(float(np.sqrt(np.mean(clip.astype(np.float64)**2))),4)}
+
 class Pilot:
     def __init__(self):
         self.lock=threading.RLock();self.event=threading.Event();self.running=False
@@ -178,13 +245,15 @@ class Pilot:
         with self.lock:
             if self.scope==scope and self.running:self.event.set()
         return True
-    def run(self,scope,id):
+    def run(self,scope,id,start_seconds=35,full_reset=False):
+        if type(start_seconds) not in (int,float) or not math.isfinite(start_seconds) or not 0<=start_seconds<=MAX_SECONDS:raise ValueError("Invalid clip start.")
+        if type(full_reset) is not bool:raise ValueError("Invalid full-song setting.")
         self._check(scope)
         with self.lock:
             if self.running:raise ValueError("Another pilot test is running.")
             if scope!=self.scope:self.results={};self.scope=scope
-            if id in self.results:return self.results[id]
-            if len(self.results)>=LIMIT:raise ValueError("Five-song pilot complete. Restart WRLD only after reviewing these results.")
+            if id in self.results and self.results[id].get("requested_start")==start_seconds and self.results[id].get("full_reset")==full_reset:return self.results[id]
+            if id not in self.results and len(self.results)>=LIMIT:raise ValueError("Five-song pilot complete. Restart WRLD only after reviewing these results.")
             self.running=True;self.event.clear()
         try:
             from song_tags import scan_plan
@@ -199,8 +268,11 @@ class Pilot:
             if path.suffix.lower() not in {".mp3",".wav",".flac",".ogg"}:raise ValueError("Pilot supports MP3, WAV, FLAC and OGG.")
             cancelled(self.event)
             speech=cached_model(MODEL_NAME,self.event,self.progress)
+            try:medium=cached_model(MEDIUM_MODEL,self.event,self.progress)
+            except Cancelled:raise
+            except Exception:medium=None
             with tempfile.TemporaryDirectory(prefix="wrld-pilot-") as d:
-                result=transcribe_original(path,WEB_DIR/"lyrics-runtime",speech,Path(d),self.event,self.progress)
+                result=diagnose_original(path,WEB_DIR/"lyrics-runtime",speech,medium,Path(d),self.event,self.progress,start_seconds,full_reset)
             self._check(scope);cancelled(self.event)
             with self.lock:
                 self.results[id]=result;self.progress("Review ready")

@@ -29,7 +29,7 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
     set_always_on_top:async enabled=>({success:true,enabled}),
     window_action:async()=>true,prefetch_cloud:async()=>true,check_for_updates:async()=>({available:false,message:'Current'}),
     song_tags:async(scope,payload)=>{if(payload)for(const item of payload.items)tags[item.id]={tags:item.tags,manual:payload.mode==='manual'};return {tags:{...tags},synced:true}},
-    lyrics_pilot_status:async()=>({count:window.pilotCalls||0,running:!!window.pilotActive,stage:'Transcribing original audio',done:2,total:5,unit:'chunks'}),lyrics_pilot_get:async()=>null,lyrics_pilot_run:async()=>{window.pilotActive=true;await new Promise(r=>setTimeout(r,2500));window.pilotActive=false;window.pilotCalls=1;return {lines:[{start:0,end:1000,text:'Synthetic original preview',confidence:0.4,uncertain:true}],uncertain:1,rejected:0}},lyrics_pilot_cancel:async()=>true,
+    lyrics_pilot_status:async()=>({count:window.pilotCalls||0,running:!!window.pilotActive,stage:'Transcribing original audio',done:2,total:5,unit:'chunks'}),lyrics_pilot_get:async()=>null,lyrics_pilot_run:async(scope,id,start,full)=>{window.diagArgs=[start,full];window.pilotActive=true;await new Promise(r=>setTimeout(r,2500));window.pilotActive=false;window.pilotCalls=1;return {requested_start:start,full_reset:full,clip_start:35000,clip_end:59000,pcm_rate:16000,pcm_rms:0.1,variants:{medium:{lines:[{start:35000,end:36000,text:'Synthetic medium preview',confidence:0.8,uncertain:false}],uncertain:0,rejected:0,segments:1,nonwords:0},baseline:{lines:[{start:35000,end:36000,text:'Synthetic original preview',confidence:0.4,uncertain:true}],uncertain:1,rejected:0,segments:1,nonwords:0}}}},lyrics_pilot_cancel:async()=>true,
     lyrics_get:async()=>({lines:[],manual:false}),lyrics_clear_generated:async()=>{window.resetCalls=(window.resetCalls||0)+1;return {cleared:true}},
     version_info:async()=>({version:'test',repository:'test/test'})
   }};
@@ -79,10 +79,14 @@ const local=[{id:'a'.repeat(20),title:'Offline test track',artist:'Local',durati
  await page.locator('#lyricsPilot').click();
  await page.waitForFunction(()=>document.getElementById('lyricsPilotProgress').value===40);
  assert.equal(await page.locator('#lyricsPilotProgress').isVisible(),true);
- await page.waitForFunction(()=>document.getElementById('lyricsStatus').textContent.includes('Unsaved test · Large V3'));
+ await page.waitForFunction(()=>document.getElementById('lyricsStatus').textContent.includes('Unsaved V3 diagnosis'));
  assert.equal(await page.locator('#lyricsPilotProgress').isVisible(),false);
  assert.equal(await page.locator('#lyricsEditBtn').isVisible(),false);
  assert.match(await page.locator('#lyricsLines').textContent(),/Synthetic original preview/);
+ assert.deepEqual(await page.evaluate(()=>window.diagArgs),[35,false]);
+ await page.locator('#lyricsDiagMode').selectOption('medium');
+ assert.match(await page.locator('#lyricsLines').textContent(),/Synthetic medium preview/);
+ assert.match(await page.locator('#lyricsDiagSummary').textContent(),/V3 current: 1\/1 text/);
  assert.equal(await page.locator('#lyricsCompare').count(),0);
  assert.equal(await page.evaluate(()=>window.pilotCalls),1);
  await page.locator('#lyricsClose').click();

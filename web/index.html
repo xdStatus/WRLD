@@ -1218,7 +1218,7 @@ body.wrld-settings-open .app{width:min(100vw,var(--wrld-column));min-width:0;max
   </div>
  </div>
 </dialog>
-<dialog id="lyricsDialog" class="playlist-dialog" aria-labelledby="lyricsTitle"><div class="dialog-body" style="padding:20px"><div class="update-title"><h3 id="lyricsTitle">Lyrics</h3><button type="button" id="lyricsClose" aria-label="Close lyrics">×</button></div><p id="lyricsStatus" role="status" style="margin:8px 0 12px"></p><progress id="lyricsPilotProgress" aria-label="Current pilot stage progress" max="100" hidden style="display:block;width:100%;height:8px;accent-color:#fff;margin:0 0 12px"></progress><div id="lyricsLines"></div><textarea id="lyricsEdit" hidden aria-label="Edit timestamped lyrics"></textarea><div class="dialog-actions" style="margin-top:12px;flex-wrap:wrap"><button type="button" id="lyricsPilot" hidden>Test lyrics (0/5)</button><button type="button" id="lyricsPilotCancel" hidden>Cancel test</button><button type="button" id="lyricsGenerate">Generate lyrics</button><button type="button" id="lyricsScan">Scan library</button><button type="button" id="lyricsSync">Sync saved lyrics</button><button type="button" id="lyricsClear">Clear generated lyrics &amp; tags</button><button type="button" id="lyricsEditBtn">Edit</button><button type="button" id="lyricsSave" class="primary" hidden>Save edits</button><button type="button" id="lyricsPause" hidden>Pause after song</button></div></div></dialog>
+<dialog id="lyricsDialog" class="playlist-dialog" aria-labelledby="lyricsTitle"><div class="dialog-body" style="padding:20px"><div class="update-title"><h3 id="lyricsTitle">Lyrics</h3><button type="button" id="lyricsClose" aria-label="Close lyrics">×</button></div><p id="lyricsStatus" role="status" style="margin:8px 0 12px"></p><progress id="lyricsPilotProgress" aria-label="Current pilot stage progress" max="100" hidden style="display:block;width:100%;height:8px;accent-color:#fff;margin:0 0 12px"></progress><div id="lyricsDiagControls" hidden style="margin:0 0 10px;font-size:12px"><label for="lyricsDiagStart">24-second vocal sample starts at (seconds)</label><input id="lyricsDiagStart" type="number" min="0" max="600" step="1" value="35" style="display:block;width:100%;margin:6px 0 8px"><label style="display:flex;align-items:center;gap:6px"><input id="lyricsDiagFull" type="checkbox"> Include full song with context reset (slower)</label></div><div id="lyricsDiagResults" hidden style="margin:0 0 10px"><p id="lyricsDiagSummary" style="white-space:pre-line;font-size:12px;margin:0 0 8px"></p><label for="lyricsDiagMode" style="font-size:12px">View result</label><select id="lyricsDiagMode" style="display:block;width:100%;margin-top:4px"></select></div><div id="lyricsLines"></div><textarea id="lyricsEdit" hidden aria-label="Edit timestamped lyrics"></textarea><div class="dialog-actions" style="margin-top:12px;flex-wrap:wrap"><button type="button" id="lyricsPilot" hidden>Test lyrics (0/5)</button><button type="button" id="lyricsPilotCancel" hidden>Cancel test</button><button type="button" id="lyricsGenerate">Generate lyrics</button><button type="button" id="lyricsScan">Scan library</button><button type="button" id="lyricsSync">Sync saved lyrics</button><button type="button" id="lyricsClear">Clear generated lyrics &amp; tags</button><button type="button" id="lyricsEditBtn">Edit</button><button type="button" id="lyricsSave" class="primary" hidden>Save edits</button><button type="button" id="lyricsPause" hidden>Pause after song</button></div></div></dialog>
 <dialog id="cloudStatsDialog" class="playlist-dialog"><div style="padding:20px">
  <div class="update-title"><h3>Listening statistics</h3><button type="button" id="closeCloudStats" aria-label="Close">×</button></div>
  <div class="cloud-stats-period"><button type="button" id="cloudStatsPrev" aria-label="Previous month">‹</button><strong id="cloudStatsMonth"></strong><button type="button" id="cloudStatsNext" aria-label="Next month">›</button></div>
@@ -2583,11 +2583,13 @@ $('tagsAI').addEventListener('click',analyzeMoodAI);
 
 
 
-let lyricId=null,lyricLines=[],lyricSerial=0,lyricActive=-1,lyricJob=null,lyricFollow=true,lyricEditing=false,lyricPilotPreview=false,lyricPilotCount=0;
+let lyricId=null,lyricLines=[],lyricSerial=0,lyricActive=-1,lyricJob=null,lyricFollow=true,lyricEditing=false,lyricPilotPreview=false,lyricPilotCount=0,lyricDiagnostic=null;
 function lyricsControls(){
  const busy=!!lyricJob;
- $('lyricsPilot').hidden=busy||lyricEditing||!lyricId||!nativeUI()?.lyrics_pilot_run||lyricPilotCount>=5;
- $('lyricsPilot').textContent='Test lyrics ('+lyricPilotCount+'/5)';
+ $('lyricsPilot').hidden=busy||lyricEditing||!lyricId||!nativeUI()?.lyrics_pilot_run||(lyricPilotCount>=5&&!lyricDiagnostic);
+ $('lyricsPilot').textContent='Diagnose V3 ('+lyricPilotCount+'/5)';
+ $('lyricsDiagControls').hidden=busy||lyricEditing||!lyricId||!nativeUI()?.lyrics_pilot_run;
+ $('lyricsDiagResults').hidden=!lyricDiagnostic||busy||lyricEditing;
  $('lyricsPilotCancel').hidden=!lyricJob?.pilot;
  $('lyricsPilotProgress').hidden=!lyricJob?.pilot;
  $('lyricsPilotProgress').style.display=lyricJob?.pilot?'block':'none';
@@ -2624,7 +2626,7 @@ async function openLyrics(id=state.currentId,follow=true){
  if(!tagScope()||!nativeUI()?.lyrics_get){toast('Lyrics are available for your cloud library on WRLD Windows.');return}
  if(lyricJob?.pilot){if(!$('lyricsDialog').open)$('lyricsDialog').showModal();return}
  if(lyricJob&&$('lyricsDialog').open)return;
- lyricId=id||null;lyricFollow=follow;lyricLines=[];lyricEditing=false;lyricPilotPreview=false;$('lyricsEdit').hidden=true;$('lyricsLines').hidden=false;
+ lyricId=id||null;lyricFollow=follow;lyricLines=[];lyricEditing=false;lyricPilotPreview=false;lyricDiagnostic=null;$('lyricsDiagStart').value=state.currentId===lyricId&&Number.isFinite(audio.currentTime)&&audio.currentTime>=5?Math.min(600,Math.floor(audio.currentTime)):35;$('lyricsDiagFull').checked=false;$('lyricsEdit').hidden=true;$('lyricsLines').hidden=false;
  $('lyricsTitle').textContent=lyricId?(trackById(lyricId)?.title||'Song')+' · Lyrics':'Lyrics';
  $('lyricsStatus').textContent=lyricId?'Loading saved lyrics…':'Automatic lyrics and tagging are paused. Play a song and use the five-song accuracy test.';
  paintLyrics();lyricsControls();
@@ -2683,18 +2685,33 @@ $('lyricsDialog').addEventListener('close',()=>{lyricSerial++;lyricFollow=false}
 $('lyricsGenerate').addEventListener('click',()=>generateLyrics());
 $('lyricsScan').addEventListener('click',()=>generateLyrics(true));
 $('lyricsPause').addEventListener('click',()=>{if(lyricJob){lyricJob.paused=true;$('lyricsStatus').textContent='Pausing after the current song…'}});
+const lyricDiagnosticLabels={medium:'Medium control',baseline:'V3 current',speech:'V3 relaxed speech gate',fallback:'V3 fallback',reset:'V3 full / reset context'};
 function showPilotPreview(row){
- lyricPilotPreview=true;lyricLines=row.lines||[];paintLyrics();lyricsControls();
- $('lyricsStatus').textContent='Unsaved test · Large V3 · '+lyricPilotCount+'/5 tested · '+lyricLines.length+' text lines · '+(row.uncertain||0)+' uncertain (⚠) · '+(row.rejected||0)+' rejected. '+(lyricLines.length?'Tap a line to compare with playback. ':'No usable text detected. ')+(row.warning?row.warning+' ':'')+'Nothing saved or uploaded.';
+ lyricPilotPreview=true;lyricDiagnostic=row.variants?row:null;
+ if(!lyricDiagnostic){lyricLines=row.lines||[];paintLyrics();lyricsControls();return}
+ const select=$('lyricsDiagMode');select.replaceChildren();
+ for(const key of Object.keys(row.variants)){const o=document.createElement('option');o.value=key;o.textContent=lyricDiagnosticLabels[key]||key;select.append(o)}
+ select.value=row.variants.baseline?'baseline':Object.keys(row.variants)[0];
+ $('lyricsDiagStart').value=Math.floor(row.requested_start);$('lyricsDiagFull').checked=row.full_reset;
+ const info=Object.entries(row.variants).map(([key,r])=>(lyricDiagnosticLabels[key]||key)+': '+(r.error?'Failed':(r.lines||[]).length+'/'+r.segments+' text · '+r.nonwords+' non-word · '+r.uncertain+' uncertain'));
+ $('lyricsDiagSummary').textContent='Sample '+formatLyricTime(row.clip_start)+'–'+formatLyricTime(row.clip_end)+' · '+row.pcm_rate+' Hz PCM · RMS '+row.pcm_rms+(row.variants.baseline?.mels?' · V3 mel bins '+row.variants.baseline.mels:'')+'\n'+info.join('\n');
+ showDiagnosticMode();
 }
+function showDiagnosticMode(){
+ const row=lyricDiagnostic?.variants?.[$('lyricsDiagMode').value];if(!row)return;
+ lyricLines=row.lines||[];paintLyrics();lyricsControls();
+ $('lyricsStatus').textContent='Unsaved V3 diagnosis · '+lyricPilotCount+'/5 tested. '+(row.error?row.error+'. ':!lyricLines.length?'No usable text. ':'Tap a line to compare with playback. ')+(row.warning?row.warning+' ':'')+'Nothing saved or uploaded.';
+}
+$('lyricsDiagMode').addEventListener('change',showDiagnosticMode);
 $('lyricsPilot').addEventListener('click',async()=>{
- const scope=tagScope(),id=lyricId,epoch=sourceEpoch;if(!scope||!id||lyricJob||lyricPilotCount>=5)return;
- const job={pilot:true,id};lyricJob=job;lyricPilotPreview=false;lyricLines=[];paintLyrics();lyricsControls();
- $('lyricsStatus').textContent='Starting Large V3 original-audio test. First use downloads about 1.08 GB of verified model data.';$('lyricsPilotProgress').removeAttribute('value');
+ const scope=tagScope(),id=lyricId,epoch=sourceEpoch;if(!scope||!id||lyricJob||(lyricPilotCount>=5&&!lyricDiagnostic))return;
+ const start=Number($('lyricsDiagStart').value),full=$('lyricsDiagFull').checked;if(!Number.isFinite(start)||start<0||start>600){$('lyricsStatus').textContent='Enter a sample start between 0 and 600 seconds.';return}
+ const job={pilot:true,id};lyricJob=job;lyricPilotPreview=false;lyricDiagnostic=null;lyricLines=[];paintLyrics();lyricsControls();
+ $('lyricsStatus').textContent='Preparing identical vocal sample for four controlled decoder tests. Cached models are reused.';$('lyricsPilotProgress').removeAttribute('value');
  const current=()=>epoch===sourceEpoch&&scope===tagScope();
  const timer=setInterval(async()=>{try{const s=await nativeUI().lyrics_pilot_status(scope);if(current()&&lyricJob===job&&s.running){const bar=$('lyricsPilotProgress');if(s.total>0)bar.value=Math.max(0,Math.min(100,s.done/s.total*100));else bar.removeAttribute('value');$('lyricsStatus').textContent=s.stage+(s.total?(s.unit==='%'?' · '+s.done+'%':' · '+s.done+' / '+s.total+' '+s.unit+' ('+Math.round(s.done/s.total*100)+'%)'):'');}}catch{}},1000);
  try{
-   const result=await nativeUI().lyrics_pilot_run(scope,id);
+   const result=await nativeUI().lyrics_pilot_run(scope,id,start,full);
    if(!current())return;
    const s=await nativeUI().lyrics_pilot_status(scope);if(!current())return;lyricPilotCount=s.count||0;
    showPilotPreview(result);

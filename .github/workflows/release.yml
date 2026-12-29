@@ -219,5 +219,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ steps.release.outputs.tag }}"
-          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Fixes prompt echo in the Large V3 lyric pilot, restores unprompted decoding, and rejects dominating repeated hallucinations. Reuses v2.0.49 model. No auto lyrics or tags."
+          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Adds controlled original-audio diagnostic comparisons of Medium and Large V3 on an identical 24-second vocal sample, with an optional full-song context reset. No lyrics or tags saved."
           if ($LASTEXITCODE -ne 0) { throw "Windows release publication failed" }
