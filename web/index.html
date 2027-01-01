@@ -3253,20 +3253,21 @@ function initStarfield(){
  if(!ctx){toast('Animated stars could not initialize');return}
  const random=(min,max)=>min+Math.random()*(max-min);
  const delay=()=>random(3000,8000);
- const STAR_FPS=25; // Android-style low-power twinkling at 25 FPS
- let width=1,height=1,dpr=1,stars=[],meteors=[],giantComets=[],lastPaint=0,nextMeteor=0,starsDrawn=0,lastCometTime=0,cometCount=0;
+ const STAR_FPS=25; // Maintain the same cadence whenever the window is visible.
+ let width=1,height=1,dpr=1,stars=[],meteors=[],giantComets=[],lastPaint=0,nextPaint=0,nextMeteor=0,starsDrawn=0,lastCometTime=0,cometCount=0;
  let spriteSmall=null,spriteLarge=null,twinkleCount=0,starSceneWidth=1,starSceneHeight=1;
 
- // Cache the soft halos once. No per-star radial gradient is created during animation.
+ // Cache crisp white cores with restrained halos. No per-star gradient work during animation.
  function createStarSprite(size){
    const c=document.createElement('canvas');const diameter=size*2;
    c.width=diameter;c.height=diameter;
    const x=c.getContext('2d');
    const g=x.createRadialGradient(size,size,0,size,size,size);
    g.addColorStop(0,'rgba(255,255,255,1)');
-   g.addColorStop(.13,'rgba(255,255,255,.88)');
-   g.addColorStop(.28,'rgba(255,255,255,.35)');
-   g.addColorStop(.55,'rgba(255,255,255,.10)');
+   g.addColorStop(.13,'rgba(255,255,255,1)');
+   g.addColorStop(.23,'rgba(255,255,255,.86)');
+   g.addColorStop(.34,'rgba(255,255,255,.16)');
+   g.addColorStop(.58,'rgba(255,255,255,.035)');
    g.addColorStop(1,'rgba(255,255,255,0)');
    x.fillStyle=g;x.fillRect(0,0,diameter,diameter);
    return c;
@@ -3275,6 +3276,7 @@ function initStarfield(){
  spriteLarge=createStarSprite(16);
 
  function resize(){
+   if(document.hidden)return; // A deferred resize must not recreate a minimized canvas.
    // Allocate a canvas only as wide as the visible window.
    const sceneWidth=Math.max(1,canvas.clientWidth);
    const sceneHeight=Math.max(1,window.innerHeight);
@@ -3308,7 +3310,7 @@ function initStarfield(){
        };
      });
    }
-   lastPaint=0;
+   lastPaint=nextPaint=0;
  }
  function spawnMeteor(){
    const vx=-random(480,690),vy=random(35,80);
@@ -3377,10 +3379,13 @@ function initStarfield(){
    starFrame=0;
    if(document.hidden)return;
    requestStarFrame();
-   // Full 25 FPS while focused; low-power sky when WRLD is not in focus.
-   const frameMs=1000/(document.hasFocus()?STAR_FPS:5);
-   if(lastPaint && t-lastPaint<frameMs)return;
-   const dt=Math.min(.065,Math.max(0,(t-lastPaint||frameMs)/1000));lastPaint=t;
+   // Use a rolling deadline so 60 Hz display refreshes average 25 FPS
+   // rather than dropping to 20 FPS through repeated timestamp rounding.
+   const frameMs=1000/STAR_FPS;
+   if(nextPaint&&t+0.5<nextPaint)return;
+   const dt=Math.min(.065,Math.max(0,lastPaint?(t-lastPaint)/1000:frameMs/1000));
+   lastPaint=t;
+   nextPaint=!nextPaint||t-nextPaint>frameMs*2?t+frameMs:nextPaint+frameMs;
    ctx.globalAlpha=1;ctx.fillStyle='#040404';ctx.fillRect(0,0,width,height);
    let brightNow=0;
    for(const star of stars){
@@ -3392,7 +3397,7 @@ function initStarfield(){
      const intensity=star.twinkler?.31+.69*Math.pow(oscillation,2):.70+.30*oscillation;
      const alpha=Math.min(1,star.base*intensity*(star.bright?1.15:1));
      const sprite=star.bright?spriteLarge:spriteSmall;
-     const radius=star.bright?star.r*4.8:star.r*4.3;
+     const radius=star.bright?star.r*3.7:star.r*3.3;
      ctx.globalAlpha=alpha;
      ctx.drawImage(sprite,star.x-radius,star.y-radius,radius*2,radius*2);
      // A tiny cross-shaped sparkle on occasional strong peaks; natural, not neon.
@@ -3422,12 +3427,12 @@ function initStarfield(){
      // Unallocate the large canvas backing store while the app is minimized.
      // Star positions and sprites are retained for a seamless resume.
      canvas.width=1;canvas.height=1;
-     width=0;height=0;lastPaint=0;
+     width=0;height=0;lastPaint=nextPaint=0;
    }else{
-     resize();lastPaint=0;requestStarFrame();
+     resize();lastPaint=nextPaint=0;requestStarFrame();
    }
  });
- window.addEventListener('focus',()=>{lastPaint=0;requestStarFrame()});
+ window.addEventListener('focus',requestStarFrame);
  requestStarFrame();
  window.__wrldStarStatus=()=>({frames:starsDrawn,numberOfStars:stars.length,firstStarX:stars[0]?.x,direction:'right-to-left',twinkling:twinkleCount,targetFPS:STAR_FPS});
  window.__wrldCometStatus=()=>({triggered:cometCount,active:giantComets.length});
