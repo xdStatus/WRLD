@@ -28,7 +28,7 @@ jobs:
           node-version: '24'
       - name: Install build tools and browser test
         run: |
-          python -m pip install "pyinstaller>=6.11,<7" "pywebview>=6.1,<7" "truststore>=0.10,<1"
+          python -m pip install "pyinstaller>=6.11,<7" "pywebview>=6.1,<7" "truststore>=0.10,<1" "numpy==2.2.6"
           npm install --no-save playwright
           npx playwright install chromium
       - name: Python regression suite
