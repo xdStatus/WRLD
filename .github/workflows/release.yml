@@ -219,5 +219,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ steps.release.outputs.tag }}"
-          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Adds controlled original-audio diagnostic comparisons of Medium and Large V3 on an identical 24-second vocal sample, with an optional full-song context reset. No lyrics or tags saved."
+          gh release create "$tag" "dist/WRLD.exe" "dist/WRLD.exe.sha256" --target main --title "WRLD Windows $tag" --notes "WRLD Windows ${tag}: Keeps the starfield at 25 FPS while visible, even when unfocused, pauses it when minimized, and sharpens star centers with subtler halos."
           if ($LASTEXITCODE -ne 0) { throw "Windows release publication failed" }
