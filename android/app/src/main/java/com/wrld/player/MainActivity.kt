@@ -372,8 +372,8 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         uiActive = false
-        handler.removeCallbacks(tvTick)
         stopCloudDurations()
+        handler.removeCallbacks(tvTick)
         PlaybackService.setCloudForeground(false)
         PlaybackService.checkpoint()
         updateSortMenuBack(false)

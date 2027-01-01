@@ -9,5 +9,5 @@ let out=src.replace('export default {','const wrldCore = {');
 for(const [key,name] of Object.entries({TV_PLAYER_HTML:'player.html',TV_STYLE:'style.css',TV_PLAYER_JS:'player.js',TV_LINK_HTML:'link.html',TV_LINK_JS:'link.js',TV_STARS:'starfield.js',TV_SPECTRUM:'spectrum.js'}))out+='\nconst '+key+'='+JSON.stringify(read('tv/'+name))+';\n';
 out+=read('tv/tv-routes.js').replace('if(path==="/tv/player.js")','if(path==="/tv/starfield.js")return tvStatic(TV_STARS,"text/javascript; charset=utf-8");\n  if(path==="/tv/player.js")');
 out+='\n'+read('connect-routes.js')+'\n';
-out+='export default {scheduled:wrldCore.scheduled,queue:wrldCore.queue,fetch(request,env,ctx){const path=new URL(request.url).pathname;if(path==="/api/tv-connect"||path==="/tv/api/connect")return connectRoute(request,env);return path==="/tv"||path.startsWith("/tv/")?tvRoute(request,env,ctx,wrldCore):wrldCore.fetch(request,env,ctx);}};\n';
+out+='export default {scheduled:wrldCore.scheduled,queue:wrldCore.queue,fetch(request,env,ctx){const path=new URL(request.url).pathname;if(path==="/api/tv-connect"||path==="/tv/api/connect")return connectRoute(request,env);return path==="/tv"||path.startsWith("/tv/")?tvRoute(request,env,ctx,wrldCore):wrldCore.fetch(request,env);}};\n';
 fs.writeFileSync(path.resolve(process.argv[2]||path.join(root,'worker-tv-connect.mjs')),out);
