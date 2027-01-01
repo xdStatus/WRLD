@@ -95,9 +95,13 @@ class MainActivity : Activity() {
         sendQueue()
     }
 
+    private fun tvPickerResult(ok: Boolean, message: String) {
+        sendScript("window.WRLD.receiveTvResult(" + JSONObject().put("ok", ok).put("message", message) + ");")
+    }
+
     private fun chooseTv() {
         if (musicSource != "cloud" || !CloudSecrets.read(this).startsWith("gacct_")) {
-            showError("Select WRLD Cloud and sign in first.")
+            tvPickerResult(false, "Select WRLD Cloud and sign in first.")
             return
         }
         if (tvPickerLoading) return
@@ -108,52 +112,48 @@ class MainActivity : Activity() {
             if (isFinishing || isDestroyed || musicSource != "cloud" || CloudSecrets.read(this) != token) return@discover
             val devices = result?.optJSONArray("devices") ?: JSONArray()
             val rows = (0 until devices.length()).mapNotNull { devices.optJSONObject(it) }
-            val names = rows.mapIndexed { i, row ->
-                row.optString("name", "WRLD TV") + (if (rows.size > 1) " " + (i + 1) else "") +
-                        (if (row.optString("id") == tvDevice) " (connected)" else "")
+            val sanitized = JSONArray()
+            for ((i, row) in rows.withIndex()) {
+                val id = row.optString("id")
+                if (!id.matches(Regex("[a-f0-9]{32}"))) continue
+                sanitized.put(JSONObject().put("id", id)
+                    .put("name", row.optString("name", "WRLD TV") + if (rows.size > 1) " " + (i + 1) else "")
+                    .put("selected", id == tvDevice))
             }
-            val dialog = android.app.AlertDialog.Builder(this).setTitle("Connect to a device")
-            if (rows.isEmpty()) dialog.setMessage("Open WRLD on the TV. Choose Pair phone on the TV if it uses another account.")
-            else dialog.setItems(names.toTypedArray()) { _, which ->
-                val row = rows[which]
-                if (CloudSecrets.read(this) != token || musicSource != "cloud") return@setItems
-                requestTvSession(token, JSONObject().put("action", "attach").put("device", row.optString("id")))
-            }
-            dialog.setNeutralButton("This phone") { _, _ -> detachTv() }
-                .setPositiveButton("Pair with code") { _, _ -> pairTvCode(token) }
-                .setNegativeButton("Cancel", null).show()
+            sendScript("window.WRLD.receiveTvDevices(" + JSONObject().put("devices", sanitized)
+                .put("connected", tvDevice != null).put("available", tvState != null)
+                .put("error", if (result == null) "Could not refresh devices." else "") + ");")
         }
     }
 
-    private fun pairTvCode(token: String) {
-        val input = android.widget.EditText(this).apply {
-            hint = "ABCD-1234"
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
-            filters = arrayOf(android.text.InputFilter.LengthFilter(9))
-            setSingleLine(true)
+    private fun disconnectTvSession() {
+        val device = tvDevice ?: run { tvPickerResult(true, "Playing on this phone"); return }
+        val token = tvToken
+        val scope = tvScope
+        if (tvPickerLoading) { tvPickerResult(false, "Please wait a moment."); return }
+        tvPickerLoading = true
+        tvConnect.action(token, JSONObject().put("action", "detach").put("device", device).put("scope", scope)) { result, message ->
+            tvPickerLoading = false
+            if (tvDevice != device || tvToken != token || tvScope != scope) return@action
+            if (result != null || message == "Session already ended") {
+                detachTv(false)
+                tvPickerResult(true, "Disconnected from WRLD TV")
+            } else tvPickerResult(false, message ?: "Could not disconnect; try again.")
         }
-        android.app.AlertDialog.Builder(this).setTitle("Pair a TV")
-            .setMessage("Choose Pair phone on the TV. Enter its temporary code to display your own favorites, playlists, history and queue on that TV until disconnected.")
-            .setView(input).setNegativeButton("Cancel", null)
-            .setPositiveButton("Connect and share") { _, _ ->
-                val code = input.text.toString().replace("-", "").trim().uppercase(java.util.Locale.ROOT)
-                if (!code.matches(Regex("[0-9A-F]{8}"))) showError("Enter the eight-character TV code.")
-                else requestTvSession(token, JSONObject().put("action", "pair").put("code", code))
-            }.show()
     }
 
     private fun requestTvSession(token: String, request: JSONObject) {
-        if (tvPickerLoading || musicSource != "cloud" || CloudSecrets.read(this) != token) return
+        if (tvPickerLoading || musicSource != "cloud" || !token.startsWith("gacct_") || CloudSecrets.read(this) != token) { tvPickerResult(false, "Sign in to WRLD Cloud or wait for the current request."); return }
         tvPickerLoading = true
         tvConnect.action(token, request) { response, message ->
             tvPickerLoading = false
             if (isFinishing || isDestroyed || musicSource != "cloud" || CloudSecrets.read(this) != token) return@action
             val device = response?.optJSONObject("device")
-            if (device == null) { showError(message ?: "Could not connect to TV."); return@action }
+            if (device == null) { tvPickerResult(false, message ?: "Could not connect to TV."); return@action }
             val id = device.optString("id")
             val scope = device.optString("scope")
             if (!id.matches(Regex("[a-f0-9]{32}")) || !scope.matches(Regex("[a-f0-9]{32}"))) {
-                showError("Invalid TV session."); return@action
+                tvPickerResult(false, "Invalid TV session."); return@action
             }
             val priorTarget = tvDevice
             if (priorTarget != null && priorTarget != id) detachTv()
@@ -180,6 +180,7 @@ class MainActivity : Activity() {
             sendQueue()
             if (snapshot != null) tvCommand("queue", snapshot)
             pollTv()
+            tvPickerResult(true, "Connected to WRLD TV")
         }
     }
 
@@ -1128,6 +1129,15 @@ class MainActivity : Activity() {
 
     inner class NativeBridge {
         @JavascriptInterface fun connectToTv() { runOnUiThread { chooseTv() } }
+        @JavascriptInterface fun selectTv(id: String) { runOnUiThread {
+            if (id.matches(Regex("[a-f0-9]{32}"))) requestTvSession(CloudSecrets.read(this@MainActivity), JSONObject().put("action", "attach").put("device", id))
+            else tvPickerResult(false, "Invalid TV selection.")
+        } }
+        @JavascriptInterface fun pairTv(code: String) { runOnUiThread {
+            if (code.matches(Regex("[A-F0-9]{8}"))) requestTvSession(CloudSecrets.read(this@MainActivity), JSONObject().put("action", "pair").put("code", code))
+            else tvPickerResult(false, "Enter the eight-character TV code.")
+        } }
+        @JavascriptInterface fun disconnectTv() { runOnUiThread { disconnectTvSession() } }
         @JavascriptInterface fun connectToCloud() { runOnUiThread { setMusicSource("cloud") } }
         @JavascriptInterface fun signInGoogle() { runOnUiThread { startGoogleSignIn() } }
         @JavascriptInterface fun signOutGoogle() { runOnUiThread { this@MainActivity.signOutGoogle() } }
@@ -1470,24 +1480,34 @@ class MainActivity : Activity() {
             }
         }
 
-        @JavascriptInterface fun startTaggedShuffle(ids: String, chance: Double) {
-            runOnUiThread {
-                if (tvDevice != null) { runCatching { val a = JSONArray(ids); val list = (0 until minOf(a.length(), 12000)).map { a.optString(it) }.shuffled(); if (list.isNotEmpty()) tvCommand("queue", JSONObject().put("ids", JSONArray(list)).put("index", 0)) }; return@runOnUiThread }
+        @JavascriptInterface fun startTaggedShuffle(ids: String, chance: Double) = startPageShuffle(ids, chance)
 
-                val shuffle = PlaybackService.rollingShuffle ?: return@runOnUiThread
-                if (phonePlayer() == null || musicSource != "cloud" || ids.length > 600000) return@runOnUiThread
+        @JavascriptInterface fun startPageShuffle(ids: String, chance: Double) {
+            runOnUiThread {
+                if (ids.length > 600000) return@runOnUiThread
                 val requested = try {
                     val array = JSONArray(ids)
                     (0 until minOf(array.length(), 20000)).map { array.optString(it) }.toSet()
                 } catch (_: Exception) { return@runOnUiThread }
                 val library = songs.filter { it.id in requested && isAllowedSong(it) }.distinctBy { it.id }
-                if (library.isEmpty()) return@runOnUiThread
+                if (library.isEmpty()) { showError("No songs to shuffle on this page"); return@runOnUiThread }
+                if (tvDevice != null) {
+                    val chosen = RollingShufflePool(library, { it.id }, likedIds = likedIds(),
+                        favoriteChance = favoriteChance(chance), recentIds = PlaybackService.recentShuffleIds())
+                        .take(library.size).map { it.id }
+                    tvCommand("queue", JSONObject().put("ids", JSONArray(chosen)).put("index", 0))
+                    return@runOnUiThread
+                }
+                val shuffle = PlaybackService.rollingShuffle ?: return@runOnUiThread
+                if (phonePlayer() == null) return@runOnUiThread
                 try {
                     PlaybackService.claimCloudPlayback()
+                    if (musicSource == "device") rememberCarLuck(chance)
                     shuffle.start(library.map { mediaItem(it) }, likedIds(), favoriteChance(chance), PlaybackService.recentShuffleIds())
                     sendPlayerState()
                     sendQueue()
-                } catch (_: Exception) { showError("Could not shuffle tagged songs") }
+                    sendScript("window.WRLD.showMessage(" + JSONObject.quote("Shuffling " + library.size + " songs") + ");")
+                } catch (_: Exception) { showError("Could not shuffle songs on this page") }
             }
         }
 

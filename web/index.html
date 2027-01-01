@@ -1077,7 +1077,7 @@ body.wrld-settings-open .app{width:min(100vw,var(--wrld-column));min-width:0;max
         <button class="collection-tab" id="tabHistory" role="tab" aria-selected="false" data-view="history">History</button>
         <span class="tab-indicator" id="tabIndicator" aria-hidden="true"></span>
       </div>
-      <div class="desktop-shuffle-row"><button class="shuffle-all-btn" id="shuffleAllBtn" type="button" aria-label="Shuffle all songs" title="Shuffle every song in this library">Shuffle All</button><span id="luckIndicator" class="luck-indicator" role="slider" tabindex="0" aria-label="Favorite multiplier" aria-valuemin="1" aria-valuemax="10" aria-valuenow="1" aria-orientation="horizontal" title="Click or drag left and right to adjust the favorite multiplier" hidden><span id="luckValue" class="luck-value">1×</span></span></div>
+      <div class="desktop-shuffle-row"><button class="shuffle-all-btn" id="shuffleAllBtn" type="button" aria-label="Shuffle songs on this page" title="Shuffle songs on this page">Shuffle</button><span id="luckIndicator" class="luck-indicator" role="slider" tabindex="0" aria-label="Favorite multiplier" aria-valuemin="1" aria-valuemax="10" aria-valuenow="1" aria-orientation="horizontal" title="Click or drag left and right to adjust the favorite multiplier" hidden><span id="luckValue" class="luck-value">1×</span></span></div>
       <div class="library-stage" id="libraryStage">
       <div class="library-head">
         <div>
@@ -1745,6 +1745,7 @@ function applyFilter(){
   else source=state.tracks;
   state.filtered=state.view==='playlist'||state.view==='history'?source.filter(matches):sortTracks(source.filter(matches));
   const settingsView=state.view==='settings',gridView=state.view==='playlists';
+  $('shuffleAllBtn').disabled=pageShuffleIds().length===0;
   $('tagsBtn').hidden=true;
   $('tagsBtn').textContent=tagFilters.size?'Tags ('+tagFilters.size+')':'Tags';
   $('sortControl').classList.toggle('hidden',settingsView||state.view==='history'||state.view==='playlist'||gridView);
@@ -1949,9 +1950,17 @@ function prefetchUpcoming(){
  if(state.cloudSource==='cloud'&&account.configured&&state.playIndex>=0)
   nativeUI()?.prefetch_cloud?.(state.playOrder.slice(state.playIndex+1,state.playIndex+3)).catch(()=>{});
 }
-function shuffleAll(automatic=false){
- const ids=state.tracks.map(t=>t.id);
- if(tagFilters.size){const matching=ids.filter(matchesSongTags);ids.splice(0,ids.length,...matching);}
+function pageShuffleIds(){
+ if(state.view==='settings')return [];
+ const visible=state.filtered||[];
+ if(state.view==='playlists'){
+  const members=new Set(state.playlists.flatMap(p=>p.ids||[]));
+  return visible.filter(t=>members.has(t.id)).map(t=>t.id);
+ }
+ return visible.map(t=>t.id);
+}
+function shuffleAll(automatic=false,repeatIds=null){
+ const ids=[...new Set((repeatIds||pageShuffleIds()).filter(id=>!!trackById(id)))];
  if(!ids.length){toast('No songs to shuffle');return}
  state.rolling=new RollingPool(ids,state.cloudSource==="cloud"?state.history.slice(0,50):[]);state.playIndex=-1;state.playOrder=[];
  const id=state.rolling.take(state.liked,state.settings.luckEnabled?state.settings.luckMultiplier*.025:null);
@@ -2251,7 +2260,7 @@ async function togglePlay(){
 function moveTrack(step,automatic=false){
  if(!state.playOrder.length){playIntent=false;if(!automatic&&state.filtered.length)playTrack(state.filtered[0].id);return}
  let candidate=state.playIndex+step;
- if(candidate>=state.playOrder.length&&state.rolling&&state.repeatMode==='all'){shuffleAll(automatic);return}
+ if(candidate>=state.playOrder.length&&state.rolling&&state.repeatMode==='all'){shuffleAll(automatic,[...state.playOrder,...state.rolling.remaining,...state.rolling.postponed]);return}
  if(automatic&&(candidate<0||candidate>=state.playOrder.length)&&state.repeatMode!=='all'){playIntent=false;syncTrackUI();return}
  if(state.rolling&&candidate>=state.playOrder.length){playIntent=false;syncTrackUI();return}
  candidate=(candidate+state.playOrder.length)%state.playOrder.length;

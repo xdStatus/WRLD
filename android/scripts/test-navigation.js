@@ -55,7 +55,7 @@ function fakeNode(id=""){
 const fakeWindow={scrollY:0,addEventListener(){},scrollTo(options){this.scrollY=options.top}};
 const floating=fakeNode("scrollNavigation"),gear=fakeNode("settingsGear"),likes=fakeNode("likedCount"),indicator=fakeNode("tabIndicator");
 const tabButtons=["all","liked","playlists","history"].map(view=>Object.assign(fakeNode(),{dataset:{view}}));
-const headerCopy=Object.assign(fakeNode(),{querySelector:()=>gear,querySelectorAll:()=>[gear]});
+const tv=fakeNode("tvConnectBtn"); const headerCopy=Object.assign(fakeNode(),{querySelector:selector=>selector==="#tvConnectBtn"?tv:gear,querySelectorAll:()=>[gear,tv]});
 const tabsCopy=Object.assign(fakeNode(),{querySelector:()=>likes,querySelectorAll:selector=>selector==="[id]"?[likes,indicator]:tabButtons});
 const originalHeader={cloneNode:()=>headerCopy,getBoundingClientRect:()=>({top:19-fakeWindow.scrollY})};
 const originalTabs={cloneNode:()=>tabsCopy};
@@ -63,16 +63,16 @@ const fakeDocument={querySelector:selector=>selector===".shell .header"?original
 const fakeApp={view:"all",liked:new Set(["x"])},actions=[];
 let scheduled=0;
 const integrationEnd=js.indexOf("function moveTabIndicator(",from);
-const ui=new Function("window","document","el","app","setView","moveTabIndicator","scheduleTracks",
+const ui=new Function("window","document","el","app","setView","moveTabIndicator","scheduleTracks","openTvPicker",
  js.slice(from,integrationEnd)+"\nreturn {initScrollNavigation,updateScrollNavigation,syncScrollNavigation,scrollNavigationToTop};")
-(fakeWindow,fakeDocument,()=>floating,fakeApp,(...args)=>actions.push(args),()=>{},()=>scheduled++);
+(fakeWindow,fakeDocument,()=>floating,fakeApp,(...args)=>actions.push(args),()=>{},()=>scheduled++,()=>actions.push(["tv"]));
 ui.initScrollNavigation();
 assert.equal(gear.id,"");assert.equal(likes.id,"");assert.equal(indicator.id,"");
 assert.ok(floating.inert);assert.equal(likes.textContent," 1");
 fakeWindow.scrollY=50000;ui.updateScrollNavigation();assert.ok(floating.inert);
 fakeWindow.scrollY=49990;ui.updateScrollNavigation();assert.equal(floating.inert,false);
 assert.equal(floating.getAttribute("aria-hidden"),"false");assert.ok(gear.classList.contains("is-on-screen"));
-gear.click();tabButtons[1].click();assert.deepEqual(actions,[["settings","",true],["liked","",true]]);
+gear.click();tabButtons[1].click();tv.click();assert.deepEqual(actions,[["settings","",true],["liked","",true],["tv"]]);
 fakeApp.view="liked";fakeApp.liked.add("y");ui.syncScrollNavigation();
 assert.equal(likes.textContent," 2");assert.ok(tabButtons[1].classList.contains("active"));
 assert.equal(tabButtons[0].classList.contains("active"),false);

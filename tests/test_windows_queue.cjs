@@ -3,7 +3,7 @@ const html=fs.readFileSync('web/index.html','utf8'),js=html.split('<script>')[1]
 new vm.Script(js);
 const code=js.slice(js.indexOf('class RollingPool{'),js.indexOf('function heartSVG()'));
 const ids=Array.from({length:900},(_,i)=>'song'+i),liked=new Set(ids.slice(0,13));
-const state={rolling:null,playOrder:[],playIndex:-1,currentId:null,history:[],liked,tracks:ids.map(id=>({id})),settings:{luckEnabled:true,luckMultiplier:10},cloudSource:'local'};
+const state={rolling:null,playOrder:[],playIndex:-1,currentId:null,history:[],liked,tracks:ids.map(id=>({id})),settings:{luckEnabled:true,luckMultiplier:10},cloudSource:'local',view:'all',filtered:ids.map(id=>({id})),playlists:[]};
 const noop=()=>{},dock={classList:{add:noop,remove:noop}};
 const saved=new Map();let repeatRendered=0,claims=0;
 const run=new Function('state','trackById','renderQueue','toast','$','setTimeout','playTrack','nativeUI','account','renderRepeat','localStorage','markCloudAction','tagFilters','matchesSongTags',code+';return {RollingPool,refillRolling,playNext,shuffleAll};');
@@ -25,7 +25,13 @@ state.repeatMode='all';q.playNext(state.playOrder.at(-1));assert.equal(state.rep
 state.cloudSource='cloud';state.repeatMode='one';saved.set('wrld-repeat-mode','one');
 q.playNext(state.playOrder.at(-1));assert.equal(state.repeatMode,'off');assert.equal(saved.get('wrld-repeat-mode'),'one');
 assert.equal(claims,1);assert.equal(repeatRendered,2);
-tagFilters.add('hype');q.shuffleAll();assert.equal(state.playOrder.length,5);assert.ok(state.playOrder.every(id=>Number(id.slice(4))<5));tagFilters.clear();
+tagFilters.add('hype');state.filtered=state.tracks.slice(0,5);q.shuffleAll();assert.equal(state.playOrder.length,5);assert.ok(state.playOrder.every(id=>Number(id.slice(4))<5));tagFilters.clear();
+state.view='liked';state.filtered=state.tracks.slice(0,13);q.shuffleAll();assert.ok(state.playOrder.every(id=>liked.has(id)));assert.equal(state.rolling.remaining.length+state.playOrder.length,13);
+state.view='history';state.filtered=[state.tracks[20],state.tracks[33]];q.shuffleAll();assert.deepEqual(new Set(state.playOrder),new Set(['song20','song33']));
+state.view='playlist';state.filtered=[state.tracks[45],state.tracks[48]];q.shuffleAll();assert.deepEqual(new Set(state.playOrder),new Set(['song45','song48']));
+state.view='all';state.filtered=state.tracks;q.shuffleAll(true,['song45','song48']);assert.deepEqual(new Set(state.playOrder),new Set(['song45','song48']));
+state.view='playlists';state.playlists=[{ids:['song10','song20']},{ids:['song20','song30']}];state.filtered=state.tracks;q.shuffleAll();assert.deepEqual(new Set(state.playOrder),new Set(['song10','song20','song30']));
+state.view='liked';state.filtered=[];const previousOrder=state.playOrder.slice();q.shuffleAll();assert.deepEqual(state.playOrder,previousOrder);
 assert.match(html,/id="setupLogin"/);assert.match(html,/The entire Juice WRLD discography/);
 assert.doesNotMatch(html,/id="cloudAccessKey"|id="settingsRescan"|probeCloudDurations/);
 assert.match(html,/const ROW_HEIGHT=60/);assert.match(html,/var\(--wrld-column/);
@@ -39,7 +45,7 @@ console.log('Windows rolling probability, 900-track no-repeat pass, ten upcoming
   classList:{add:k=>classes.add(k),remove:k=>classes.delete(k)},addEventListener(k,v){handlers[k]=v},
   setPointerCapture(){this.captured=true},hasPointerCapture(){return this.captured},releasePointerCapture(){this.captured=false}};
  const el=id=>id==='luckIndicator'?indicator:(nodes[id]??={});
- const st={settings:{luckEnabled:true,luckMultiplier:3},cloudSource:'local'};
+ const st={settings:{luckEnabled:true,luckMultiplier:3},cloudSource:'local',view:'all',filtered:ids.map(id=>({id})),playlists:[]};
  let saves=0,syncs=0,stops=0,prevents=0;
  const start=js.indexOf('function clampLuck(value)'),end=js.indexOf('class RollingPool{',start);
  const api=new Function('state','$','saveAudioSettings','cloudLuckChanged','cloudContinuity','window','document','setTimeout','clearTimeout',js.slice(start,end)+';return {setLuckMultiplier,refreshLuck,clampLuck}')(st,el,()=>saves++,()=>syncs++,null,{addEventListener(){}},{addEventListener(){}},()=>1,()=>{});

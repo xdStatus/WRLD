@@ -111,3 +111,13 @@ sql.prepare('UPDATE wrld_connect_mirror SET expires=0').run();
 assert.equal((await call(receiver,tv,{state,scope:attach.scope})).data.scope,'');
 assert.deepEqual((await collection('GET',tv,null,'',true)).data.data,baseProfile);
 console.log('Cross-account one-time pairing, isolated profile mirroring, stale scope rejection, TV/phone disconnect and expiration passed.');
+
+// Test shuffle selection for every TV library page, including search and the
+// full filtered list rather than just the first sixty rendered rows.
+const tvSource=fs.readFileSync(new URL('./tv/player.js',import.meta.url),'utf8');
+const sampleTracks=Array.from({length:100},(_,i)=>({id:'id'+i,title:'Song '+i}));
+const tvTest={tracks:sampleTracks,byId:Object.fromEntries(sampleTracks.map(x=>[x.id,x])),collections:{liked:['id2','id4'],history:['id7','id1'],playlists:[{ids:['id1','id2']},{ids:['id2','id3']}]},mode:'all',playlist:null,queue:[],index:-1,search:'',playCurrent(){},error(){},$(){return {value:tvTest.search,textContent:''}}};
+vm.createContext(tvTest);vm.runInContext(tvSource.slice(tvSource.indexOf('function filtered()'),tvSource.indexOf('function addButton('))+';'+tvSource.slice(tvSource.indexOf('function shuffle()'),tvSource.indexOf("$('newcode').onclick")),tvTest);
+const checkShuffle=(mode,expected,playlist=null,search='')=>{tvTest.mode=mode;tvTest.playlist=playlist;tvTest.search=search;tvTest.shuffle();assert.deepEqual(new Set(tvTest.queue),new Set(expected));};
+checkShuffle('all',sampleTracks.map(x=>x.id));checkShuffle('liked',['id2','id4']);checkShuffle('history',['id7','id1']);checkShuffle('playlists',['id1','id2','id3']);checkShuffle('playlists',['id1','id2'],{ids:['id1','id2']});checkShuffle('all',['id99'],null,'99');tvTest.queue=['id9','id8'];checkShuffle('queueMode',['id9','id8']);
+console.log('TV page-aware shuffle, playlist union, search and queue passed.');

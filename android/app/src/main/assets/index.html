@@ -350,6 +350,8 @@ input[type=range]{accent-color:#eee;cursor:pointer}
 .sheet-choice{display:flex;align-items:center;justify-content:space-between;padding:14px 3px;width:100%;border-bottom:1px solid rgba(255,255,255,.08);font-size:13px;text-align:left}
 .sheet-choice span:last-child{color:#aaa;font-size:11px}
 .sheet input{width:100%;height:45px;border-radius:11px;background:#1c1c1c;border:1px solid rgba(255,255,255,.2);padding:0 13px;color:#fff;outline:0}
+
+.tv-picker{color:#fff;padding-bottom:8px}.tv-picker-status{display:flex;align-items:center;gap:14px;padding:16px;border:1px solid rgba(255,255,255,.20);border-radius:16px;background:#141414;margin:4px 0 24px}.tv-picker-icon,.tv-device-icon{width:44px;height:44px;display:grid;place-items:center;flex:none;border-radius:12px;background:#222;color:#fff}.tv-picker svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.tv-picker-status>div{flex:1;min-width:0}.tv-picker-status strong,.tv-device-copy strong{display:block;font-size:16px;font-weight:650}.tv-picker-status small,.tv-device-copy small{display:block;color:#a9a9a9;font-size:12px;margin-top:4px}.tv-picker-dot{width:8px;height:8px;flex:none;border-radius:50%;background:#777}.tv-picker-dot.green{background:#40e18a;box-shadow:0 0 10px #40e18a77}.tv-picker-label{font-size:10px;letter-spacing:.18em;font-weight:700;color:#a5a5a5;margin:0 0 9px 2px}.tv-device-row{display:flex;width:100%;gap:13px;align-items:center;text-align:left;border:1px solid #383838;border-radius:14px;background:#0b0b0b;margin:7px 0;padding:12px;color:#fff}.tv-device-row.selected{border-color:#40e18a88}.tv-device-copy{flex:1;min-width:0}.tv-device-mark{font-size:23px;color:#aaa}.tv-device-row.selected .tv-device-mark{font-size:17px;color:#40e18a}.tv-picker-secondary,.tv-picker-primary,.tv-picker-disconnect{width:100%;border:1px solid #626262;border-radius:13px;padding:13px 15px;display:flex;align-items:center;justify-content:center;gap:11px;margin-top:11px;font-size:15px;font-weight:650;background:transparent;color:#fff}.tv-picker-secondary span:first-of-type{flex:1;text-align:left}.tv-picker-secondary svg{width:19px;height:19px}.tv-picker-primary{color:#111;background:#fff;border-color:#fff}.tv-picker-disconnect{border-color:#fff;background:#eee;color:#101010;margin-top:16px}.tv-picker-refresh{display:block;margin:13px auto 2px;padding:10px;color:#bdbdbd;font-size:13px}.tv-picker-empty,.tv-picker-note{margin:7px 3px 17px;color:#bcbcbc!important;font-size:14px!important;line-height:1.55!important}.tv-picker .tv-code-input{font:600 20px monospace;letter-spacing:.18em;text-align:center;text-transform:uppercase;height:54px;background:#101010;border-color:#777}.tv-picker button:disabled{opacity:.42;pointer-events:none}#tvPickerError{color:#ff8a8a;font-size:12px;margin:10px 0 0;text-align:center}
 .sheet-primary{background:#eee;color:#111;padding:13px 16px;border-radius:11px;width:100%;font-weight:650;margin-top:14px}
 .toast{position:fixed;z-index:9;top:20%;left:50%;transform:translateX(-50%) translateY(-8px);padding:11px 17px;background:#2a2a2a;color:#f6f6f6;border:1px solid rgba(255,255,255,.16);border-radius:12px;font-size:12px;opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;white-space:nowrap;max-width:86vw;overflow:hidden;text-overflow:ellipsis}
 .toast.visible{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -466,9 +468,9 @@ body.is-onboarding #sortPopover,body.is-onboarding #overlay{display:none!importa
   <input type="search" id="search" placeholder="Search your songs…" autocomplete="off" aria-label="Search songs">
  </label>
  <div class="shuffle-all-row">
-   <button class="shuffle-all" id="shuffleAllBtn" type="button" disabled aria-label="Shuffle all songs">
+   <button class="shuffle-all" id="shuffleAllBtn" type="button" disabled aria-label="Shuffle songs on this page">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h3c6 0 6 12 12 12h3m-4-4 4 4-4 4M3 18h3c3 0 4.5-3 6-6s3-6 6-6h3m-4-4 4 4-4 4"/></svg>
-    <span>Shuffle All</span>
+    <span>Shuffle</span>
    </button>
    <span id="luckIndicator" class="luck-indicator" role="slider" tabindex="0" aria-label="Favorite multiplier" aria-valuemin="1" aria-valuemax="10" aria-valuenow="3" aria-orientation="horizontal" title="Hold and drag to adjust the favorite multiplier" hidden><span id="luckValue" class="luck-value">3×</span></span>
  </div>
@@ -936,7 +938,7 @@ function initScrollNavigation(){
  quickNav=el("scrollNavigation");
  var header=document.querySelector(".shell .header").cloneNode(true);
  quickTabs=document.querySelector(".shell .tabs").cloneNode(true);
- quickGear=header.querySelector("#settingsGear");var quickTv=header.querySelector("#tvConnectBtn");quickTv.addEventListener("click",function(){call("connectToTv")});
+ quickGear=header.querySelector("#settingsGear");var quickTv=header.querySelector("#tvConnectBtn");quickTv.addEventListener("click",openTvPicker);
  quickGear.classList.remove("is-on-screen");
  quickLikes=quickTabs.querySelector("#likedCount");
  // The originals keep their IDs and handlers. The floating copy has
@@ -1174,8 +1176,9 @@ function render(){
  if(app.view==="playlist")title=playlist()?playlist().name:"Playlist";
  el("sectionTitle").textContent=title;
  el("sortGroup").style.display=(isLists||app.view==="playlist"||app.view==="history")?"none":"flex";
- if(isLists){el("sectionSubtitle").textContent=app.playlists.length+" collections";renderPlaylists();return}
+ if(isLists){el("sectionSubtitle").textContent=app.playlists.length+" collections";renderPlaylists();el("shuffleAllBtn").disabled=pageShuffleIds().length===0;return}
  app.visible=songsForView();
+ el("shuffleAllBtn").disabled=pageShuffleIds().length===0;
  el("sectionSubtitle").textContent=app.visible.length+(app.view==="history"?" recent songs":" songs");
  app.displayed=0;
  el("list").innerHTML="";
@@ -1366,24 +1369,35 @@ function renderSettings(){
     '<span class="settings-toggle" aria-hidden="true"></span></label>';
  }
  var time=(s.fadeDurationMs/1000).toFixed(1);
- var out='<div class="settings-page">'+renderCloudProfile(app.cloud)+
-  '<div class="settings-heading">Playback</div>'+
+ var out='<div class="settings-page">'+
+  '<div class="settings-heading">Luck multiplier</div>'+
   '<div class="settings-panel">'+
-   toggle('fadeIn','Fade in','Gradually raise volume at the start of each song.')+
-   toggle('fadeOut','Fade out','Gradually lower volume near the end of each song.')+
-   '<div class="settings-duration"><div class="settings-duration-head"><strong>Fade duration</strong><output id="fadeDurationLabel">'+time+' s</output></div>'+
-    '<input id="fadeDurationSlider" type="range" min="500" max="5000" step="500" value="'+s.fadeDurationMs+'" aria-label="Fade duration in milliseconds">'+
-    '<span class="settings-copy"><small>Applies to both fades, when enabled.</small></span></div>'+
-   toggle('gapless','Gapless playback','Play tracks without an added pause when the format supports it. Off adds a brief gap.')+
-  '</div>'+
-  '<div class="settings-heading">Shuffle</div>'+
-  '<div class="settings-panel">'+
-   '<label class="settings-item"><span class="settings-copy"><strong>Luck modifier</strong><small>Choose the chance that each new track queued by Shuffle All is a liked song.</small></span>'+
+   '<label class="settings-item"><span class="settings-copy"><strong>Luck modifier</strong><small>Choose the chance that each new track queued by Shuffle is a liked song.</small></span>'+
     '<input type="checkbox" id="luckToggle" aria-label="Luck modifier"'+(luck.enabled?' checked':'')+'><span class="settings-toggle" aria-hidden="true"></span></label>'+
    '<div class="settings-duration"><div class="settings-duration-head"><strong>Favorite multiplier</strong><output id="luckMultiplierLabel">'+luckLabel()+'</output></div>'+
     '<input id="luckMultiplier" type="range" min="1" max="10" step="0.5" value="'+luck.multiplier+'" aria-label="Favorite luck multiplier"'+(luck.enabled?'':' disabled')+'>'+
     '<span class="settings-copy"><small>10× means a 25% chance per new track. The queue keeps ten upcoming songs and refills as you listen. Changes apply to new draws.</small></span></div>'+
   '</div>'+
+  '<div class="settings-heading">Fade duration</div>'+
+  '<div class="settings-panel">'+
+   '<div class="settings-duration"><div class="settings-duration-head"><strong>Fade duration</strong><output id="fadeDurationLabel">'+time+' s</output></div>'+
+    '<input id="fadeDurationSlider" type="range" min="500" max="5000" step="500" value="'+s.fadeDurationMs+'" aria-label="Fade duration in milliseconds">'+
+    '<span class="settings-copy"><small>Applies to both fades, when enabled.</small></span></div>'+
+   toggle('fadeIn','Fade in','Gradually raise volume at the start of each song.')+
+   toggle('fadeOut','Fade out','Gradually lower volume near the end of each song.')+
+   toggle('gapless','Gapless playback','Play tracks without an added pause when the format supports it. Off adds a brief gap.')+
+  '</div>'+
+  '<div class="settings-heading">Statistics</div>'+
+  '<div class="settings-panel"><div class="settings-about"><div class="settings-about-title">WRLD</div>'+
+   '<div class="settings-about-version">Android v'+esc(app.version)+' (beta)</div>'+
+   '<div class="settings-about-listening">Total listening time: <strong id="totalListeningTime">'+fmtListening(app.listeningMs)+'</strong></div>'+
+   '<button class="settings-action" type="button" data-listening-stats="1"><span>Listening statistics<small>Monthly listening on this device</small></span><span aria-hidden="true">›</span></button>'+
+   '<button class="settings-action" id="checkAndroidUpdates" type="button" data-check-updates="1"><span>Check for Android updates<small>'+esc(app.updates.message)+'</small></span><span aria-hidden="true">↻</span></button>'+
+   (app.updates.state==="available"?'<button class="settings-action" type="button" data-download-update="1" style="border-top:1px solid rgba(255,255,255,.09)"><span>Download Android v'+esc(app.updates.latest)+'<small>Opens the verified Android APK in your browser. Android confirms installation.</small></span><span aria-hidden="true">↗</span></button>':'')+
+   '<div class="cloud-help">With the permanent signing certificate, future updates install over WRLD without clearing its data. An older temporary-key beta may require one initial migration.</div>'+
+
+   '<div class="settings-about-desc">Local and private WRLD Cloud playback powered by Android Media3. Cloud music streams from your private Cloudflare R2 library over HTTPS. Your playback preferences stay on this device.</div></div></div>'+
+  renderCloudProfile(app.cloud)+
   '<div class="settings-heading">Music source</div>'+
   '<div class="settings-panel">'+
    '<div class="cloud-source-row'+(app.cloud.localEnabled===false?' cloud-only':'')+'">'+
@@ -1396,19 +1410,6 @@ function renderSettings(){
    '<label class="settings-item local-player-setting"><span class="settings-copy"><strong>Local player</strong><small>Enable music files stored on this device.</small></span><input type="checkbox" id="localPlayerToggle" aria-label="Enable local player"'+(app.cloud.localEnabled!==false?' checked':'')+'><span class="settings-toggle" aria-hidden="true"></span></label>'+
   '</div>'+
 
-  '<div class="settings-heading">Updates</div>'+
-  '<div class="settings-panel">'+
-   '<button class="settings-action" id="checkAndroidUpdates" type="button" data-check-updates="1"><span>Check for Android updates<small>'+esc(app.updates.message)+'</small></span><span aria-hidden="true">↻</span></button>'+
-   (app.updates.state==="available"?'<button class="settings-action" type="button" data-download-update="1" style="border-top:1px solid rgba(255,255,255,.09)"><span>Download Android v'+esc(app.updates.latest)+'<small>Opens the verified Android APK in your browser. Android confirms installation.</small></span><span aria-hidden="true">↗</span></button>':'')+
-   '<div class="cloud-help">With the permanent signing certificate, future updates install over WRLD without clearing its data. An older temporary-key beta may require one initial migration.</div>'+
-  '</div>'+
-  '<div class="settings-heading">About</div>'+
-  '<div class="settings-panel"><div class="settings-about"><div class="settings-about-title">WRLD</div>'+
-   '<div class="settings-about-version">Android v'+esc(app.version)+' (beta)</div>'+ 
-   '<div class="settings-about-listening">Total listening time: <strong id="totalListeningTime">'+fmtListening(app.listeningMs)+'</strong></div>'+
-   '<button class="settings-action" type="button" data-listening-stats="1"><span>Listening statistics<small>Monthly listening on this device</small></span><span aria-hidden="true">›</span></button>'+
-   '<button class="settings-action" type="button" data-media-diagnostics="1"><span>Media controls diagnostics<small>Compare playback state with Android notifications</small></span><span aria-hidden="true">›</span></button>'+
-   '<div class="settings-about-desc">Local and private WRLD Cloud playback powered by Android Media3. Cloud music streams from your private Cloudflare R2 library over HTTPS. Your playback preferences stay on this device.</div></div></div>'+
   '</div>';
  el("list").innerHTML=out;
 }
@@ -1506,10 +1507,19 @@ function playIndex(i){
  if(!ids.length)return;
  call("playQueue",JSON.stringify(ids),i);
 }
+function pageShuffleIds(){
+ if(app.view==="settings")return [];
+ var rows=app.visible;
+ if(app.view==="playlists"){
+  var members=new Set(app.playlists.flatMap(function(p){return p.ids||[]}));
+  rows=songsForView().filter(function(song){return members.has(song.id)});
+ }
+ return Array.from(new Set(rows.map(function(song){return song.id})));
+}
 function shuffleAll(){
- if(!app.songs.length){notice("No songs to shuffle");return}
- if(tagFilters.size){var ids=app.songs.filter(function(song){return matchesSongTags(song.id)}).map(function(song){return song.id});if(!ids.length){notice("No matching songs");return}call("startTaggedShuffle",JSON.stringify(ids),shuffleChance());return}
- call("startShuffle",shuffleChance());
+ var ids=pageShuffleIds();
+ if(!ids.length){notice("No songs to shuffle on this page");return}
+ call("startPageShuffle",JSON.stringify(ids),shuffleChance());
 }
 function playNext(id){
  if(!app.map.has(id)){notice("Song is no longer in this music source");return}
@@ -1563,9 +1573,39 @@ function renderNow(){
   paintSeek(fraction);
  }
 }
-function showSheet(title,html){if(title!=="Song tags"&&title!=="Edit tags")tagSheetMode="";closeSortPopover(false);el("sheetTitle").textContent=title;el("sheetBody").innerHTML=html;el("overlay").classList.add("open")}
-function hideSheet(){tagSheetMode="";el("overlay").classList.remove("open")}
+function showSheet(title,html){if(title!=='Listen on'&&title!=='Pair a TV')tvPickerMode='';if(title!=="Song tags"&&title!=="Edit tags")tagSheetMode="";closeSortPopover(false);el("sheetTitle").textContent=title;el("sheetBody").innerHTML=html;el("overlay").classList.add("open")}
+function hideSheet(){tagSheetMode="";tvPickerMode="";el("overlay").classList.remove("open")}
 var statsPeriod={month:"",months:[],year:0,expanded:false,pending:"",focusAction:""};
+var tvPickerMode="",tvLink={connected:false,available:false},tvList=[];
+var tvDisplayIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>';
+var tvPhoneIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17h2"/></svg>';
+function openTvPicker(){tvPickerMode="devices";tvList=[];renderTvPicker(true);call("connectToTv")}
+function renderTvPicker(loading){
+ if(tvPickerMode!=="devices")return;
+ var linked=tvLink.connected,available=tvLink.available;
+ var html='<div class="tv-picker"><div class="tv-picker-status"><span class="tv-picker-icon">'+(linked?tvDisplayIcon:tvPhoneIcon)+'</span><div><strong>'+(linked?"WRLD TV":"This phone")+'</strong><small>'+(linked?(available?"Connected • Music plays on TV":"TV unavailable • Connection retained"):"Music plays on this device")+'</small></div><span class="tv-picker-dot'+(linked&&available?' green':'')+'"></span></div>'+
+  '<div class="tv-picker-label">AVAILABLE DEVICES</div>';
+ if(loading)html+='<p class="tv-picker-empty">Finding your displays…</p>';
+ else if(!tvList.length)html+='<p class="tv-picker-empty">No TV found. Open WRLD on your television, or pair using a code.</p>';
+ else tvList.forEach(function(row){html+='<button type="button" class="tv-device-row'+(row.selected?' selected':'')+'" data-tv-device="'+esc(row.id)+'"><span class="tv-device-icon">'+tvDisplayIcon+'</span><span class="tv-device-copy"><strong>'+esc(row.name||"WRLD TV")+'</strong><small>'+(row.selected?"Connected":"Available to connect")+'</small></span><span class="tv-device-mark">'+(row.selected?'✓':'›')+'</span></button>'});
+ html+='<button type="button" class="tv-picker-secondary" data-tv-pair="1">'+tvDisplayIcon+'<span>Pair with code</span><span>›</span></button><button type="button" class="tv-picker-refresh" data-tv-refresh="1">Refresh devices</button>';
+ if(linked)html+='<button type="button" class="tv-picker-disconnect" data-tv-disconnect="1">Disconnect from TV</button>';
+ html+='<p id="tvPickerError" role="status"></p></div>';
+ showSheet("Listen on",html);
+}
+function renderTvPairCode(){
+ tvPickerMode="code";
+ showSheet("Pair a TV",'<div class="tv-picker"><p class="tv-picker-note">Choose <b>Pair phone</b> on the TV, then enter the 8-character code. Your own WRLD profile will be visible on that TV until disconnected.</p><input id="tvPairCode" class="tv-code-input" maxlength="9" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABCD-1234" aria-label="TV pairing code"><button type="button" class="tv-picker-primary" data-tv-confirm="1">Connect &amp; share</button><button type="button" class="tv-picker-refresh" data-tv-back="1">Back to devices</button><p id="tvPickerError" role="status"></p></div>');
+}
+function setTvPickerPending(value){el("sheetBody").querySelectorAll("[data-tv-device],[data-tv-confirm],[data-tv-disconnect]").forEach(function(b){b.disabled=value});}
+function tvPickerAction(b){
+ if(b.dataset.tvDevice){setTvPickerPending(true);call("selectTv",b.dataset.tvDevice);return true}
+ if(b.dataset.tvPair){renderTvPairCode();return true}
+ if(b.dataset.tvRefresh||b.dataset.tvBack){openTvPicker();return true}
+ if(b.dataset.tvDisconnect){setTvPickerPending(true);call("disconnectTv");return true}
+ if(b.dataset.tvConfirm){var code=String(el("tvPairCode").value||"").replace(/-/g,"").trim().toUpperCase();if(!/^[0-9A-F]{8}$/.test(code)){el("tvPickerError").textContent="Enter the eight-character TV code.";return true}setTvPickerPending(true);call("pairTv",code);return true}
+ return false;
+}
 function openListeningStats(){
  statsPeriod={month:"",months:[],year:0,expanded:false,pending:"",focusAction:""};
  showSheet("Listening statistics",'<div id="listeningStats"><p class="stats-note">Loading…</p></div>');
@@ -1703,7 +1743,6 @@ function openTrackMenu(id){
 }
 function createDialog(){showSheet("New playlist",'<p>Name your collection.</p><input id="newPlaylistName" maxlength="70" placeholder="Playlist name" autocomplete="off"><button class="sheet-primary" id="confirmPlaylist">Create playlist</button>');setTimeout(function(){el("newPlaylistName")&&el("newPlaylistName").focus()},100)}
 el("list").addEventListener("click",function(event){
- if(event.target.closest("[data-media-diagnostics]")){call("showMediaDiagnostics");return}
  if(event.target.closest("[data-listening-stats]")){openListeningStats();return}
  var b=event.target.closest("[data-like],[data-menu],[data-create],[data-open],[data-delete],[data-back],[data-song],[data-check-updates],[data-download-update],[data-music-source],[data-connect-cloud],[data-sign-in-google],[data-sign-out-google]");
  if(!b)return;
@@ -2166,6 +2205,7 @@ document.addEventListener("keydown",function(e){
 el("closeSheet").addEventListener("click",hideSheet);
 el("sheetBody").addEventListener("click",function(e){
  var b=e.target.closest("button");if(!b)return;
+ if(tvPickerAction(b))return;
  if(b.dataset.editTags){openTagEditor(app.menuSong);return}
  if(b.dataset.toggleTag){var tag=b.dataset.toggleTag.toLowerCase();tagFilters.has(tag)?tagFilters.delete(tag):tagFilters.add(tag);render();renderTagSheet();return}
  if(b.dataset.clearTags){tagFilters.clear();render();renderTagSheet();return}
@@ -2200,7 +2240,7 @@ el("list").addEventListener("change",function(e){
  }
 });
 document.querySelectorAll(".shell .tab").forEach(function(t){t.addEventListener("click",function(){setView(t.dataset.view)})});
-el("tvConnectBtn").addEventListener("click",function(){call("connectToTv")});
+el("tvConnectBtn").addEventListener("click",openTvPicker);
 el("settingsGear").addEventListener("click",function(){setView("settings")});
 initScrollNavigation();
 window.addEventListener("resize",function(){moveTabIndicator(false)},{passive:true});
@@ -2356,7 +2396,10 @@ window.WRLD={
   app.listeningMs=Math.max(0,Number(ms)||0);
   var label=el("totalListeningTime");if(label)label.textContent=fmtListening(app.listeningMs);
  },
- receiveTv:function(data){document.querySelectorAll(".tv-connect").forEach(function(b){b.style.color=data.connected?(data.available?"#35d888":"#a9a9a9"):"";b.title=data.connected?"Connected to WRLD TV":"Connect to TV";b.setAttribute("aria-label",b.title)})},
+ receiveTv:function(data){tvLink=data||{connected:false,available:false};document.querySelectorAll(".tv-connect").forEach(function(b){b.style.color=data.connected?(data.available?"#35d888":"#a9a9a9"):"";b.title=data.connected?"Connected to WRLD TV":"Connect to TV";b.setAttribute("aria-label",b.title)})},
+ receiveTvDevices:function(data){if(tvPickerMode!=="devices"||!el("overlay").classList.contains("open"))return;tvList=Array.isArray(data.devices)?data.devices:[];tvLink={connected:!!data.connected,available:!!data.available};renderTvPicker(false);if(data.error)el("tvPickerError").textContent=data.error},
+ receiveTvResult:function(data){if(!tvPickerMode||!el("overlay").classList.contains("open"))return;if(data.ok){hideSheet();notice(data.message||"Connected to TV")}else{setTvPickerPending(false);var e=el("tvPickerError");if(e)e.textContent=data.message||"Could not connect to TV."}},
+
  receiveCloudConfig:function(data){if(data)document.querySelectorAll(".tv-connect").forEach(function(b){b.hidden=data.source!=="cloud"||!data.configured});
   if(!data)return;
   var source=data.source==="cloud"?"cloud":"device";
@@ -2415,7 +2458,7 @@ window.WRLD={
   app.map=new Map(app.songs.map(function(s){s.id=String(s.id);return [s.id,s]}));
   app.permission=false;app.libraryLoading=loading===true;
   refreshLibraryPresentation();
-  el("shuffleAllBtn").disabled=app.songs.length===0;render();renderNow();
+  render();renderNow();
   if(source==="cloud"&&!loading)call("requestSongTags")
  },
  receiveSongTags:function(data){

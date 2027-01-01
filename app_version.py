@@ -1,2 +1,2 @@
-APP_VERSION = "2.0.52"
-# Smooth visible Windows starfield and sharper stars.
+APP_VERSION = "2.0.53"
+# Shuffle follows the current library page and filters.
