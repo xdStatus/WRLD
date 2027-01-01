@@ -87,7 +87,7 @@ assert.match(service, /activePlayer\?\.isPlaying == true/);
 assert.match(service, /putLong\("totalMs", listeningMs\)/);
 assert.match(activity, /requestListeningTime\(\)/);
 assert.match(activity, /receiveListeningTime/);
-assert.match(ui, /Total listening time:/);
+assert.match(ui, /id="totalListeningTime" aria-label="Total listening time"/);
 assert.match(ui, /fmtListening\(app\.listeningMs\)/);
 assert.match(ui, /cloud-status\.is-connected/);
 assert.match(ui, /cloudConnected\(\)/);

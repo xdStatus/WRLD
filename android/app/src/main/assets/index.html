@@ -99,8 +99,17 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:1px solid 
 .cloud-input-row button{border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.09);border-radius:10px;padding:0 12px;font-size:12px}
 .cloud-status{font-size:11px;color:#a7a7a7;padding:0 14px 11px;line-height:1.5}
 .cloud-status.is-connected{color:#4ade80;font-weight:650;text-shadow:0 0 12px rgba(74,222,128,.19)}
-.settings-about-listening{font-size:12px;color:#eee;margin-top:14px;font-weight:600}
-.settings-about-listening strong{color:#4ade80;font-variant-numeric:tabular-nums}
+.settings-listening{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:#aaa;white-space:nowrap}
+.settings-listening[hidden]{display:none!important}
+.settings-listening strong{color:#4ade80;font-size:12px;font-weight:650;font-variant-numeric:tabular-nums}
+.shell.is-settings #viewStage>.toolbar .toolbar-left{flex:1;flex-direction:row;align-items:center;justify-content:space-between;gap:10px}
+.shell.is-settings .settings-item{min-height:52px;padding:8px 14px}
+.shell.is-settings .settings-item input[type=checkbox]{height:44px}
+.shell.is-settings .settings-duration{gap:4px;padding:10px 14px}
+.shell.is-settings .settings-panel>.settings-duration:first-child{border-top:0}
+.shell.is-settings .settings-panel>.settings-action+.settings-action{border-top:1px solid rgba(255,255,255,.09)}
+.settings-version-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 14px;border-bottom:1px solid rgba(255,255,255,.09);font-size:12px;color:#aaa}
+.settings-version-row strong{font-weight:600;color:#eee}
 .cloud-help{color:#989898;font-size:10px;line-height:1.5;padding:0 14px 12px}
 .settings-panel{border:1px solid rgba(255,255,255,.15);border-radius:17px;background:linear-gradient(135deg,rgba(255,255,255,.07),rgba(255,255,255,.019));overflow:hidden}
 .settings-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;min-height:63px;position:relative}
@@ -483,7 +492,7 @@ body.is-onboarding #sortPopover,body.is-onboarding #overlay{display:none!importa
  </nav>
  <div class="content-stage" id="viewStage">
  <div class="toolbar">
-  <div class="toolbar-left"><span class="toolbar-title" id="sectionTitle">All songs</span><span class="toolbar-sub" id="sectionSubtitle">Loading library…</span></div>
+  <div class="toolbar-left"><span class="toolbar-title" id="sectionTitle">All songs</span><span class="toolbar-sub" id="sectionSubtitle">Loading library…</span><span class="settings-listening" id="settingsListening" hidden><span>Listened</span><strong id="totalListeningTime" aria-label="Total listening time">0h 0m</strong></span></div>
   <button id="statsTrigger" type="button" class="stats-trigger" hidden aria-label="Listening statistics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V13M10 20V8M16 20V4M22 20H2"/></svg>Stats</button>
   <button id="tagsTrigger" type="button" class="stats-trigger" hidden aria-label="Filter song tags">Tags</button><div id="sortGroup" class="sort-tools">
    <button id="sortTrigger" class="sort-trigger" type="button" aria-haspopup="dialog" aria-controls="sortPopover" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true" class="sort-direction"><path d="M12 19V5m-5 5 5-5 5 5"/></svg><span id="sortLabel">Title</span><svg viewBox="0 0 24 24" aria-hidden="true" class="sort-caret"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -683,6 +692,12 @@ function fmtListening(ms){
  return hours+"h "+minutes+"m";
 }
 function cloudConnected(){return app.cloud.source==="cloud" && app.cloud.status.startsWith("Connected")}
+function compactCloudStatus(message){
+ if(message.startsWith("Connecting"))return "Connecting…";
+ if(message.startsWith("Connection saved"))return "Account linked";
+ if(message.startsWith("Sign in with Google"))return "Sign in with Google";
+ return message;
+}
 // Only a verified native session can populate the profile shown here.
 function renderCloudProfile(cloud){
  var profile=cloud.profile;
@@ -694,7 +709,7 @@ function renderCloudProfile(cloud){
    '<button type="button" class="profile-sign-out" data-sign-out-google="1">Sign out</button></div>':
    '<button type="button" class="settings-action" data-sign-in-google="1"'+(busy?' disabled':'')+'><span>'+ 
     (busy?'Signing in…':cloud.configured?'Link Google account':'Sign in with Google')+
-    '<small>'+(cloud.configured?'Keep your existing cloud likes, playlists and history.':'Use your Google account to save your own likes, playlists and history.')+'</small></span><span aria-hidden="true">›</span></button>')+
+    '</span><span aria-hidden="true">›</span></button>')+
   '</div>';
 }
 
@@ -1153,6 +1168,7 @@ function setView(name,id,fromQuickNav){
 function render(){
  resetTrackWindow();
  var isSettings=app.view==="settings";
+ el("settingsListening").hidden=!isSettings;
  el("statsTrigger").hidden=app.view!=="history";
  el("tagsTrigger").hidden=app.cloud.source!=="cloud"||isSettings||app.view==="playlists";
  el("tagsTrigger").textContent=tagFilters.size?"Tags ("+tagFilters.size+")":"Tags";
@@ -1360,54 +1376,49 @@ if("IntersectionObserver" in window){
 }else el("settingsGear").classList.add("is-on-screen");
 function renderSettings(){
  resetTrackWindow();
+ el("totalListeningTime").textContent=fmtListening(app.listeningMs);
  // The Settings view never contains song rows.
  app.visible=[];app.displayed=0;
  var s=app.settings;
- function toggle(key,title,description){
-  return '<label class="settings-item"><span class="settings-copy"><strong>'+title+'</strong><small>'+description+'</small></span>'+
+ function toggle(key,title){
+  return '<label class="settings-item"><span class="settings-copy"><strong>'+title+'</strong></span>'+
     '<input type="checkbox" data-audio-setting="'+key+'" aria-label="'+title+'"'+(s[key]?' checked':'')+'>'+
     '<span class="settings-toggle" aria-hidden="true"></span></label>';
  }
  var time=(s.fadeDurationMs/1000).toFixed(1);
  var out='<div class="settings-page">'+
-  '<div class="settings-heading">Luck multiplier</div>'+
+  renderCloudProfile(app.cloud)+
+  '<div class="settings-heading">Luck modifier</div>'+
   '<div class="settings-panel">'+
-   '<label class="settings-item"><span class="settings-copy"><strong>Luck modifier</strong><small>Choose the chance that each new track queued by Shuffle is a liked song.</small></span>'+
+   '<label class="settings-item"><span class="settings-copy"><strong>Enabled</strong></span>'+
     '<input type="checkbox" id="luckToggle" aria-label="Luck modifier"'+(luck.enabled?' checked':'')+'><span class="settings-toggle" aria-hidden="true"></span></label>'+
-   '<div class="settings-duration"><div class="settings-duration-head"><strong>Favorite multiplier</strong><output id="luckMultiplierLabel">'+luckLabel()+'</output></div>'+
-    '<input id="luckMultiplier" type="range" min="1" max="10" step="0.5" value="'+luck.multiplier+'" aria-label="Favorite luck multiplier"'+(luck.enabled?'':' disabled')+'>'+
-    '<span class="settings-copy"><small>10× means a 25% chance per new track. The queue keeps ten upcoming songs and refills as you listen. Changes apply to new draws.</small></span></div>'+
+   '<div class="settings-duration"><div class="settings-duration-head"><strong>Multiplier</strong><output id="luckMultiplierLabel">'+luckLabel()+'</output></div>'+
+    '<input id="luckMultiplier" type="range" min="1" max="10" step="0.5" value="'+luck.multiplier+'" aria-label="Favorite luck multiplier"'+(luck.enabled?'':' disabled')+'></div>'+
   '</div>'+
   '<div class="settings-heading">Fade duration</div>'+
   '<div class="settings-panel">'+
-   '<div class="settings-duration"><div class="settings-duration-head"><strong>Fade duration</strong><output id="fadeDurationLabel">'+time+' s</output></div>'+
-    '<input id="fadeDurationSlider" type="range" min="500" max="5000" step="500" value="'+s.fadeDurationMs+'" aria-label="Fade duration in milliseconds">'+
-    '<span class="settings-copy"><small>Applies to both fades, when enabled.</small></span></div>'+
-   toggle('fadeIn','Fade in','Gradually raise volume at the start of each song.')+
-   toggle('fadeOut','Fade out','Gradually lower volume near the end of each song.')+
-   toggle('gapless','Gapless playback','Play tracks without an added pause when the format supports it. Off adds a brief gap.')+
+   '<div class="settings-duration"><div class="settings-duration-head"><strong>Duration</strong><output id="fadeDurationLabel">'+time+' s</output></div>'+
+    '<input id="fadeDurationSlider" type="range" min="500" max="5000" step="500" value="'+s.fadeDurationMs+'" aria-label="Fade duration in milliseconds"></div>'+
+   toggle('fadeIn','Fade in')+
+   toggle('fadeOut','Fade out')+
+   toggle('gapless','Gapless playback')+
   '</div>'+
   '<div class="settings-heading">Statistics</div>'+
-  '<div class="settings-panel"><div class="settings-about"><div class="settings-about-title">WRLD</div>'+
-   '<div class="settings-about-version">Android v'+esc(app.version)+' (beta)</div>'+
-   '<div class="settings-about-listening">Total listening time: <strong id="totalListeningTime">'+fmtListening(app.listeningMs)+'</strong></div>'+
-   '<button class="settings-action" type="button" data-listening-stats="1"><span>Listening statistics<small>Monthly listening on this device</small></span><span aria-hidden="true">›</span></button>'+
-   '<button class="settings-action" id="checkAndroidUpdates" type="button" data-check-updates="1"><span>Check for Android updates<small>'+esc(app.updates.message)+'</small></span><span aria-hidden="true">↻</span></button>'+
-   (app.updates.state==="available"?'<button class="settings-action" type="button" data-download-update="1" style="border-top:1px solid rgba(255,255,255,.09)"><span>Download Android v'+esc(app.updates.latest)+'<small>Opens the verified Android APK in your browser. Android confirms installation.</small></span><span aria-hidden="true">↗</span></button>':'')+
-   '<div class="cloud-help">With the permanent signing certificate, future updates install over WRLD without clearing its data. An older temporary-key beta may require one initial migration.</div>'+
-
-   '<div class="settings-about-desc">Local and private WRLD Cloud playback powered by Android Media3. Cloud music streams from your private Cloudflare R2 library over HTTPS. Your playback preferences stay on this device.</div></div></div>'+
-  renderCloudProfile(app.cloud)+
+  '<div class="settings-panel">'+
+   '<div class="settings-version-row"><strong>Android</strong><span>v'+esc(app.version)+'</span></div>'+
+   '<button class="settings-action" type="button" data-listening-stats="1"><span>Listening statistics</span><span aria-hidden="true">›</span></button>'+
+   '<button class="settings-action" id="checkAndroidUpdates" type="button" data-check-updates="1"><span>Check for updates'+(app.updates.state!=="idle"?'<small>'+esc(app.updates.state==="checking"?"Checking…":app.updates.state==="current"?"Up to date":app.updates.state==="available"?"v"+app.updates.latest+" available":app.updates.message)+'</small>':'')+'</span><span aria-hidden="true">↻</span></button>'+
+   (app.updates.state==="available"?'<button class="settings-action" type="button" data-download-update="1"><span>Download v'+esc(app.updates.latest)+'</span><span aria-hidden="true">↗</span></button>':'')+
+  '</div>'+
   '<div class="settings-heading">Music source</div>'+
   '<div class="settings-panel">'+
    '<div class="cloud-source-row'+(app.cloud.localEnabled===false?' cloud-only':'')+'">'+
-    (app.cloud.localEnabled!==false?'<button class="cloud-source-btn'+(app.cloud.source==='device'?' active':'')+'" data-music-source="device" type="button">On this device</button>':'')+
+    (app.cloud.localEnabled!==false?'<button class="cloud-source-btn'+(app.cloud.source==='device'?' active':'')+'" data-music-source="device" type="button">On device</button>':'')+
     '<button class="cloud-source-btn'+(app.cloud.source==='cloud'?' active':'')+'" data-music-source="cloud" type="button">'+(!app.cloud.configured?"Connect to WRLD Cloud":"WRLD Cloud")+'</button>'+
    '</div>'+
-   '<div class="cloud-status'+(cloudConnected()?' is-connected':'')+'" id="cloudStatus">'+esc(app.cloud.status)+'</div>'+
-   (!app.cloud.configured?'<div class="cloud-help">Sign in with Google. No invitation or device approval needed.</div>':'')+
+   '<div class="cloud-status'+(cloudConnected()?' is-connected':'')+'" id="cloudStatus">'+esc(compactCloudStatus(app.cloud.status))+'</div>'+
    (app.cloud.source==="cloud"&&app.cloud.configured?'<div class="cloud-help" id="sharedDurationProgress">'+esc(app.sharedDurationProgress||"Preparing cloud catalog…")+'</div>':'')+
-   '<label class="settings-item local-player-setting"><span class="settings-copy"><strong>Local player</strong><small>Enable music files stored on this device.</small></span><input type="checkbox" id="localPlayerToggle" aria-label="Enable local player"'+(app.cloud.localEnabled!==false?' checked':'')+'><span class="settings-toggle" aria-hidden="true"></span></label>'+
+   '<label class="settings-item local-player-setting"><span class="settings-copy"><strong>Local player</strong></span><input type="checkbox" id="localPlayerToggle" aria-label="Enable local player"'+(app.cloud.localEnabled!==false?' checked':'')+'><span class="settings-toggle" aria-hidden="true"></span></label>'+
   '</div>'+
 
   '</div>';
@@ -2438,7 +2449,7 @@ window.WRLD={
    else if(app.cloud.status.startsWith("Connection failed")||app.cloud.status.startsWith("Enter"))app.libraryLoading=false;
   }
   refreshLibraryPresentation();
-  var label=el("cloudStatus");if(label){label.textContent=app.cloud.status;label.classList.toggle("is-connected",cloudConnected());}
+  var label=el("cloudStatus");if(label){label.textContent=compactCloudStatus(app.cloud.status);label.classList.toggle("is-connected",cloudConnected());}
   if(app.cloud.source==="cloud"&&!app.songs.length&&app.view!=="settings"&&["all","liked","history","playlist"].includes(app.view))render();
  },
  receiveSharedDurationProgress:function(message){
