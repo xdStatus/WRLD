@@ -1,6 +1,8 @@
 """Regression checks for WRLD's frameless native chrome and direct startup."""
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -161,10 +163,58 @@ class NativeChromeContractTests(unittest.TestCase):
     def test_offscreen_visual_effects_pause_without_quality_loss(self):
         self.assertIn('if(starFrame)cancelAnimationFrame(starFrame);', HTML)
         self.assertIn('canvas.width=1;canvas.height=1;', HTML)
-        self.assertIn('const frameMs=1000/(document.hasFocus()?STAR_FPS:5);', HTML)
+        self.assertIn('const frameMs=1000/STAR_FPS;', HTML)
+        self.assertNotIn('document.hasFocus()?STAR_FPS:5', HTML)
+        self.assertIn('if(nextPaint&&t+0.5<nextPaint)return;', HTML)
+        self.assertIn('if(document.hidden)return; // A deferred resize', HTML)
+        self.assertIn('lastPaint=nextPaint=0;', HTML)
         self.assertIn('if(audio.paused||document.hidden)return;', HTML)
         self.assertIn('if(progressFrame)cancelAnimationFrame(progressFrame);', HTML)
         self.assertIn('sceneWidth/starSceneWidth,sy=sceneHeight/starSceneHeight', HTML)
+
+    @unittest.skipUnless(shutil.which("node"), "Node is needed to simulate animation frames")
+    def test_starfield_cadence_when_visible_and_minimized(self):
+        script = r"""
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const html=fs.readFileSync('web/index.html','utf8');
+const init=html.slice(html.indexOf('function initStarfield(){'),html.indexOf('initStarfield();updateProgress();'));
+function simulation(hz){
+ let focused=true,hidden=false,rafId=0,time=0,timerId=0;
+ const frames=new Map(),timers=new Map(),events={},winEvents={};
+ const grad={addColorStop(){}},ctx=new Proxy({createRadialGradient:()=>grad,createLinearGradient:()=>grad},{get:(o,k)=>k in o?o[k]:()=>{},set:(o,k,v)=>(o[k]=v,true)});
+ const canvas={width:300,height:150,clientWidth:400,getContext:()=>ctx};
+ const button={addEventListener(){},classList:{remove(){},add(){}}};
+ const doc={get hidden(){return hidden},hasFocus:()=>focused,createElement:()=>({getContext:()=>ctx}),addEventListener:(k,f)=>events[k]=f};
+ const win={innerHeight:1080,devicePixelRatio:1,addEventListener:(k,f)=>winEvents[k]=f};
+ const sandbox={document:doc,window:win,performance:{now:()=>time},
+  requestAnimationFrame:f=>{frames.set(++rafId,f);return rafId},
+  cancelAnimationFrame:id=>frames.delete(id),setTimeout:f=>{timers.set(++timerId,f);return timerId},clearTimeout:id=>timers.delete(id),
+  $:id=>id==='starfield'?canvas:button,toast:m=>{throw Error(m)}};
+ vm.runInNewContext(init+'\ninitStarfield();',sandbox);
+ const status=()=>win.__wrldStarStatus();
+ function tick(seconds){for(let n=0;n<Math.round(hz*seconds);n++){time+=1000/hz;const callbacks=[...frames.values()];frames.clear();callbacks.forEach(f=>f(time));}}
+ tick(4);const focusedFPS=status().frames/4;
+ const initial=status().frames;focused=false;tick(4);const unfocusedFPS=(status().frames-initial)/4;
+ assert(Math.abs(focusedFPS-25)<=.25,'focused fps '+focusedFPS);assert(Math.abs(unfocusedFPS-25)<=.25,'unfocused fps '+unfocusedFPS);
+ const count=status().numberOfStars, x=status().firstStarX, before=status().frames;
+ hidden=true;events.visibilitychange();assert.equal(frames.size,0);assert.equal(canvas.width,1);assert.equal(canvas.height,1);
+ winEvents.resize();[...timers.values()].forEach(f=>f());assert.equal(canvas.width,1,'hidden size');
+ tick(3);assert.equal(status().frames,before);assert.equal(status().firstStarX,x);
+ hidden=false;events.visibilitychange();assert.equal(canvas.width,400);assert.equal(canvas.height,1080);assert.equal(status().numberOfStars,count);assert.equal(status().firstStarX,x);
+ tick(4);const resumedFPS=(status().frames-before)/4;assert(Math.abs(resumedFPS-25)<=.25);
+ console.log(hz+'Hz: '+focusedFPS+' focused, '+unfocusedFPS+' unfocused, 0 hidden, '+resumedFPS+' resumed');
+}
+for(const hz of [60,120,144])simulation(hz);
+"""
+        result = subprocess.run(["node", "-"], cwd=ROOT, input=script, text=True,
+                                capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_background_stars_have_defined_cores_and_tighter_halos(self):
+        self.assertIn("g.addColorStop(.13,'rgba(255,255,255,1)');", HTML)
+        self.assertIn("g.addColorStop(.34,'rgba(255,255,255,.16)');", HTML)
+        self.assertIn("g.addColorStop(.58,'rgba(255,255,255,.035)');", HTML)
+        self.assertIn('const radius=star.bright?star.r*3.7:star.r*3.3;', HTML)
 
     def test_integrated_player_dock(self):
         self.assertIn('body:not(.wrld-settings-open) #playerDock.player.glass{', HTML)
