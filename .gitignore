@@ -9,3 +9,6 @@ android/dist/
 **/*.jks
 **/*GitHub-secrets-PRIVATE*.txt
 **/*signing-password*.txt
+
+# Generated combined TV Worker (build from source)
+cloud/worker-tv-connect.mjs

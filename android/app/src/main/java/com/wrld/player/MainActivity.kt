@@ -63,6 +63,127 @@ class MainActivity : Activity() {
     // still keeps the session connected, but its replicated state can lag when
     // external controllers or artwork cause compatibility-session updates.
     private fun phonePlayer(): Player? = PlaybackService.phonePlayer()
+    private val tvConnect = TvConnect()
+    @Volatile private var tvDevice: String? = null
+    @Volatile private var tvToken = ""
+    private var tvState: JSONObject? = null
+    private var tvPolling = false
+    private var tvPickerLoading = false
+    private val tvTick = Runnable { pollTv() }
+
+    private fun renderTvLink() {
+        sendScript("window.WRLD.receiveTv(" + JSONObject().put("connected", tvDevice != null)
+            .put("available", tvState != null).toString() + ");")
+    }
+
+    private fun detachTv() {
+        tvDevice = null
+        tvToken = ""
+        tvState = null
+        handler.removeCallbacks(tvTick)
+        lastPlayerPayload = null
+        renderTvLink()
+        sendPlayerState()
+        sendQueue()
+    }
+
+    private fun chooseTv() {
+        if (musicSource != "cloud" || !CloudSecrets.read(this).startsWith("gacct_")) {
+            showError("Select WRLD Cloud and sign in first.")
+            return
+        }
+        if (tvPickerLoading) return
+        val token = CloudSecrets.read(this)
+        tvPickerLoading = true
+        tvConnect.discover(token) { result ->
+            tvPickerLoading = false
+            if (isFinishing || isDestroyed || musicSource != "cloud" || CloudSecrets.read(this) != token) return@discover
+            val devices = result?.optJSONArray("devices") ?: JSONArray()
+            val rows = (0 until devices.length()).mapNotNull { devices.optJSONObject(it) }
+            val names = rows.mapIndexed { i, row ->
+                row.optString("name", "WRLD TV") + (if (rows.size > 1) " " + (i + 1) else "") +
+                        (if (row.optString("id") == tvDevice) " (connected)" else "")
+            }
+            val dialog = android.app.AlertDialog.Builder(this).setTitle("Connect to a device")
+            if (rows.isEmpty()) {
+                dialog.setMessage("Open WRLD on your TV and use the same Google account.")
+            } else dialog.setItems(names.toTypedArray()) { _, which ->
+                        val row = rows[which]
+                        if (CloudSecrets.read(this) != token || musicSource != "cloud") return@setItems
+                        phonePlayer()?.pause()
+                        tvToken = token
+                        tvDevice = row.optString("id")
+                        tvState = row.optJSONObject("state")
+                        lastPlayerPayload = null
+                        renderTvLink()
+                        sendPlayerState()
+                        sendQueue()
+                        pollTv()
+                }
+            dialog.setNeutralButton("This phone") { _, _ -> detachTv() }
+                .setNegativeButton("Cancel", null).show()
+        }
+    }
+
+    private fun pollTv() {
+        handler.removeCallbacks(tvTick)
+        val target = tvDevice ?: return
+        val token = tvToken
+        if (!uiActive || isDestroyed || isFinishing || tvPolling) return
+        if (musicSource != "cloud" || CloudSecrets.read(this) != token) { detachTv(); return }
+        tvPolling = true
+        tvConnect.discover(token) { result ->
+            tvPolling = false
+            if (tvDevice != target || tvToken != token) { if (tvDevice != null) pollTv(); return@discover }
+            val devices = result?.optJSONArray("devices") ?: JSONArray()
+            tvState = (0 until devices.length()).mapNotNull { devices.optJSONObject(it) }
+                .firstOrNull { it.optString("id") == target }?.optJSONObject("state")
+            renderTvLink()
+            sendPlayerState()
+            if (queueOpened) sendQueue()
+            if (uiActive) handler.postDelayed(tvTick, 2000)
+        }
+    }
+
+    private fun tvCommand(op: String, args: JSONObject = JSONObject()): Boolean {
+        val target = tvDevice ?: return false
+        val token = tvToken
+        if (musicSource != "cloud" || CloudSecrets.read(this) != token) { detachTv(); return true }
+        if (tvState == null) { showError("TV is offline. Open WRLD on your TV, or choose This phone."); return true }
+        args.put("op", op)
+        tvConnect.command(token, target, args, { tvDevice == target && tvToken == token }) { message ->
+            if (tvDevice == target && tvToken == token) {
+                if (message != null) showError(message)
+                pollTv()
+            }
+        }
+        return true
+    }
+
+    private fun tvPlayerState(): JSONObject {
+        val state = tvState ?: JSONObject()
+        val id = state.optJSONArray("ids")?.optString(state.optInt("index", -1)).orEmpty()
+        val song = songs.firstOrNull { it.id == id }
+        return JSONObject().put("id", id).put("title", song?.title ?: if (tvState == null) "TV unavailable" else "")
+            .put("artist", song?.artist.orEmpty()).put("playing", state.optBoolean("playing"))
+            .put("playRequested", state.optBoolean("playing") || state.optBoolean("buffering"))
+            .put("buffering", state.optBoolean("buffering")).put("position", state.optLong("position"))
+            .put("duration", state.optLong("duration")).put("repeat", state.optString("repeat", "off"))
+    }
+
+    private fun sendTvQueue() {
+        val state = tvState ?: JSONObject()
+        val ids = state.optJSONArray("ids") ?: JSONArray()
+        val mapped = songs.associateBy { it.id }
+        val payload = JSONArray()
+        for (i in state.optInt("index", -1).coerceAtLeast(0) until ids.length()) {
+            val id = ids.optString(i)
+            val s = mapped[id] ?: continue
+            payload.put(JSONObject().put("index", i).put("id", id).put("title", s.title).put("artist", s.artist))
+        }
+        sendScript("window.WRLD.receiveQueue(" + JSONObject().put("items", payload).put("rolling", false).put("remaining", 0) + ");")
+    }
+
     private val phonePlaybackObserver: (Player.Events) -> Unit = { events ->
         if (!isDestroyed && !isFinishing) {
             sendPlayerState()
@@ -246,10 +367,12 @@ class MainActivity : Activity() {
         refreshPlayerTick()
         scheduleCloudMetadataRefresh(immediate = true)
         PlaybackService.setCloudForeground(true)
+        pollTv()
     }
 
     override fun onPause() {
         uiActive = false
+        handler.removeCallbacks(tvTick)
         stopCloudDurations()
         PlaybackService.setCloudForeground(false)
         PlaybackService.checkpoint()
@@ -498,6 +621,7 @@ class MainActivity : Activity() {
 
     private fun sendQueue() {
         if (!queueOpened || !uiActive || !webReady) return
+        if (tvDevice != null) { sendTvQueue(); return }
         val player = phonePlayer() ?: run {
             sendScript("window.WRLD.receiveQueue(" +
                 JSONObject().put("items", JSONArray()).toString() + ");")
@@ -729,6 +853,7 @@ class MainActivity : Activity() {
 
     private fun sendPlayerState() {
         if (!uiActive || !webReady || isFinishing) return
+        if (tvDevice != null) { val payload = tvPlayerState().toString(); if (lastPlayerPayload != payload) { lastPlayerPayload = payload; sendScript("window.WRLD.receivePlayer(" + payload + ");") }; return }
         val player = phonePlayer()
         val duration = player?.duration ?: 0L
         if (musicSource == "cloud" && CloudDurationPolicy.valid(duration)) {
@@ -851,6 +976,7 @@ class MainActivity : Activity() {
     }
 
     private fun signOutGoogle() {
+        detachTv()
         val token = CloudSecrets.read(this)
         if (!token.startsWith("gacct_") || googleSignInBusy) return
         // Stop cloud playback and invalidate all in-flight account UI responses.
@@ -936,6 +1062,7 @@ class MainActivity : Activity() {
     }
 
     inner class NativeBridge {
+        @JavascriptInterface fun connectToTv() { runOnUiThread { chooseTv() } }
         @JavascriptInterface fun connectToCloud() { runOnUiThread { setMusicSource("cloud") } }
         @JavascriptInterface fun signInGoogle() { runOnUiThread { startGoogleSignIn() } }
         @JavascriptInterface fun signOutGoogle() { runOnUiThread { this@MainActivity.signOutGoogle() } }
@@ -968,6 +1095,7 @@ class MainActivity : Activity() {
         @JavascriptInterface fun setMusicSource(value: String) {
             runOnUiThread {
                 if (!playerSetup.canUseSource(value)) return@runOnUiThread
+                if (value != "cloud" && tvDevice != null) detachTv()
                 if (musicSource == value) {
                     if (value == "cloud") {
                         if (CloudSecrets.read(this@MainActivity).isBlank()) startGoogleSignIn()
@@ -1026,6 +1154,8 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun removeQueued(index: Int, mediaId: String) {
             runOnUiThread {
+                if (tvCommand("remove", JSONObject().put("index", index).put("id", mediaId))) return@runOnUiThread
+
                 val player = phonePlayer() ?: return@runOnUiThread
                 PlaybackService.claimCloudPlayback()
                 if (PlaybackService.rollingShuffle?.removeQueued(index, mediaId) != true &&
@@ -1040,6 +1170,8 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun moveQueued(from: Int, id: String, to: Int, targetId: String) {
             runOnUiThread {
+                if (tvCommand("move", JSONObject().put("index", from).put("id", id).put("to", to).put("target", targetId))) return@runOnUiThread
+
                 val player = phonePlayer() ?: return@runOnUiThread
                 val current = player.currentMediaItemIndex
                 // A transition/removal may have happened during the drag. Only
@@ -1073,6 +1205,8 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun jumpToQueued(index: Int, mediaId: String) {
             runOnUiThread {
+                if (tvCommand("jump", JSONObject().put("index", index).put("id", mediaId))) return@runOnUiThread
+
                 val player = phonePlayer() ?: return@runOnUiThread
                 if (index > player.currentMediaItemIndex &&
                     index >= 0 && index < player.mediaItemCount &&
@@ -1198,6 +1332,8 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun playNext(id: String) {
             runOnUiThread {
+                if (tvCommand("nextUp", JSONObject().put("id", id))) return@runOnUiThread
+
                 val player = phonePlayer() ?: run {
                     showError("Audio service is still starting. Try again.")
                     return@runOnUiThread
@@ -1242,6 +1378,8 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun startShuffle(chance: Double) {
             runOnUiThread {
+                if (tvCommand("shuffle")) return@runOnUiThread
+
                 val shuffle = PlaybackService.rollingShuffle
                 if (phonePlayer() == null || shuffle == null) {
                     showError("Audio service is still starting. Try again.")
@@ -1269,6 +1407,8 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun startTaggedShuffle(ids: String, chance: Double) {
             runOnUiThread {
+                if (tvDevice != null) { runCatching { val a = JSONArray(ids); val list = (0 until minOf(a.length(), 12000)).map { a.optString(it) }.shuffled(); if (list.isNotEmpty()) tvCommand("queue", JSONObject().put("ids", JSONArray(list)).put("index", 0)) }; return@runOnUiThread }
+
                 val shuffle = PlaybackService.rollingShuffle ?: return@runOnUiThread
                 if (phonePlayer() == null || musicSource != "cloud" || ids.length > 600000) return@runOnUiThread
                 val requested = try {
@@ -1307,6 +1447,8 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun playQueue(ids: String, index: Int) {
             runOnUiThread {
+                if (tvDevice != null) { runCatching { tvCommand("queue", JSONObject().put("ids", JSONArray(ids)).put("index", index)) }; return@runOnUiThread }
+
                 val player = phonePlayer() ?: return@runOnUiThread
                 try {
                     val source = JSONArray(ids)
@@ -1334,6 +1476,8 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun togglePlay() {
             runOnUiThread {
+                if (tvCommand(if (tvState?.optBoolean("playing") == true || tvState?.optBoolean("buffering") == true) "pause" else "play")) return@runOnUiThread
+
                 val player = phonePlayer() ?: return@runOnUiThread
                 if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) player.pause()
                 else if (player.mediaItemCount > 0) {
@@ -1347,11 +1491,15 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface fun next() {
-            runOnUiThread { PlaybackService.claimCloudPlayback(); phonePlayer()?.seekToNextMediaItem(); sendPlayerState() }
+            runOnUiThread {
+                if (tvCommand("next")) return@runOnUiThread
+ PlaybackService.claimCloudPlayback(); phonePlayer()?.seekToNextMediaItem(); sendPlayerState() }
         }
 
         @JavascriptInterface fun previous() {
             runOnUiThread {
+                if (tvCommand("previous")) return@runOnUiThread
+
                 phonePlayer()?.let {
                     PlaybackService.claimCloudPlayback()
                     if (it.currentPosition > 3000) it.seekTo(0)
@@ -1363,6 +1511,8 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun seek(position: Long) {
             runOnUiThread {
+                if (tvCommand("seek", JSONObject().put("position", position))) return@runOnUiThread
+
                 val player = phonePlayer() ?: return@runOnUiThread
                 if (!player.isCurrentMediaItemSeekable || !player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) {
                     // An unsupported seek can reset a progressive extractor to byte zero.
@@ -1380,6 +1530,8 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun setRepeat(mode: String) {
             runOnUiThread {
+                if (tvCommand("repeat", JSONObject().put("mode", mode))) return@runOnUiThread
+
                 PlaybackService.claimCloudPlayback()
                 phonePlayer()?.repeatMode = when (mode) {
                     "all" -> Player.REPEAT_MODE_ALL
@@ -1531,6 +1683,7 @@ class MainActivity : Activity() {
         PlaybackService.cloudObserver = null
         PlaybackService.cloudHistoryObserver = null
         if (PlaybackService.phonePlaybackObserver === phonePlaybackObserver) PlaybackService.phonePlaybackObserver = null
+        tvDevice = null; tvToken = ""; handler.removeCallbacks(tvTick); tvConnect.close()
         webReady = false
         googleCancel?.cancel()
         googleCancel = null
