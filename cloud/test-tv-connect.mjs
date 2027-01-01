@@ -56,3 +56,58 @@ b.remoteApply({op:'nextUp',id:song});assert.equal(b.queue[2],song);
 assert.equal(b.repeat,'off');
 b.remoteApply({op:'remove',id:song,index:2});assert.equal(b.queue.length,2);
 console.log('TV receiver command application passed with a simulated audio player.');
+
+const fill={style:{width:"0%",setProperty(key,val){this[key]=val}}},up={style:{}},down={style:{}};const seekCtx={$:id=>id==="seekFill"?fill:id==="seekTrailUp"?up:down};
+vm.createContext(seekCtx);vm.runInContext(player.slice(player.indexOf("function updateSeekVisual("),player.indexOf("function playCurrent(")),seekCtx);
+for(const [n,w,g] of [[0,"0%","0"],[375,"37.5%","0.5"],[750,"75%","1"],[1200,"100%","1"]]){seekCtx.updateSeekVisual(n);assert.equal(fill.style.width,w);assert.equal(fill.style["--line-growth"],g);}
+console.log("TV comet playback position and linear tail growth passed.");
+assert.equal(up.style.width,'160px');assert.equal(down.style.opacity,'1');seekCtx.updateSeekVisual(100);assert.ok(parseFloat(up.style.width)>42);assert.ok(parseFloat(up.style.opacity)>.75);seekCtx.updateSeekVisual(0);assert.equal(up.style.width,'0px');assert.equal(up.style.opacity,'0');console.log('Explicit TV comet trail elements passed.');
+
+// A guest can project only their own profile after a one-time TV code.
+const baseProfile={liked:[song],playlists:[{id:'owner-list',name:'Owner list',ids:[song]}],history:[song],listeningMs:0};
+const guestProfile={liked:[otherSong],playlists:[{id:'guest-list',name:'Guest list',ids:[otherSong]}],history:[otherSong],listeningMs:0};
+async function collection(method,token,body,scope="",tv=false){
+ const path=tv?'/tv/api/sync':'/api/sync';
+ const resp=await worker.fetch(new Request(base+path,{method,headers:{...(tv?{Cookie:'__Secure-wrld_tv='+token,Origin:base,'X-WRLD-Scope':scope}:{Authorization:'Bearer '+token}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})}),env);
+ return {status:resp.status,data:await resp.json()};
+}
+assert.equal((await collection('PUT',phone,{revision:0,data:baseProfile})).status,200);
+assert.equal((await collection('PUT',other,{revision:0,data:guestProfile})).status,200);
+assert.deepEqual((await collection('GET',tv,null,'',true)).data.data,baseProfile);
+const pairCode=(await call(receiver,tv,{action:'code'})).data.code;
+assert.match(pairCode,/^[A-F0-9]{8}$/);
+const paired=await call(route,other,{action:'pair',code:pairCode});
+assert.equal(paired.status,200);
+const mirror=paired.data.device;
+assert.equal(mirror.id,device);assert.match(mirror.scope,/^[a-f0-9]{32}$/);
+assert.equal((await call(route,phone)).data.devices.length,0);
+assert.equal((await call(route,other)).data.devices.length,1);
+assert.equal((await call(route,phone,{...cmd,scope:mirror.scope})).status,404);
+assert.equal((await call(route,phone,{action:'pair',code:pairCode})).status,404);
+assert.equal((await call(route,other,{...cmd,scope:mirror.scope})).status,200);
+const scopedPoll=(await call(receiver,tv,{state,scope:""})).data;
+assert.equal(scopedPoll.scope,mirror.scope);assert.equal(scopedPoll.otherProfile,true);assert.deepEqual(scopedPoll.command.data,cmd.command);
+const guestView=await collection('GET',tv,null,'',true);
+assert.equal(guestView.data.scope,mirror.scope);assert.deepEqual(guestView.data.data,guestProfile);
+assert.equal((await collection('PUT',tv,{revision:0,data:baseProfile},'',true)).status,409);
+const changedGuest={...guestProfile,liked:[]};
+assert.equal((await collection('PUT',tv,{revision:guestView.data.revision,data:changedGuest},mirror.scope,true)).status,200);
+assert.deepEqual((await collection('GET',other)).data.data,changedGuest);
+assert.deepEqual((await collection('GET',phone)).data.data,baseProfile);
+assert.equal((await call(route,phone,{action:'detach',device,scope:mirror.scope})).status,404);
+assert.equal((await call(route,other,{action:'detach',device,scope:mirror.scope})).status,200);
+assert.deepEqual((await collection('GET',tv,null,'',true)).data.data,baseProfile);
+assert.equal((await collection('PUT',tv,{revision:1,data:changedGuest},mirror.scope,true)).status,409);
+assert.equal((await call(route,other,{...cmd,scope:mirror.scope})).status,404);
+// New code and session revocation by the TV itself.
+const code2=(await call(receiver,tv,{action:'code'})).data.code;
+const pair2=(await call(route,other,{action:'pair',code:code2})).data.device;
+assert.equal((await call(receiver,tv,{action:'end'})).status,200);
+assert.equal((await call(route,other,{...cmd,scope:pair2.scope})).status,404);
+const attach=(await call(route,phone,{action:'attach',device})).data.device;
+assert.match(attach.scope,/^[a-f0-9]{32}$/);
+assert.deepEqual((await collection('GET',tv,null,'',true)).data.data,baseProfile);
+sql.prepare('UPDATE wrld_connect_mirror SET expires=0').run();
+assert.equal((await call(receiver,tv,{state,scope:attach.scope})).data.scope,'');
+assert.deepEqual((await collection('GET',tv,null,'',true)).data.data,baseProfile);
+console.log('Cross-account one-time pairing, isolated profile mirroring, stale scope rejection, TV/phone disconnect and expiration passed.');

@@ -81,7 +81,7 @@ async function tvRoute(request,env,ctx,core){
   }
   if(path==="/tv/pair/logout"){
    if(!tvPost(request,url))return tvError("Invalid sign-out request",403);
-   if(token){await ensureGoogle(db);await ensureTV(db);const k=await hash(token);await db.batch([db.prepare("DELETE FROM wrld_google_sessions WHERE token_hash=?").bind(k),db.prepare("DELETE FROM wrld_tv_pairs WHERE token_hash=?").bind(k)]);}
+   if(token){await ensureGoogle(db);await ensureTV(db);await ensureConnect(db);const device=await connectDeviceId(token);await mirrorEnd(db,device);await db.prepare("DELETE FROM wrld_connect_code WHERE device=?").bind(device).run();const k=await hash(token);await db.batch([db.prepare("DELETE FROM wrld_google_sessions WHERE token_hash=?").bind(k),db.prepare("DELETE FROM wrld_tv_pairs WHERE token_hash=?").bind(k)]);}
    return tvJson({signedOut:true},200,tvCookie("",0));
   }
   if(!identity)return tvError("Sign in to WRLD Cloud",401);
@@ -92,7 +92,7 @@ async function tvRoute(request,env,ctx,core){
   }
   if(path==="/tv/api/sync"){
    if(request.method==="PUT"&&request.headers.get("Origin")!==url.origin)return tvError("Invalid collection update",403);
-   return sync(request,env,identity);
+   return tvCollectionSync(request,env,identity,token);
   }
   if(path.startsWith("/tv/media/")&&["GET","HEAD"].includes(request.method)){
    // Reuse the existing range-aware, authenticated stream implementation.

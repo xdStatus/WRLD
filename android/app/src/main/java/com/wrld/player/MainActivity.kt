@@ -66,9 +66,11 @@ class MainActivity : Activity() {
     private val tvConnect = TvConnect()
     @Volatile private var tvDevice: String? = null
     @Volatile private var tvToken = ""
+    @Volatile private var tvScope = ""
     private var tvState: JSONObject? = null
     private var tvPolling = false
     private var tvPickerLoading = false
+    private var lastTvCollectionSync = 0L
     private val tvTick = Runnable { pollTv() }
 
     private fun renderTvLink() {
@@ -76,11 +78,17 @@ class MainActivity : Activity() {
             .put("available", tvState != null).toString() + ");")
     }
 
-    private fun detachTv() {
+    private fun detachTv(notify: Boolean = true) {
+        val target = tvDevice
+        val token = tvToken
+        val scope = tvScope
         tvDevice = null
         tvToken = ""
+        tvScope = ""
         tvState = null
         handler.removeCallbacks(tvTick)
+        if (notify && target != null && scope.isNotBlank() && token.isNotBlank())
+            tvConnect.action(token, JSONObject().put("action", "detach").put("device", target).put("scope", scope)) { _, _ -> }
         lastPlayerPayload = null
         renderTvLink()
         sendPlayerState()
@@ -105,23 +113,73 @@ class MainActivity : Activity() {
                         (if (row.optString("id") == tvDevice) " (connected)" else "")
             }
             val dialog = android.app.AlertDialog.Builder(this).setTitle("Connect to a device")
-            if (rows.isEmpty()) {
-                dialog.setMessage("Open WRLD on your TV and use the same Google account.")
-            } else dialog.setItems(names.toTypedArray()) { _, which ->
-                        val row = rows[which]
-                        if (CloudSecrets.read(this) != token || musicSource != "cloud") return@setItems
-                        phonePlayer()?.pause()
-                        tvToken = token
-                        tvDevice = row.optString("id")
-                        tvState = row.optJSONObject("state")
-                        lastPlayerPayload = null
-                        renderTvLink()
-                        sendPlayerState()
-                        sendQueue()
-                        pollTv()
-                }
+            if (rows.isEmpty()) dialog.setMessage("Open WRLD on the TV. Choose Pair phone on the TV if it uses another account.")
+            else dialog.setItems(names.toTypedArray()) { _, which ->
+                val row = rows[which]
+                if (CloudSecrets.read(this) != token || musicSource != "cloud") return@setItems
+                requestTvSession(token, JSONObject().put("action", "attach").put("device", row.optString("id")))
+            }
             dialog.setNeutralButton("This phone") { _, _ -> detachTv() }
+                .setPositiveButton("Pair with code") { _, _ -> pairTvCode(token) }
                 .setNegativeButton("Cancel", null).show()
+        }
+    }
+
+    private fun pairTvCode(token: String) {
+        val input = android.widget.EditText(this).apply {
+            hint = "ABCD-1234"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            filters = arrayOf(android.text.InputFilter.LengthFilter(9))
+            setSingleLine(true)
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Pair a TV")
+            .setMessage("Choose Pair phone on the TV. Enter its temporary code to display your own favorites, playlists, history and queue on that TV until disconnected.")
+            .setView(input).setNegativeButton("Cancel", null)
+            .setPositiveButton("Connect and share") { _, _ ->
+                val code = input.text.toString().replace("-", "").trim().uppercase(java.util.Locale.ROOT)
+                if (!code.matches(Regex("[0-9A-F]{8}"))) showError("Enter the eight-character TV code.")
+                else requestTvSession(token, JSONObject().put("action", "pair").put("code", code))
+            }.show()
+    }
+
+    private fun requestTvSession(token: String, request: JSONObject) {
+        if (tvPickerLoading || musicSource != "cloud" || CloudSecrets.read(this) != token) return
+        tvPickerLoading = true
+        tvConnect.action(token, request) { response, message ->
+            tvPickerLoading = false
+            if (isFinishing || isDestroyed || musicSource != "cloud" || CloudSecrets.read(this) != token) return@action
+            val device = response?.optJSONObject("device")
+            if (device == null) { showError(message ?: "Could not connect to TV."); return@action }
+            val id = device.optString("id")
+            val scope = device.optString("scope")
+            if (!id.matches(Regex("[a-f0-9]{32}")) || !scope.matches(Regex("[a-f0-9]{32}"))) {
+                showError("Invalid TV session."); return@action
+            }
+            val priorTarget = tvDevice
+            if (priorTarget != null && priorTarget != id) detachTv()
+            val player = phonePlayer()
+            val snapshot = if (player != null && player.mediaItemCount in 1..12000 &&
+                player.currentMediaItemIndex in 0 until player.mediaItemCount &&
+                (player.playWhenReady || (device.optJSONObject("state")?.optJSONArray("ids")?.length() ?: 0) == 0)) {
+                val ids = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+                if (ids.all { it.matches(Regex("r2_[a-f0-9]{24}")) })
+                    JSONObject().put("ids", JSONArray(ids)).put("index", player.currentMediaItemIndex)
+                        .put("position", player.currentPosition.coerceAtLeast(0L))
+                        .put("playing", player.playWhenReady)
+                else null
+            } else null
+            player?.pause()
+            tvToken = token
+            tvDevice = id
+            tvScope = scope
+            tvState = device.optJSONObject("state")
+            lastPlayerPayload = null
+            lastTvCollectionSync = 0L
+            renderTvLink()
+            sendPlayerState()
+            sendQueue()
+            if (snapshot != null) tvCommand("queue", snapshot)
+            pollTv()
         }
     }
 
@@ -129,18 +187,24 @@ class MainActivity : Activity() {
         handler.removeCallbacks(tvTick)
         val target = tvDevice ?: return
         val token = tvToken
+        val scope = tvScope
         if (!uiActive || isDestroyed || isFinishing || tvPolling) return
         if (musicSource != "cloud" || CloudSecrets.read(this) != token) { detachTv(); return }
         tvPolling = true
         tvConnect.discover(token) { result ->
             tvPolling = false
-            if (tvDevice != target || tvToken != token) { if (tvDevice != null) pollTv(); return@discover }
+            if (tvDevice != target || tvToken != token || tvScope != scope) { if (tvDevice != null) pollTv(); return@discover }
             val devices = result?.optJSONArray("devices") ?: JSONArray()
             tvState = (0 until devices.length()).mapNotNull { devices.optJSONObject(it) }
-                .firstOrNull { it.optString("id") == target }?.optJSONObject("state")
+                .firstOrNull { it.optString("id") == target && it.optString("scope") == scope }?.optJSONObject("state")
             renderTvLink()
             sendPlayerState()
             if (queueOpened) sendQueue()
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (tvState != null && now - lastTvCollectionSync >= 12000L) {
+                lastTvCollectionSync = now
+                refreshCloudCollections()
+            }
             if (uiActive) handler.postDelayed(tvTick, 2000)
         }
     }
@@ -148,11 +212,12 @@ class MainActivity : Activity() {
     private fun tvCommand(op: String, args: JSONObject = JSONObject()): Boolean {
         val target = tvDevice ?: return false
         val token = tvToken
+        val scope = tvScope
         if (musicSource != "cloud" || CloudSecrets.read(this) != token) { detachTv(); return true }
         if (tvState == null) { showError("TV is offline. Open WRLD on your TV, or choose This phone."); return true }
         args.put("op", op)
-        tvConnect.command(token, target, args, { tvDevice == target && tvToken == token }) { message ->
-            if (tvDevice == target && tvToken == token) {
+        tvConnect.command(token, target, scope, args, { tvDevice == target && tvToken == token && tvScope == scope }) { message ->
+            if (tvDevice == target && tvToken == token && tvScope == scope) {
                 if (message != null) showError(message)
                 pollTv()
             }
@@ -1683,7 +1748,7 @@ class MainActivity : Activity() {
         PlaybackService.cloudObserver = null
         PlaybackService.cloudHistoryObserver = null
         if (PlaybackService.phonePlaybackObserver === phonePlaybackObserver) PlaybackService.phonePlaybackObserver = null
-        tvDevice = null; tvToken = ""; handler.removeCallbacks(tvTick); tvConnect.close()
+        tvDevice = null; tvToken = ""; tvScope = ""; handler.removeCallbacks(tvTick); tvConnect.close()
         webReady = false
         googleCancel?.cancel()
         googleCancel = null

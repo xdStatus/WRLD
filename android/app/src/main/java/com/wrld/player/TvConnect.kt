@@ -53,9 +53,19 @@ internal class TvConnect {
             main.post { if (!closed) done(result) }
         }
     }
-    fun command(token: String, target: String, cmd: JSONObject, valid: () -> Boolean, done: (String?) -> Unit) {
+    fun action(token: String, payload: JSONObject, done: (JSONObject?, String?) -> Unit) {
         if (closed) return
-        val payload = JSONObject().put("device", target).put("id", UUID.randomUUID().toString().replace("-", "")).put("command", cmd)
+        worker.execute {
+            val result = runCatching<Pair<JSONObject?, String?>> {
+                val (status, body) = request(token, payload)
+                if (status == 200) body to null else null to body.optString("message", "TV could not connect.")
+            }.getOrElse { null to "TV connection unavailable." }
+            main.post { if (!closed) done(result.first, result.second) }
+        }
+    }
+    fun command(token: String, target: String, scope: String, cmd: JSONObject, valid: () -> Boolean, done: (String?) -> Unit) {
+        if (closed) return
+        val payload = JSONObject().put("device", target).put("scope", scope).put("id", UUID.randomUUID().toString().replace("-", "")).put("command", cmd)
         worker.execute {
             val result = runCatching {
                 var error: String? = "TV is busy. Try again."
